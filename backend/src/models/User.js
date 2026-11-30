@@ -81,6 +81,11 @@ const UserSchema = new mongoose.Schema(
     keyExportNonceExpiresAt: { type: Date, select: false },
     // Cumulative count of successful key exports — used for audit and anomaly detection.
     keyExportCount: { type: Number, default: 0 },
+    // ── Invite Token (H-13) ───────────────────────────────────────────────────
+    // SHA-256 of the one-time token sent in the invite email. Only the hash is stored.
+    // Required to claim an invite stub at POST /api/auth/register.
+    inviteTokenHash: { type: String, select: false },
+    inviteTokenExpiresAt: { type: Date, select: false },
     // ── Push Notifications ────────────────────────────────────────────────────
     // Stores Expo push tokens per device. Each entry represents one physical
     // device. Tokens are deduplicated on write (POST /api/users/push-token).

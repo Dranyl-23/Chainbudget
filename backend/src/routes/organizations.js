@@ -154,7 +154,7 @@ router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => 
 router.patch("/:orgId", authenticate, requireRole(1), async (req, res) => {
   try {
     // Whitelist allowed fields to prevent mass assignment
-    const { name, description, highValueThreshold, requiredApprovals, isPrivate, logoUrl } = req.body;
+    const { name, description, highValueThreshold, requiredApprovals, isPrivate, logoUrl, contractAddress } = req.body;
     const allowedUpdates = {};
     if (name !== undefined) allowedUpdates.name = name;
     if (description !== undefined) allowedUpdates.description = description;
@@ -162,6 +162,16 @@ router.patch("/:orgId", authenticate, requireRole(1), async (req, res) => {
     if (requiredApprovals !== undefined) allowedUpdates.requiredApprovals = requiredApprovals;
     if (isPrivate !== undefined) allowedUpdates.isPrivate = isPrivate;
     if (logoUrl !== undefined) allowedUpdates.logoUrl = logoUrl;
+    if (contractAddress !== undefined) {
+      const { ethers } = require("ethers");
+      if (contractAddress === "" || contractAddress === null) {
+        allowedUpdates.contractAddress = "";
+      } else if (typeof contractAddress === "string" && ethers.isAddress(contractAddress)) {
+        allowedUpdates.contractAddress = ethers.getAddress(contractAddress);
+      } else {
+        return res.status(400).json({ error: "contractAddress must be a valid Ethereum address" });
+      }
+    }
 
     const org = await Organization.findByIdAndUpdate(
       req.params.orgId,

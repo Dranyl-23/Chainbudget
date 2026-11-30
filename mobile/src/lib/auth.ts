@@ -39,6 +39,7 @@ export async function registerWallet(params: {
   publicKey: string;
   displayName: string;
   email?: string;
+  inviteToken?: string;
 }): Promise<{ userId: string }> {
   const res = await axios.post(`${API_URL}/auth/register`, params);
   return res.data;

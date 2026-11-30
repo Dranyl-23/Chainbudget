@@ -36,7 +36,7 @@ router.get("/csrf-token", (req, res) => {
 /// Body: { walletAddress, publicKey, displayName, email }
 router.post("/register", verifyRateLimiter, async (req, res) => {
   try {
-    const { walletAddress, publicKey, displayName, email } = req.body;
+    const { walletAddress, publicKey, displayName, email, inviteToken } = req.body;
 
     if (!walletAddress || !displayName) {
       return res.status(400).json({ error: "walletAddress and displayName are required" });
@@ -67,29 +67,37 @@ router.post("/register", verifyRateLimiter, async (req, res) => {
 
     // Check for an existing account by email (covers Level 1/2 browser users and invite stubs)
     if (email) {
-      const emailUser = await User.findOne({ email: email.toLowerCase().trim() });
+      const emailUser = await User.findOne({ email: email.toLowerCase().trim() })
+        .select("+inviteTokenHash +inviteTokenExpiresAt");
       if (emailUser) {
-        // ── Case A: Asgardeo browser user linking their mobile wallet ────────
+        // ── Case A: Browser account. Never rebind from an unauthenticated request (C-01, H-13).
+        // The owner must sign in on the web and link the wallet via POST /link-wallet.
         if (emailUser.asgardeoId) {
-          emailUser.walletAddress = addr;
-          if (publicKey) emailUser.publicKey = publicKey;
-          emailUser.walletType = "embedded_bip44";
-          emailUser.walletVersion = 1;
-          // NOTE: Preserve existing encryptedPrivateKey and encryptedMnemonic
-          // to prevent key loss when user exports via GET /keys
-          await emailUser.save();
-          return res.json({
-            message: "Mobile wallet linked to your existing account. You can now sign in on both browser and mobile.",
-            userId: emailUser._id,
+          return res.status(409).json({
+            error: "This email is linked to an existing account. Sign in on the web to link a wallet.",
           });
         }
 
         // ── Case B: Invite stub (no asgardeoId, no wallet yet) ───────────────
         if (!emailUser.walletAddress) {
+          const tokenHash = inviteToken ? crypto.createHash("sha256").update(inviteToken).digest("hex") : null;
+          const tokenValid =
+            tokenHash &&
+            emailUser.inviteTokenHash &&
+            emailUser.inviteTokenExpiresAt &&
+            new Date() < emailUser.inviteTokenExpiresAt &&
+            crypto.timingSafeEqual(Buffer.from(tokenHash), Buffer.from(emailUser.inviteTokenHash));
+          if (!tokenValid) {
+            return res.status(403).json({
+              error: "This invitation link is invalid or has expired. Ask your administrator to send a new invite.",
+            });
+          }
           emailUser.walletAddress = addr;
           emailUser.displayName = displayName;
           if (publicKey) emailUser.publicKey = publicKey;
           emailUser.walletType = "embedded_bip44";
+          emailUser.inviteTokenHash = undefined;
+          emailUser.inviteTokenExpiresAt = undefined;
           await emailUser.save();
           return res.json({ message: "Wallet linked to existing account", userId: emailUser._id });
         }
@@ -347,6 +355,9 @@ router.post("/keys/challenge", authenticate, async (req, res) => {
 /// Body: { signature: string }  — EIP-191 personal_sign of the challenge nonce
 /// Rate limit: 3 requests per 15 minutes.
 router.post("/keys/export", authenticate, keyExportRateLimiter, async (req, res) => {
+  if (process.env.DISABLE_KEY_EXPORT === "true") {
+    return res.status(503).json({ error: "Wallet key export is temporarily disabled." });
+  }
   try {
     const { signature } = req.body || {};
 
@@ -356,12 +367,10 @@ router.post("/keys/export", authenticate, keyExportRateLimiter, async (req, res)
     if (!user) return res.status(404).json({ error: "User not found" });
     if (!user.isActive) return res.status(401).json({ error: "Account is inactive" });
 
-    const isAutoWallet = user.walletType === "asgardeo_generated" || user.walletType === "embedded_bip44" || Boolean(user.encryptedPrivateKey);
-    const requiresSignatureChallenge = Boolean(signature) || Boolean(user.keyExportNonce) || !isAutoWallet;
     let recoveredAddress = null;
 
-    // Verify signature whenever a challenge is active, a signature is provided, or the wallet is non-custodial
-    if (requiresSignatureChallenge) {
+    // Always require a signed challenge. A JWT alone must never unlock the wallet keys (C-02).
+    {
       if (!signature) {
         return res.status(401).json({
           error: "Digital signature required to export keys. Please sign the challenge from POST /api/auth/keys/challenge.",

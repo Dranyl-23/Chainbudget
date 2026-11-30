@@ -46,8 +46,8 @@ describe("Architecture & Security Hardening Verification Suite", () => {
       "utf8"
     );
     assert.ok(
-      authContent.includes("requiresSignatureChallenge"),
-      "POST /auth/keys/export must evaluate requiresSignatureChallenge across signature, active nonce, and wallet type"
+      authContent.includes("Always require a signed challenge") && !authContent.includes("isAutoWallet"),
+      "POST /auth/keys/export must always require a signed challenge, with no wallet-type bypass"
     );
   });
 

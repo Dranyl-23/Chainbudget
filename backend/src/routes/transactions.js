@@ -355,6 +355,9 @@ router.get("/", authenticate, async (req, res) => {
     // Security filters based on Role Level
     const roleLevel = req.user.getRoleInOrg(orgId);
     if (!req.user.isSuperAdmin) {
+      if (!roleLevel) {
+        return res.status(403).json({ error: "You are not a member of this organization." });
+      }
       if (roleLevel === 4) {
         // Level 4 (Public Viewers) ONLY see approved transactions
         filter.status = "approved";
@@ -711,6 +714,9 @@ router.get("/public/:hash", async (req, res) => {
 
 /// PATCH /api/transactions/:id/execute — Mark as executed (called by frontend after on-chain execute)
 router.patch("/:id/execute", authenticate, async (req, res) => {
+  if (process.env.DISABLE_MARK_EXECUTED === "true") {
+    return res.status(503).json({ error: "Marking transactions as executed is temporarily disabled." });
+  }
   try {
     const txn = await Transaction.findById(req.params.id);
     if (!txn) return res.status(404).json({ error: "Transaction not found" });

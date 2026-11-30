@@ -5,7 +5,11 @@ const Organization = require("../models/Organization");
 const Notification = require("../models/Notification");
 const { authenticate, requireRole, requireSuperAdmin } = require("../middleware/auth");
 const { ethers } = require("ethers");
+const crypto = require("crypto");
 const { sendEmail } = require("../services/email");
+
+const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const INVITE_BASE_URL = process.env.WEB_APP_URL || "https://chainbudget.vercel.app";
 
 /// GET /api/users/me — Current user profile
 router.get("/me", authenticate, async (req, res) => {
@@ -191,6 +195,13 @@ router.post("/:orgId/invite", authenticate, requireRole(1), async (req, res) => 
       });
     }
 
+    let inviteToken = null;
+    if (!isWallet && !user.walletAddress && !user.asgardeoId) {
+      inviteToken = crypto.randomBytes(32).toString("hex");
+      user.inviteTokenHash = crypto.createHash("sha256").update(inviteToken).digest("hex");
+      user.inviteTokenExpiresAt = new Date(Date.now() + INVITE_TTL_MS);
+    }
+
     await user.save();
 
     // Create in-app Notification and emit real-time WebSocket events
@@ -291,6 +302,11 @@ router.post("/:orgId/invite", authenticate, requireRole(1), async (req, res) => 
               <td style="padding-left:12px;font-size:14px;color:rgba(255,255,255,0.7);line-height:1.5;">${text}</td>
             </tr>
           </table>`).join('')}
+          ${inviteToken ? `
+          <div style="margin-top:24px;text-align:center;">
+            <a href="${INVITE_BASE_URL}/invite#token=${inviteToken}" style="display:inline-block;background:#a855f7;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;border-radius:12px;padding:14px 28px;">Accept invitation</a>
+            <p style="margin:12px 0 0;font-size:12px;color:rgba(255,255,255,0.35);">This link expires in 14 days and works once.</p>
+          </div>` : ""}
           <!-- Important note -->
           <div style="margin-top:24px;background:rgba(251,191,36,0.07);border:1px solid rgba(251,191,36,0.2);border-radius:12px;padding:14px;">
             <p style="margin:0;font-size:13px;color:rgba(251,191,36,0.9);line-height:1.6;">

@@ -1,4 +1,3 @@
-#!/usr/bin/env sh
 # .husky/pre-commit
 #
 # Runs gitleaks against staged files before every commit.
@@ -8,8 +7,6 @@
 # Requires gitleaks to be installed:
 #   - macOS/Linux: brew install gitleaks
 #   - Windows: scoop install gitleaks  (or download from GitHub Releases)
-
-. "$(dirname -- "$0")/_/husky.sh"
 
 echo "Running gitleaks secret detection on staged files..."
 

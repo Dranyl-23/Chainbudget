@@ -29,6 +29,7 @@ function getActiveRpcUrl() {
 }
 
 function initOrgRegistry(forceRotate = false) {
+  if (process.env.NODE_ENV === "test") return null;
   if (registryContract && !forceRotate) return registryContract;
 
   if (forceRotate) {

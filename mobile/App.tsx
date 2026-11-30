@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import 'react-native-get-random-values';
-import { NavigationContainer, NavigationContainerRef, CommonActions } from '@react-navigation/native';
+import { NavigationContainer, NavigationContainerRef, CommonActions, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { View, ActivityIndicator, Alert, LogBox } from 'react-native';
+import { View, ActivityIndicator, Alert, LogBox, Linking } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Device from 'expo-device';
@@ -23,6 +23,7 @@ import { AppLockProvider } from './src/context/AppLockContext';
 import AppLockOverlay from './src/components/AppLockOverlay';
 import { setupAndroidNotificationChannel, IS_EXPO_GO } from './src/lib/notifications';
 import { pruneExpiredCache } from './src/lib/cache';
+import { parseInviteToken, setPendingInviteToken, getPendingInviteToken } from './src/lib/inviteToken';
 
 import { ToastProvider } from './src/context/ToastContext';
 import OfflineBanner from './src/components/OfflineBanner';
@@ -60,6 +61,7 @@ import DataPrivacyScreen from './src/screens/DataPrivacyScreen';
 import NoOrganizationScreen from './src/screens/NoOrganizationScreen';
 
 const AuthStack = createNativeStackNavigator();
+const authNavigationRef = createNavigationContainerRef<any>();
 
 /** Unauthenticated flow: Login → Register | Restore → RecoveryPhrase */
 function AuthNavigator() {
@@ -67,7 +69,13 @@ function AuthNavigator() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#090616' }}>
-      <NavigationContainer theme={navigationTheme}>
+      <NavigationContainer
+        ref={authNavigationRef}
+        theme={navigationTheme}
+        onReady={() => {
+          if (getPendingInviteToken()) authNavigationRef.navigate('Register');
+        }}
+      >
         <AuthStack.Navigator
           screenOptions={{
             headerShown: false,
@@ -182,6 +190,19 @@ const RootNavigator = ({ navigationRef }: { navigationRef: React.MutableRefObjec
 export default function App() {
   // NavigationContainer ref used by the push notification tap handler.
   const navigationRef = useRef<NavigationContainerRef<any> | null>(null);
+
+  // ── Invite links: chainbudget://invite?token=… ──────────────────────────────
+  useEffect(() => {
+    const handleUrl = (url: string | null | undefined) => {
+      const token = parseInviteToken(url);
+      if (!token) return;
+      setPendingInviteToken(token);
+      if (authNavigationRef.isReady()) authNavigationRef.navigate('Register');
+    };
+    Linking.getInitialURL().then(handleUrl).catch(() => {});
+    const subscription = Linking.addEventListener('url', (event) => handleUrl(event.url));
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     // ── Security: Rooted/jailbroken device check ────────────────────────────

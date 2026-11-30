@@ -11,7 +11,7 @@
  *  5. After backup, session begins
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ActivityIndicator,
   Alert, ScrollView, StyleSheet, KeyboardAvoidingView, Platform,
@@ -22,6 +22,11 @@ import { generateAndStoreWallet } from '../lib/wallet';
 import { registerWallet } from '../lib/auth';
 import { loginWithWallet } from '../lib/auth';
 import { useAuth } from '../context/AuthContext';
+import {
+  getPendingInviteToken,
+  clearPendingInviteToken,
+  subscribeInviteToken,
+} from '../lib/inviteToken';
 
 type Step = 'form' | 'generating' | 'done';
 
@@ -32,6 +37,9 @@ export default function RegisterScreen({ navigation }: any) {
   const [agreePrivacy, setAgreePrivacy] = useState(false);
   const [step, setStep] = useState<Step>('form');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [inviteToken, setInviteToken] = useState<string | null>(getPendingInviteToken());
+
+  useEffect(() => subscribeInviteToken(() => setInviteToken(getPendingInviteToken())), []);
 
   const handleRegister = async () => {
     if (isSubmitting) return;
@@ -63,7 +71,9 @@ export default function RegisterScreen({ navigation }: any) {
         publicKey,
         displayName: name,
         email: email.trim(),
+        inviteToken: inviteToken ?? undefined,
       });
+      clearPendingInviteToken();
 
       // 3. Navigate to recovery phrase backup before logging in
       navigation.replace('RecoveryPhrase', { walletAddress: address, autoLogin: true });
@@ -113,6 +123,15 @@ export default function RegisterScreen({ navigation }: any) {
               No passwords, no seed phrases to memorize right now.
             </Text>
           </View>
+
+          {inviteToken && (
+            <View style={styles.infoBanner}>
+              <Ionicons name="mail-open" size={16} color="#e879f9" />
+              <Text style={styles.infoText}>
+                You were invited to ChainBudget. Use the same email address the invitation was sent to.
+              </Text>
+            </View>
+          )}
 
           {/* Info Banner */}
           <View style={styles.infoBanner}>
