@@ -1,6 +1,13 @@
 import { expect } from "chai";
 import hardhat from "hardhat";
+import { createRequire } from "module";
 const { ethers } = hardhat;
+const require = createRequire(import.meta.url);
+const {
+  buildApprovalDomain,
+  buildApprovalTypedData,
+  APPROVAL_TYPES,
+} = require("../../backend/src/utils/eip712.js");
 
 describe("ChainBudget System Suite", function () {
   let chainBudget, dao, sbt;
@@ -650,6 +657,144 @@ describe("ChainBudget System Suite", function () {
           [sig1, sig2]
         )
       ).to.be.revertedWith("Treasury: signature expired");
+    });
+
+    it("Phase 2 Exit Criterion (H-01/H-02): backend/frontend EIP-712 helper matches eip712Domain(), executes, rejects cross-contract & legacy domainless sigs", async function () {
+      const treasuryAddr = await treasury.getAddress();
+      const network = await ethers.provider.getNetwork();
+
+      // 1. Verify shared helper domain matches on-chain eip712Domain() field-for-field
+      const onChainDomain = await treasury.eip712Domain();
+      const helperDomain = buildApprovalDomain({
+        chainId: Number(network.chainId),
+        verifyingContract: treasuryAddr,
+      });
+      expect(helperDomain.name).to.equal(onChainDomain.name);
+      expect(helperDomain.version).to.equal(onChainDomain.version);
+      expect(BigInt(helperDomain.chainId)).to.equal(onChainDomain.chainId);
+      expect(helperDomain.verifyingContract).to.equal(onChainDomain.verifyingContract);
+
+      const txId = "66c000000000000000001001";
+      const amount = 25000;
+      const amountWei = ethers.parseEther("0.25").toString();
+      const description = "Phase 2 cross-stack EIP-712 test";
+      const block = await ethers.provider.getBlock("latest");
+      const deadline = block.timestamp + 3600;
+
+      const typedData = buildApprovalTypedData({
+        chainId: Number(network.chainId),
+        verifyingContract: treasuryAddr,
+        action: "approved",
+        txId,
+        amount,
+        amountWei,
+        description,
+        to: supplier.address.toLowerCase(), // helper must checksum-normalize (M-15)
+        deadline,
+      });
+
+      expect(typedData.message.to).to.equal(ethers.getAddress(supplier.address));
+
+      // 2. Signatures signed with legacy domainless `{ name, version }` must FAIL on-chain
+      const legacyDomain = { name: "ChainBudget", version: "1" };
+      const legacySig1 = await approver1.signTypedData(legacyDomain, APPROVAL_TYPES, typedData.message);
+      const legacySig2 = await approver2.signTypedData(legacyDomain, APPROVAL_TYPES, typedData.message);
+      await expect(
+        treasury.executeWithSignatures(
+          typedData.message.action,
+          typedData.message.txId,
+          typedData.message.amount,
+          BigInt(typedData.message.amountWei),
+          typedData.message.description,
+          typedData.message.to,
+          typedData.message.deadline,
+          [legacySig1, legacySig2]
+        )
+      ).to.be.revertedWith("Treasury: Not enough valid unique signatures from approvers");
+
+      // 3. Signatures bound to a DIFFERENT org's treasury contract must FAIL on this treasury
+      const ChainBudgetTreasury = await ethers.getContractFactory("ChainBudgetTreasury");
+      const otherTreasury = await ChainBudgetTreasury.deploy(
+        [approver1.address, approver2.address],
+        2
+      );
+      await otherTreasury.waitForDeployment();
+      const wrongOrgTypedData = buildApprovalTypedData({
+        chainId: Number(network.chainId),
+        verifyingContract: await otherTreasury.getAddress(),
+        action: "approved",
+        txId,
+        amount,
+        amountWei,
+        description,
+        to: supplier.address,
+        deadline,
+      });
+      const wrongOrgSig1 = await approver1.signTypedData(
+        wrongOrgTypedData.domain,
+        wrongOrgTypedData.types,
+        wrongOrgTypedData.message
+      );
+      const wrongOrgSig2 = await approver2.signTypedData(
+        wrongOrgTypedData.domain,
+        wrongOrgTypedData.types,
+        wrongOrgTypedData.message
+      );
+      await expect(
+        treasury.executeWithSignatures(
+          typedData.message.action,
+          typedData.message.txId,
+          typedData.message.amount,
+          BigInt(typedData.message.amountWei),
+          typedData.message.description,
+          typedData.message.to,
+          typedData.message.deadline,
+          [wrongOrgSig1, wrongOrgSig2]
+        )
+      ).to.be.revertedWith("Treasury: Not enough valid unique signatures from approvers");
+
+      // 4. Signatures built with canonical helper succeed on-chain and match backend verifyTypedData
+      const sig1 = await approver1.signTypedData(typedData.domain, typedData.types, typedData.message);
+      const sig2 = await approver2.signTypedData(typedData.domain, typedData.types, typedData.message);
+      expect(ethers.verifyTypedData(typedData.domain, typedData.types, typedData.message, sig1)).to.equal(
+        approver1.address
+      );
+      expect(ethers.verifyTypedData(typedData.domain, typedData.types, typedData.message, sig2)).to.equal(
+        approver2.address
+      );
+
+      const supplierBalBefore = await ethers.provider.getBalance(supplier.address);
+      await expect(
+        treasury.executeWithSignatures(
+          typedData.message.action,
+          typedData.message.txId,
+          typedData.message.amount,
+          BigInt(typedData.message.amountWei),
+          typedData.message.description,
+          typedData.message.to,
+          typedData.message.deadline,
+          [sig1, sig2]
+        )
+      )
+        .to.emit(treasury, "TransactionExecuted")
+        .withArgs(txId, supplier.address, BigInt(amountWei));
+
+      const supplierBalAfter = await ethers.provider.getBalance(supplier.address);
+      expect(supplierBalAfter - supplierBalBefore).to.equal(BigInt(amountWei));
+
+      // 5. Replay with identical txId must revert
+      await expect(
+        treasury.executeWithSignatures(
+          typedData.message.action,
+          typedData.message.txId,
+          typedData.message.amount,
+          BigInt(typedData.message.amountWei),
+          typedData.message.description,
+          typedData.message.to,
+          typedData.message.deadline,
+          [sig1, sig2]
+        )
+      ).to.be.revertedWith("Treasury: Transaction already executed");
     });
   });
 });

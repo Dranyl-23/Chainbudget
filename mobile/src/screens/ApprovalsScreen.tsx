@@ -11,6 +11,7 @@ import { useSocket } from '../context/SocketContext';
 import { useTheme } from '../context/ThemeContext';
 import { ethers } from 'ethers';
 import { signApprovalAction } from '../lib/wallet';
+import { normalizeChecksumAddress, resolveVerifyingContract } from '../lib/eip712';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { triggerSuccessHaptic, triggerErrorHaptic, triggerLightHaptic, authenticateWithBiometrics } from '../lib/biometrics';
 import { SkeletonTransactionList } from '../components/SkeletonLoader';
@@ -299,17 +300,27 @@ export default function ApprovalsScreen() {
       if (!candidateTo && typeof tx.submittedBy === 'string' && tx.submittedBy.startsWith('0x')) {
         candidateTo = tx.submittedBy;
       }
-      const toAddress = ethers.isAddress(candidateTo) ? ethers.getAddress(candidateTo) : '0x0000000000000000000000000000000000000000';
-      const amountWei = (tx.amount || 0).toString();
+      // H-01 / H-02 / M-14 / M-15: Require valid checksummed recipient, deadline, and org treasury verifyingContract
+      const toAddress = normalizeChecksumAddress(candidateTo, 'recipient wallet');
+      if (typeof tx.approvalDeadline !== 'number' || !Number.isSafeInteger(tx.approvalDeadline) || tx.approvalDeadline <= 0) {
+        throw new Error('Transaction is missing a valid approval deadline and cannot be signed.');
+      }
+      const activeOrg = organizations.find((o) => o._id === activeOrgId);
+      const verifyingContract = resolveVerifyingContract(
+        tx.organization?.contractAddress || (activeOrg as any)?.contractAddress
+      );
+      const amountStr = String(tx.amount);
+      const amountWei = String(tx.amountWei ?? tx.amount);
 
       const signature = await signApprovalAction(
         tx._id.toString(),
         action,
-        amountWei,
+        amountStr,
         tx.description || '',
         toAddress,
         amountWei,
-        typeof tx.approvalDeadline === 'number' ? tx.approvalDeadline : undefined
+        tx.approvalDeadline,
+        verifyingContract
       );
 
       await api.post(`/approvals/${tx._id}`, {

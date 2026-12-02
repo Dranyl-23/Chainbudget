@@ -15,7 +15,12 @@
  * Usage: node scripts/auditPhase0Exposure.js
  */
 
-require("dotenv").config();
+const dns = require("dns");
+try {
+  dns.setServers(["8.8.8.8", "8.8.4.4", "1.1.1.1"]);
+} catch {}
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
 const mongoose = require("mongoose");
 
 async function run() {
@@ -77,7 +82,8 @@ async function run() {
 }
 
 run().catch(async (err) => {
-  console.error("[auditPhase0Exposure] Error:", err.message);
+  const safeMsg = String(err.message || err).replace(/mongodb(?:\+srv)?:\/\/[^\s"']+/gi, "mongodb://***REDACTED***");
+  console.error("[auditPhase0Exposure] Error:", safeMsg);
   await mongoose.disconnect().catch(() => {});
   process.exit(1);
 });

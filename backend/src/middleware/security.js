@@ -153,17 +153,24 @@ function validateCSRFToken(token) {
 }
 
 /**
- * Helper to determine if a request targets the /auth route family.
- * Strictly checks path segment boundaries to prevent false matches (e.g. /authorizations).
+ * M-07: Only exempt strictly pre-authentication endpoints from CSRF.
+ * Authenticated state-changing auth endpoints (/auth/link-wallet, /auth/keys/challenge,
+ * /auth/keys/export, /auth/confirm-backup, /auth/mint-sbt) MUST present a valid CSRF token.
  */
-function isAuthRoute(req) {
+const PRE_AUTH_CSRF_EXEMPT_PATHS = new Set([
+  "/auth/register",
+  "/auth/verify-signature",
+]);
+
+function isPreAuthRoute(req) {
   const checkSegment = (p) => {
     if (!p || typeof p !== "string") return false;
-    const clean = p.startsWith("/api") ? p.slice(4) : p;
-    return clean === "/auth" || clean.startsWith("/auth/") || clean.startsWith("/auth?");
+    const pathOnly = p.split("?")[0].replace(/\/+$/, "");
+    const clean = pathOnly.startsWith("/api/") ? pathOnly.slice(4) : pathOnly;
+    return PRE_AUTH_CSRF_EXEMPT_PATHS.has(clean);
   };
 
-  return checkSegment(req.path) || checkSegment((req.originalUrl || "").split("?")[0]);
+  return checkSegment(req.path) || checkSegment(req.originalUrl || "");
 }
 
 /**
@@ -175,8 +182,8 @@ function csrfProtection(req, res, next) {
     return next();
   }
 
-  // Skip CSRF check for auth endpoints (protected by wallet/OAuth cryptographic signatures)
-  if (isAuthRoute(req)) {
+  // Skip CSRF check only for pre-auth wallet signature endpoints
+  if (isPreAuthRoute(req)) {
     return next();
   }
 

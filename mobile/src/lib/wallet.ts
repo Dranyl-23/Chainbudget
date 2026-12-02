@@ -19,6 +19,10 @@
 
 import { ethers } from 'ethers';
 import {
+  buildApprovalTypedData,
+  resolveVerifyingContract,
+} from './eip712';
+import {
   storePrivateKey,
   storeMnemonic,
   storeWalletAddress,
@@ -33,6 +37,8 @@ const DERIVATION_PATH = "m/44'/60'/0'/0/0";
 export type GeneratedWallet = {
   address: string;
   publicKey: string;
+  registrationTimestamp?: number;
+  registrationSignature?: string;
   // NOTE: privateKey and mnemonic are NOT returned here — they go straight to SecureStore
 };
 
@@ -41,7 +47,7 @@ export type GeneratedWallet = {
  *
  * Creates a new BIP-39/44 HD wallet from fresh entropy, persists the private
  * key + mnemonic to hardware-backed secure storage, and returns only the
- * public-facing values (address + publicKey).
+ * public-facing values (address + publicKey + registration proof signature).
  *
  * Call this once during user registration.
  */
@@ -54,7 +60,12 @@ export async function generateAndStoreWallet(): Promise<GeneratedWallet> {
   // 2. Derive HD wallet from BIP-44 path
   const hdWallet = ethers.HDNodeWallet.fromPhrase(mnemonic, undefined, DERIVATION_PATH);
 
-  // 3. Persist sensitive material to hardware-backed storage BEFORE returning.
+  // 3. Sign a one-time registration proof (C-01) while wallet is in memory, avoiding a third biometric prompt
+  const registrationTimestamp = Date.now();
+  const registrationMessage = `ChainBudget Register: ${hdWallet.address.toLowerCase()}:${registrationTimestamp}`;
+  const registrationSignature = await hdWallet.signMessage(registrationMessage);
+
+  // 4. Persist sensitive material to hardware-backed storage BEFORE returning.
   //    IMPORTANT: Store sequentially, NOT with Promise.all — Android's BiometricPrompt
   //    only allows one authentication at a time. Concurrent prompts cause
   //    "Authentication is already in progress" rejection on physical devices.
@@ -62,10 +73,12 @@ export async function generateAndStoreWallet(): Promise<GeneratedWallet> {
   await storePrivateKey(hdWallet.privateKey);        // biometric prompt #1
   await storeMnemonic(mnemonic);                     // biometric prompt #2
 
-  // 4. Return only public values — private key + mnemonic NEVER leave this function
+  // 5. Return only public values — private key + mnemonic NEVER leave this function
   return {
     address: hdWallet.address,
     publicKey: hdWallet.publicKey,
+    registrationTimestamp,
+    registrationSignature,
   };
 }
 
@@ -131,7 +144,9 @@ export async function signApprovalAction(
   description: string,
   to: string,
   amountWei: string,
-  deadline?: number
+  deadline: number,
+  verifyingContract?: string | null,
+  chainId?: number
 ): Promise<string> {
   const privateKey = await getPrivateKey();
   if (!privateKey) {
@@ -140,32 +155,19 @@ export async function signApprovalAction(
 
   const wallet = new ethers.Wallet(privateKey);
 
-  const domain = { name: 'ChainBudget', version: '1' };
-  const baseFields = [
-    { name: 'action',      type: 'string' },
-    { name: 'txId',        type: 'string' },
-    { name: 'amount',      type: 'string' },
-    { name: 'description', type: 'string' },
-    { name: 'to',          type: 'address' },
-    { name: 'amountWei',   type: 'uint256' },
-  ];
-  const hasDeadline = typeof deadline === 'number' && deadline > 0;
-  const types = {
-    Approval: hasDeadline
-      ? [...baseFields, { name: 'deadline', type: 'uint256' }]
-      : baseFields,
-  };
-
-  const safeTo = ethers.isAddress(to) ? ethers.getAddress(to) : ethers.ZeroAddress;
-  const message: Record<string, unknown> = {
+  // H-01 / H-02 / M-14 / M-15: Build canonical EIP-712 domain & message matching ChainBudgetTreasury.sol
+  const resolvedContract = resolveVerifyingContract(verifyingContract);
+  const { domain, types, message } = buildApprovalTypedData({
+    chainId,
+    verifyingContract: resolvedContract,
     action,
     txId: String(txId),
     amount: String(amount),
-    description: String(description || ''),
-    to: safeTo,
     amountWei: String(amountWei),
-    ...(hasDeadline ? { deadline } : {}),
-  };
+    description: String(description || ''),
+    to,
+    deadline,
+  });
 
   const signature = await wallet.signTypedData(domain, types, message);
   return signature;

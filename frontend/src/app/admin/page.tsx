@@ -87,7 +87,7 @@ const ROLE_LABELS: Record<number, string> = {
 
 // ── Component ────────────────────────────────────────────────────────────────
 export default function AdminPage() {
-  const { user, isConnected, isLoading, logout, walletAddress } = useAuth();
+  const { user, isConnected, isLoading, logout, walletAddress, isAsgardeoAuthenticated } = useAuth();
   const router = useRouter();
 
   const [tab, setTab] = useState<"overview" | "verifications" | "orgs" | "users" | "activity">("overview");
@@ -111,12 +111,15 @@ export default function AdminPage() {
 
   const shortAddr = (addr?: string) => addr ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : "No Wallet";
 
-  // Guard: redirect non-super-admins
+  // Guard: redirect non-super-admins. Wait while a login is still establishing the session,
+  // otherwise the page redirects before the user has loaded.
   useEffect(() => {
-    if (!isLoading && (!isConnected || !user?.isSuperAdmin)) {
+    if (isLoading) return;
+    if (!user && isAsgardeoAuthenticated) return;
+    if (!isConnected || !user?.isSuperAdmin) {
       router.push("/dashboard");
     }
-  }, [isLoading, isConnected, user, router]);
+  }, [isLoading, isConnected, isAsgardeoAuthenticated, user, router]);
 
   const reloadOverviewData = useCallback(async () => {
     if (!user?.isSuperAdmin) return;

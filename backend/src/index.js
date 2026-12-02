@@ -40,6 +40,7 @@ app.set("trust proxy", 1);
 const PORT = process.env.PORT || 5001;
 
 // ── WebSocket Server ──────────────────────────────────────────────────────────
+const { isAllowedCorsOrigin } = require("./utils/corsOrigins");
 const server = http.createServer(app);
 const socketAllowedOrigins = [
   process.env.FRONTEND_URL || "http://localhost:3000",
@@ -50,7 +51,12 @@ const socketAllowedOrigins = [
 ];
 const io = new Server(server, {
   cors: {
-    origin: socketAllowedOrigins,
+    origin: (origin, callback) => {
+      if (isAllowedCorsOrigin(origin, socketAllowedOrigins)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Origin not allowed by WebSocket CORS"));
+    },
     methods: ["GET", "POST"],
     credentials: true,
   },
@@ -320,21 +326,7 @@ const allowedOrigins = [
 
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow mobile apps, curl, postman, and server-to-server (no origin header)
-    if (!origin) return callback(null, true);
-    if (
-      allowedOrigins.includes(origin) ||
-      origin.endsWith('chainbudget.vercel.app') ||
-      origin.endsWith('chainbudget-dranyl-23s-projects.vercel.app') ||
-      (process.env.NODE_ENV === 'development' && (
-        origin.endsWith('.trycloudflare.com') ||
-        origin.endsWith('.ngrok-free.app') ||
-        origin.startsWith('http://localhost:') ||
-        origin.startsWith('http://127.0.0.1:') ||
-        origin.startsWith('http://192.168.') ||
-        origin.startsWith('http://10.')
-      ))
-    ) {
+    if (isAllowedCorsOrigin(origin, allowedOrigins)) {
       return callback(null, true);
     }
     console.warn(`[CORS] Blocked request from origin: ${origin}`);
@@ -425,17 +417,13 @@ app.use((err, req, res, next) => {
 });
 
 // ── Database & server start ───────────────────────────────────────────────────
+const { validateMongoUri } = require("./utils/validateMongoUri");
 const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI;
+const mongoValidation = validateMongoUri(mongoUri);
 
-if (!mongoUri) {
-  console.error("FATAL: MongoDB connection URI is not configured (missing MONGO_URI or MONGODB_URI).");
-  console.error("Please configure a valid MONGO_URI in your backend .env file.");
-  process.exit(1);
-}
-
-if (mongoUri.includes("<cluster-url>") || mongoUri.includes("<db_user>") || mongoUri.includes("<db_password>")) {
-  console.error("FATAL: MongoDB connection URI contains unreplaced template placeholders (<cluster-url>, <db_user>, or <db_password>).");
-  console.error("Please update MONGO_URI in backend/.env with your actual MongoDB Atlas cluster hostname or MongoDB connection string.");
+if (!mongoValidation.ok) {
+  console.error(mongoValidation.reason);
+  console.error("Please configure a valid MONGO_URI with an explicit database name (e.g. /chainbudget) in your environment.");
   process.exit(1);
 }
 

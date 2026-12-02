@@ -108,13 +108,47 @@ describe("OrgRegistry Smart Contract", function () {
       ).to.be.revertedWithCustomError(registry, "AttestationAlreadyRevoked");
     });
 
-    it("allows re-attestation with an updated dossierHash after renewal", async function () {
+    it("reverts attestOrganization when an organization is already revoked (H-19)", async function () {
       await registry.attestOrganization(sampleOrgKey, sampleDossierHash, 1);
-      await registry.revokeAttestation(sampleOrgKey, "RENEWAL_REQUIRED");
+      await registry.revokeAttestation(sampleOrgKey, "POLICY_VIOLATION");
       expect(await registry.isVerified(sampleOrgKey)).to.equal(false);
 
       const newDossierHash = ethers.keccak256(ethers.toUtf8Bytes("renewed-dossier-v2"));
-      await registry.attestOrganization(sampleOrgKey, newDossierHash, 1);
+      await expect(
+        registry.attestOrganization(sampleOrgKey, newDossierHash, 1)
+      ).to.be.revertedWithCustomError(registry, "AttestationRevoked");
+
+      // Remains revoked after the rejected re-attestation attempt
+      expect(await registry.isVerified(sampleOrgKey)).to.equal(false);
+      const [dossierHash, , , revokedAt, revoked] = await registry.getAttestation(sampleOrgKey);
+      expect(dossierHash).to.equal(sampleDossierHash);
+      expect(Number(revokedAt)).to.be.greaterThan(0);
+      expect(revoked).to.equal(true);
+    });
+
+    it("requires explicit reinstateAttestation to un-revoke an organization (H-19)", async function () {
+      await registry.attestOrganization(sampleOrgKey, sampleDossierHash, 1);
+      const newDossierHash = ethers.keccak256(ethers.toUtf8Bytes("renewed-dossier-v2"));
+
+      // Cannot reinstate an org that is not revoked
+      await expect(
+        registry.reinstateAttestation(sampleOrgKey, newDossierHash, 1, "RENEWED")
+      ).to.be.revertedWithCustomError(registry, "AttestationNotRevoked");
+
+      await registry.revokeAttestation(sampleOrgKey, "RENEWAL_REQUIRED");
+      expect(await registry.isVerified(sampleOrgKey)).to.equal(false);
+
+      // Non-owner cannot reinstate
+      await expect(
+        registry.connect(attacker).reinstateAttestation(sampleOrgKey, newDossierHash, 1, "RENEWED")
+      ).to.be.revertedWithCustomError(registry, "OwnableUnauthorizedAccount");
+
+      // Explicit owner reinstatement succeeds and emits audit events
+      await expect(
+        registry.reinstateAttestation(sampleOrgKey, newDossierHash, 1, "RENEWAL_APPROVED")
+      )
+        .to.emit(registry, "OrganizationReinstated")
+        .and.to.emit(registry, "OrganizationVerified");
 
       expect(await registry.isVerified(sampleOrgKey)).to.equal(true);
       const [dossierHash, , , revokedAt, revoked] = await registry.getAttestation(sampleOrgKey);

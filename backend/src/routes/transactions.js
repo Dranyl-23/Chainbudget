@@ -7,13 +7,25 @@ const mongoose = require("mongoose");
 const AuditLog = require("../models/AuditLog");
 const User = require("../models/User");
 const Notification = require("../models/Notification");
-const { recordTransactionOnChain, releaseEscrowOnChain } = require("../services/blockchain");
+const {
+  buildTransactionPayload,
+  reconcilePendingTxReceipt,
+  recordTransactionOnChain,
+  releaseEscrowOnChain,
+} = require("../services/blockchain");
 const { authenticate, requireRole } = require("../middleware/auth");
 const { requireVerifiedOrg } = require("../middleware/orgVerification");
 const { requireIdempotency } = require("../middleware/idempotency");
 const { sendEmail, escapeHtml } = require("../services/email");
 const { ethers } = require("ethers");
 const { sendPushNotifications } = require("./users");
+const { isSafeDocumentUrl } = require("../utils/urlValidation");
+const {
+  computeAmountWei,
+  isValidNonZeroAddress,
+  normalizeChecksumAddress,
+  parsePositiveIntegerAmount,
+} = require("../utils/eip712");
 
 /// POST /api/transactions — Create a new transaction (Level 2+) or Request (Level 3)
 router.post("/", authenticate, requireRole(3), requireIdempotency, requireVerifiedOrg, async (req, res) => {
@@ -40,12 +52,23 @@ router.post("/", authenticate, requireRole(3), requireIdempotency, requireVerifi
     if (!type || !["income", "expense"].includes(type)) {
       return res.status(400).json({ error: "type must be 'income' or 'expense'" });
     }
+    // M-14: Reject non-integer amounts at the API boundary so uint256 and EIP-712 encoding never break
     const MIN_AMOUNT = 1;
-    if (!amount || typeof amount !== "number" || amount < MIN_AMOUNT) {
-      return res.status(400).json({ error: `amount must be at least ${MIN_AMOUNT}` });
+    if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < MIN_AMOUNT) {
+      return res.status(400).json({
+        error: `amount must be a positive whole-number integer of at least ${MIN_AMOUNT}`,
+      });
     }
     if (!description || typeof description !== "string" || description.trim().length === 0) {
       return res.status(400).json({ error: "description is required and must be non-empty" });
+    }
+    // H-11: Validate documentUrl scheme on create (rejects javascript:, data:text/html, SVG, etc.)
+    if (documentUrl !== undefined && documentUrl !== null && documentUrl !== "") {
+      if (!isSafeDocumentUrl(documentUrl)) {
+        return res.status(400).json({
+          error: "documentUrl must use https://, /uploads/, or a safe raster image data URL.",
+        });
+      }
     }
 
     const org = await Organization.findById(organizationId);
@@ -113,11 +136,13 @@ router.post("/", authenticate, requireRole(3), requireIdempotency, requireVerifi
     }
 
     const approvalDeadline = Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
+    const amountWei = computeAmountWei(amount);
     const txn = new Transaction({
       organization: organizationId,
       submittedBy: req.user._id,
       type,
       amount,
+      amountWei,
       description: description.trim(),
       category: category ? category.trim() : undefined,
       referenceNumber: referenceNumber ? referenceNumber.trim() : undefined,
@@ -137,25 +162,28 @@ router.post("/", authenticate, requireRole(3), requireIdempotency, requireVerifi
 
     let blockchainResult = null;
     
-    // Only record on blockchain if it's NOT a level 3 request
-    if (!isRequest) {
+    // Only record on blockchain if it's NOT a level 3 request and submitter has a valid non-zero wallet
+    if (!isRequest && isValidNonZeroAddress(req.user.walletAddress)) {
       try {
-        const payload = JSON.stringify({
-          orgId: organizationId,
-          amount,
-          type,
-          description,
-          submittedBy: req.user.walletAddress,
-          timestamp: new Date().toISOString(),
-          documentHash: documentHash || null,  // Bind receipt hash on-chain
-        });
+        const checksumWallet = normalizeChecksumAddress(req.user.walletAddress, "walletAddress");
+        const payload = buildTransactionPayload(txn, checksumWallet);
 
         blockchainResult = await recordTransactionOnChain(
           payload,
-        Math.floor(amount),
-          req.user.walletAddress || "0x0000000000000000000000000000000000000000",
+          amount,
+          checksumWallet,
           isHighValue,
-          isEscrow === true
+          isEscrow === true,
+          {
+            // H-17: Persist pending hash + dataHash BEFORE waiting for receipt
+            onBroadcast: async ({ txHash, dataHash }) => {
+              txn.dataHash = dataHash;
+              txn.blockchainPendingTxHash = txHash;
+              txn.isBlockchainPending = true;
+              txn.lastSyncAttemptAt = new Date();
+              await txn.save();
+            },
+          }
         );
 
         if (blockchainResult && !blockchainResult.skipped) {
@@ -163,12 +191,21 @@ router.post("/", authenticate, requireRole(3), requireIdempotency, requireVerifi
           txn.blockchainTxHash = blockchainResult.blockchainTxHash;
           txn.dataHash = blockchainResult.dataHash;
           txn.isRecordedOnChain = true;
+          txn.isBlockchainPending = false;
+          txn.blockchainPendingTxHash = undefined;
+          txn.syncLastError = undefined;
           await txn.save();
         }
       } catch (blockchainError) {
         console.error("Blockchain recording failed:", blockchainError.message);
-        // Continue - blockchain is optional for now
+        txn.syncAttempts = (txn.syncAttempts || 0) + 1;
+        txn.syncLastError = String(blockchainError.message || blockchainError).slice(0, 500);
+        txn.lastSyncAttemptAt = new Date();
+        await txn.save().catch(() => {});
       }
+    }
+
+    if (!isRequest) {
 
       // Send Email to Level 1 Approvers if high value transaction
       if (isHighValue) {
@@ -290,15 +327,19 @@ router.get("/pending-count", authenticate, async (req, res) => {
     const { orgId } = req.query;
     if (!orgId) return res.status(400).json({ error: "orgId required" });
 
-    // Only Level 1 & Level 2 can approve/reject
-    const roleLevel = req.user.getRoleInOrg(orgId);
-    if (roleLevel > 2 && !req.user.isSuperAdmin) {
-      return res.json({ count: 0 }); // They don't have pending actions
+    if (!mongoose.Types.ObjectId.isValid(orgId)) {
+      return res.status(400).json({ error: "Invalid orgId" });
     }
 
-    const mongoose = require("mongoose");
-    if (!mongoose.Types.ObjectId.isValid(orgId)) {
-      return res.json({ count: 0 });
+    // L-51: Explicitly reject non-members (roleLevel === null; in JS `null > 2` is false)
+    const roleLevel = req.user.getRoleInOrg(orgId);
+    if (!req.user.isSuperAdmin && roleLevel === null) {
+      return res.status(403).json({ error: "Access denied. You are not a member of this organization." });
+    }
+
+    // Only Level 1 & Level 2 can approve/reject
+    if (!req.user.isSuperAdmin && roleLevel > 2) {
+      return res.json({ count: 0 }); // They don't have pending actions
     }
 
     // Count both requested and pending_approval
@@ -362,7 +403,7 @@ router.get("/", authenticate, async (req, res) => {
         // Level 4 (Public Viewers) ONLY see approved transactions
         filter.status = "approved";
       } else if (roleLevel === 3) {
-        // Level 3 can see approved and their own requested transactions
+        // Level 3 can see approved and ONLY their own requested transactions
         if (status) {
           if (["approved", "requested"].includes(status)) {
             filter.status = status;
@@ -373,7 +414,10 @@ router.get("/", authenticate, async (req, res) => {
             filter.status = "unauthorized_status";
           }
         } else {
-          filter.status = { $in: ["approved", "requested"] };
+          filter.$or = [
+            { status: "approved" },
+            { status: "requested", submittedBy: req.user._id },
+          ];
         }
       } else {
         // Admins (Level 1 & 2) can filter by any status
@@ -432,6 +476,7 @@ router.get("/", authenticate, async (req, res) => {
                   name: "$$o.name",
                   highValueThreshold: "$$o.highValueThreshold",
                   requiredApprovals: "$$o.requiredApprovals",
+                  contractAddress: "$$o.contractAddress",
                 },
               },
             },
@@ -467,7 +512,13 @@ router.get("/", authenticate, async (req, res) => {
                   _id: "$approver",
                   walletAddress: { $arrayElemAt: ["$approverUser.walletAddress", 0] },
                   displayName: { $arrayElemAt: ["$approverUser.displayName", 0] },
-                  memberships: { $arrayElemAt: ["$approverUser.memberships", 0] }
+                  memberships: {
+                    $filter: {
+                      input: { $ifNull: [{ $arrayElemAt: ["$approverUser.memberships", 0] }, []] },
+                      as: "m",
+                      cond: { $eq: ["$$m.organization", orgObjectId] }
+                    }
+                  }
                 }
               }
             ],
@@ -552,43 +603,58 @@ router.patch("/:id/process-request", authenticate, async (req, res) => {
     if (!txn.approvalDeadline) {
       txn.approvalDeadline = Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
     }
+    if (!txn.amountWei && Number.isSafeInteger(txn.amount) && txn.amount > 0) {
+      txn.amountWei = computeAmountWei(txn.amount);
+    }
 
-    // Now record on blockchain
+    // Persist status transition before broadcasting on-chain (M-12 / H-17)
+    await txn.save();
+
+    // Now record on blockchain if requester has a valid non-zero linked wallet
     let blockchainResult = null;
     try {
-      const payload = JSON.stringify({
-        orgId,
-        amount: txn.amount,
-        type: txn.type,
-        description: txn.description,
-        submittedBy: txn.submittedBy.toString(), // Original requester
-        timestamp: new Date().toISOString(),
-        documentHash: txn.documentHash || null,
-      });
-
-      // Retrieve requester wallet address
       const requester = await User.findById(txn.submittedBy);
-      const toAddress = requester ? requester.walletAddress : "0x0000000000000000000000000000000000000000";
+      const rawWallet = requester ? requester.walletAddress : "";
+      if (isValidNonZeroAddress(rawWallet)) {
+        const toAddress = normalizeChecksumAddress(rawWallet, "requesterWallet");
+        const integerAmount = parsePositiveIntegerAmount(txn.amount, "amount");
+        const payload = buildTransactionPayload(txn, toAddress);
 
-      blockchainResult = await recordTransactionOnChain(
-        payload,
-        Math.floor(txn.amount),
-        toAddress,
-        isHighValue,
-        txn.isEscrow === true
-      );
+        blockchainResult = await recordTransactionOnChain(
+          payload,
+          integerAmount,
+          toAddress,
+          isHighValue,
+          txn.isEscrow === true,
+          {
+            onBroadcast: async ({ txHash, dataHash }) => {
+              txn.dataHash = dataHash;
+              txn.blockchainPendingTxHash = txHash;
+              txn.isBlockchainPending = true;
+              txn.lastSyncAttemptAt = new Date();
+              await txn.save();
+            },
+          }
+        );
 
-      if (blockchainResult && !blockchainResult.skipped) {
-        txn.onChainTxId = blockchainResult.onChainTxId;
-        txn.blockchainTxHash = blockchainResult.blockchainTxHash;
-        txn.dataHash = blockchainResult.dataHash;
-        txn.isRecordedOnChain = true;
+        if (blockchainResult && !blockchainResult.skipped) {
+          txn.onChainTxId = blockchainResult.onChainTxId;
+          txn.blockchainTxHash = blockchainResult.blockchainTxHash;
+          txn.dataHash = blockchainResult.dataHash;
+          txn.isRecordedOnChain = true;
+          txn.isBlockchainPending = false;
+          txn.blockchainPendingTxHash = undefined;
+          txn.syncLastError = undefined;
+          await txn.save();
+        }
       }
     } catch (blockchainError) {
       console.error("Blockchain recording failed for request:", blockchainError.message);
+      txn.syncAttempts = (txn.syncAttempts || 0) + 1;
+      txn.syncLastError = String(blockchainError.message || blockchainError).slice(0, 500);
+      txn.lastSyncAttemptAt = new Date();
+      await txn.save().catch(() => {});
     }
-
-    await txn.save();
 
     await AuditLog.create({
       organization: orgId,
@@ -729,8 +795,21 @@ router.patch("/:id/execute", authenticate, async (req, res) => {
       return res.status(403).json({ error: "Access denied. You are not an admin of this organization." });
     }
 
+    // H-10: Enforce status guard — only approved, unexecuted transactions may be marked executed,
+    // and never regress an already-released escrow back to "locked".
+    if (txn.status !== "approved") {
+      return res.status(409).json({
+        error: `Cannot mark transaction as executed while status is '${txn.status}'. Transaction must be approved first.`,
+      });
+    }
+    if (txn.executed === true) {
+      return res.status(409).json({
+        error: "Transaction has already been marked as executed.",
+      });
+    }
+
     txn.executed = true;
-    if (txn.isEscrow) {
+    if (txn.isEscrow && (!txn.escrowStatus || txn.escrowStatus === "none")) {
       txn.escrowStatus = "locked";
     }
     await txn.save();
@@ -764,18 +843,26 @@ router.post("/:id/release-escrow", authenticate, async (req, res) => {
     const isOrgMember = req.user.isSuperAdmin || roleLevel !== null;
 
     // A supplier is either the user who submitted the request or whose wallet matches the payee.
-    // They must also be an org member (or the designated payee of this specific transaction).
+    // They must also be an org member.
     const isSupplier = isOrgMember && Boolean(
       (requesterId && requesterId === currentUserId) ||
       (requesterWallet && currentUserWallet && requesterWallet === currentUserWallet)
     );
 
-    // An org admin is a level 1 or 2 member of this transaction's organization
-    const isOrgAdmin = req.user.isSuperAdmin || (roleLevel !== null && roleLevel <= 2);
+    // H-14: Forbid escrow self-release — the submitter/payee may NEVER also act as the payer admin.
+    // A separate executive (Level 1/2) must approve the payer side.
+    const hasAdminRole = req.user.isSuperAdmin || (roleLevel !== null && roleLevel <= 2);
+    const isOrgAdmin = !isSupplier && hasAdminRole;
 
     if (!isOrgMember) {
       return res.status(403).json({
         error: "Access denied. You are not a member of this organization.",
+      });
+    }
+
+    if (isSupplier && req.body?.role === "payer") {
+      return res.status(403).json({
+        error: "Maker-checker violation: The transaction submitter/payee cannot also approve the payer side of escrow release.",
       });
     }
 
@@ -798,59 +885,35 @@ router.post("/:id/release-escrow", authenticate, async (req, res) => {
       });
     }
 
-    // Apply role-specific approvals
+    // Apply role-specific approvals (mutually exclusive: payer XOR payee)
     if (isOrgAdmin) {
       txn.payerApproved = true;
-    }
-    if (isSupplier) {
+    } else if (isSupplier) {
       txn.payeeApproved = true;
     }
 
-    // Interact with smart contract if on-chain transaction ID exists
+    // Interact with smart contract via centralized nonce-queued signer (M-13, L-20)
     let blockchainTxHash = null;
     if (txn.onChainTxId && process.env.CONTRACT_ADDRESS && process.env.BACKEND_WALLET_PRIVATE_KEY) {
       try {
-        const { ethers } = require("ethers");
-        const rpcUrl = process.env.AMOY_RPC_URL || "https://polygon-amoy-bor-rpc.publicnode.com";
-        const provider = new ethers.JsonRpcProvider(rpcUrl, 80002, { staticNetwork: true });
-        const signer = new ethers.Wallet(process.env.BACKEND_WALLET_PRIVATE_KEY, provider);
-        const ChainBudgetABI = require("../lib/ChainBudget.json");
-        const contract = new ethers.Contract(process.env.CONTRACT_ADDRESS, ChainBudgetABI.abi, signer);
-
-        // MED-4 FIX: Wrap tx.wait() in a 60-second timeout to prevent requests from hanging indefinitely
-        const waitWithTimeout = (txPromise, timeoutMs = 60000) =>
-          Promise.race([
-            txPromise.wait(),
-            new Promise((_, reject) =>
-              setTimeout(() => reject(new Error(`Blockchain transaction timeout (${timeoutMs / 1000}s)`)), timeoutMs)
-            ),
-          ]);
-
-        if (isOrgAdmin && !isSupplier) {
-          const tx = await contract.releaseEscrow(txn.onChainTxId);
-          const receipt = await waitWithTimeout(tx);
-          blockchainTxHash = receipt.hash;
-        } else if (isSupplier && !isOrgAdmin) {
-          let tx;
+        let escrowResult = null;
+        if (isOrgAdmin) {
+          escrowResult = await releaseEscrowOnChain(txn.onChainTxId, { mode: "payer" });
+        } else if (isSupplier) {
           if (payeeSig) {
-            tx = await contract.releaseEscrowWithPayeeSignature(txn.onChainTxId, payeeSig);
+            escrowResult = await releaseEscrowOnChain(txn.onChainTxId, {
+              mode: "payee_signature",
+              payeeSig,
+            });
           } else {
-            tx = await contract.recordOffchainPayeeConfirmation(txn.onChainTxId, safeEvidenceURI);
+            escrowResult = await releaseEscrowOnChain(txn.onChainTxId, {
+              mode: "payee_evidence",
+              evidenceURI: safeEvidenceURI,
+            });
           }
-          const receipt = await waitWithTimeout(tx);
-          blockchainTxHash = receipt.hash;
-        } else {
-          // Admin is acting as both payer and payee: payer release first, then signed/evidenced payee confirmation.
-          const tx1 = await contract.releaseEscrow(txn.onChainTxId);
-          await waitWithTimeout(tx1);
-          let tx2;
-          if (payeeSig) {
-            tx2 = await contract.releaseEscrowWithPayeeSignature(txn.onChainTxId, payeeSig);
-          } else {
-            tx2 = await contract.recordOffchainPayeeConfirmation(txn.onChainTxId, safeEvidenceURI);
-          }
-          const receipt = await waitWithTimeout(tx2);
-          blockchainTxHash = receipt.hash;
+        }
+        if (escrowResult && !escrowResult.skipped && escrowResult.blockchainTxHash) {
+          blockchainTxHash = escrowResult.blockchainTxHash;
         }
       } catch (chainErr) {
         console.error("Blockchain escrow release warning:", chainErr.message);
@@ -911,31 +974,25 @@ router.patch("/:id/receipt", authenticate, async (req, res) => {
     const { documentUrl, documentHash } = req.body;
     if (!documentUrl || typeof documentUrl !== "string") return res.status(400).json({ error: "documentUrl is required" });
 
-    // Validate safe URL or data URI
-    const isBase64 = documentUrl.startsWith("data:image/");
-    const isLocalUpload = documentUrl.startsWith("/uploads/") || documentUrl.startsWith("http://localhost:") || documentUrl.startsWith("http://127.0.0.1:");
-    
-    if (!isBase64 && !isLocalUpload) {
-      let parsedUrl;
-      try {
-        parsedUrl = new URL(documentUrl);
-      } catch {
-        return res.status(400).json({ error: "documentUrl must be a valid URL" });
-      }
-      if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
-        return res.status(400).json({ error: "documentUrl must use https:// or http:// scheme" });
-      }
+    // H-11: Apply strict shared scheme validation (rejects javascript:, SVG data URIs, etc.)
+    if (!isSafeDocumentUrl(documentUrl)) {
+      return res.status(400).json({
+        error: "documentUrl must use https://, /uploads/, or a safe raster image data URL.",
+      });
     }
 
     const txn = await Transaction.findById(req.params.id);
     if (!txn) return res.status(404).json({ error: "Transaction not found" });
 
-    // Allow the original requester or admins to attach a receipt
+    // Require active org membership; allow original requester (while still a member) or admins (Level <= 2)
     const roleLevel = req.user.getRoleInOrg(txn.organization.toString());
+    if (!req.user.isSuperAdmin && roleLevel === null) {
+      return res.status(403).json({ error: "Access denied. You are not a member of this organization." });
+    }
     if (
       !req.user.isSuperAdmin &&
       txn.submittedBy.toString() !== req.user._id.toString() &&
-      (!roleLevel || roleLevel > 2)
+      roleLevel > 2
     ) {
       return res.status(403).json({ error: "Unauthorized to attach receipt" });
     }
@@ -977,26 +1034,79 @@ router.post("/:id/retry-sync", authenticate, async (req, res) => {
       return res.status(400).json({ error: "Transaction is already recorded on chain" });
     }
 
-    const payload = JSON.stringify({
-      orgId,
-      amount: txn.amount,
-      type: txn.type,
-      description: txn.description,
-      submittedBy: txn.submittedBy.toString(),
-      timestamp: new Date().toISOString(),
-      documentHash: txn.documentHash || null,
-    });
+    // H-17: Reconcile any previously broadcast pending hash before re-broadcasting
+    if (txn.blockchainPendingTxHash) {
+      const check = await reconcilePendingTxReceipt(
+        txn.blockchainPendingTxHash,
+        txn.lastSyncAttemptAt
+      );
+      if (check.state === "confirmed") {
+        txn.onChainTxId = check.onChainTxId;
+        txn.blockchainTxHash = check.blockchainTxHash;
+        txn.isRecordedOnChain = true;
+        txn.isBlockchainPending = false;
+        txn.blockchainPendingTxHash = undefined;
+        txn.syncLastError = undefined;
+        txn.syncFailedPermanently = false;
+        await txn.save();
+        return res.json({
+          success: true,
+          reconciled: true,
+          transaction: txn,
+          blockchain: {
+            onChainTxId: check.onChainTxId,
+            blockchainTxHash: check.blockchainTxHash,
+            dataHash: txn.dataHash,
+          },
+        });
+      }
+      if (check.state === "pending") {
+        return res.status(202).json({
+          success: false,
+          pending: true,
+          blockchainPendingTxHash: txn.blockchainPendingTxHash,
+          message: "Transaction broadcast is still pending on-chain confirmation.",
+        });
+      }
+      txn.blockchainPendingTxHash = undefined;
+      txn.isBlockchainPending = false;
+      await txn.save();
+    }
 
-    // Retrieve requester wallet address
+    // M-15: Require a valid non-zero linked wallet on the requester
     const requester = await User.findById(txn.submittedBy);
-    const toAddress = requester ? requester.walletAddress : "0x0000000000000000000000000000000000000000";
+    if (!requester || !isValidNonZeroAddress(requester.walletAddress)) {
+      return res.status(400).json({
+        error: "Transaction submitter must have a valid linked wallet address before syncing on-chain.",
+      });
+    }
+    const toAddress = normalizeChecksumAddress(requester.walletAddress, "requesterWallet");
+
+    // M-14: Require integer amount before encoding uint256
+    let integerAmount;
+    try {
+      integerAmount = parsePositiveIntegerAmount(txn.amount, "amount");
+    } catch (amtErr) {
+      return res.status(400).json({ error: amtErr.message });
+    }
+
+    const payload = buildTransactionPayload(txn, toAddress);
 
     const blockchainResult = await recordTransactionOnChain(
       payload,
-      Math.floor(txn.amount),
+      integerAmount,
       toAddress,
       txn.isHighValue,
-      txn.isEscrow === true
+      txn.isEscrow === true,
+      {
+        onBroadcast: async ({ txHash, dataHash }) => {
+          txn.dataHash = dataHash;
+          txn.blockchainPendingTxHash = txHash;
+          txn.isBlockchainPending = true;
+          txn.lastSyncAttemptAt = new Date();
+          await txn.save();
+        },
+      }
     );
 
     if (blockchainResult && !blockchainResult.skipped) {
@@ -1004,6 +1114,10 @@ router.post("/:id/retry-sync", authenticate, async (req, res) => {
       txn.blockchainTxHash = blockchainResult.blockchainTxHash;
       txn.dataHash = blockchainResult.dataHash;
       txn.isRecordedOnChain = true;
+      txn.isBlockchainPending = false;
+      txn.blockchainPendingTxHash = undefined;
+      txn.syncLastError = undefined;
+      txn.syncFailedPermanently = false;
       await txn.save();
 
       await AuditLog.create({
@@ -1033,7 +1147,7 @@ router.get("/:id", authenticate, async (req, res) => {
   try {
     const txn = await Transaction.findById(req.params.id)
       .populate("submittedBy", "walletAddress displayName")
-      .populate("organization", "name type highValueThreshold requiredApprovals");
+      .populate("organization", "name type highValueThreshold requiredApprovals contractAddress");
     if (!txn) return res.status(404).json({ error: "Transaction not found" });
 
     // CRIT-2 FIX: Verify the requesting user is a member of this transaction's org.
@@ -1049,8 +1163,12 @@ router.get("/:id", authenticate, async (req, res) => {
       if (roleLevel === 4 && txn.status !== "approved") {
         return res.status(403).json({ error: "Access denied. Public viewers can only access approved transactions." });
       }
-      if (roleLevel === 3 && !["approved", "requested"].includes(txn.status)) {
-        return res.status(403).json({ error: "Access denied. You do not have permission to view this transaction." });
+      if (roleLevel === 3) {
+        const submitterId = txn.submittedBy?._id?.toString() || txn.submittedBy?.toString();
+        const isOwnRequest = txn.status === "requested" && submitterId === req.user._id.toString();
+        if (txn.status !== "approved" && !isOwnRequest) {
+          return res.status(403).json({ error: "Access denied. You do not have permission to view this transaction." });
+        }
       }
     }
 

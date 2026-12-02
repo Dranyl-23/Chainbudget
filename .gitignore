@@ -27,9 +27,15 @@ yarn-error.log*
 *.jks
 *.bak.jks
 
-# Android / Expo Signing Credentials — NEVER commit these
+# Android / Expo Signing & Firebase Credentials — NEVER commit these
 credentials.json
 mobile/credentials.json
+google-services.json
+**/google-services.json
+*firebase-adminsdk*.json
+**/*firebase-adminsdk*.json
+*service-account*.json
+**/*service-account*.json
 
 # Build outputs & caches
 dist/

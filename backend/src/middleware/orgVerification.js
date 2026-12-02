@@ -11,10 +11,13 @@ async function resolveOrganization(req) {
     return req.organization;
   }
 
+  // H-09: Resolve req.body.orgId as well as organizationId/organization so routes
+  // accepting orgId (e.g. POST /api/dao/proposals) cannot bypass requireVerifiedOrg.
   const orgId =
     req.params?.orgId ||
     req.params?.id ||
     req.body?.organizationId ||
+    req.body?.orgId ||
     req.body?.organization ||
     req.query?.orgId;
 

@@ -25,14 +25,15 @@ router.get("/proposals", authenticate, async (req, res) => {
       return res.status(403).json({ error: "Not a member of this organization" });
     }
 
+    // M-09: Never populate memberships on creator/voter (prevents cross-org membership leak)
     const proposals = await Proposal.find({ organization: orgId })
-      .populate("creator", "displayName walletAddress memberships")
+      .populate("creator", "displayName walletAddress")
       .sort({ createdAt: -1 })
       .lean();
 
     const proposalIds = proposals.map(p => p._id);
     const votes = await DaoVote.find({ proposal: { $in: proposalIds } })
-      .populate("voter", "displayName walletAddress memberships")
+      .populate("voter", "displayName walletAddress")
       .lean();
 
     const proposalsWithVotes = proposals.map(p => {
@@ -214,10 +215,10 @@ router.put("/proposals/:id/sync", authenticate, async (req, res) => {
     const proposal = await Proposal.findById(req.params.id);
     if (!proposal) return res.status(404).json({ error: "Not found" });
 
-    // Authorization check: User must be Level <= 2 in the organization or SuperAdmin
+    // Authorization check: User must be an active member (Level <= 2, or active creator) or SuperAdmin
     const roleLevel = req.user.getRoleInOrg(proposal.organization);
     const isCreator = proposal.creator && proposal.creator.toString() === req.user._id.toString();
-    if (!req.user.isSuperAdmin && (roleLevel === null || roleLevel > 2) && !isCreator) {
+    if (!req.user.isSuperAdmin && (roleLevel === null || (roleLevel > 2 && !isCreator))) {
       return res.status(403).json({ error: "Access denied. Insufficient permissions to sync proposal." });
     }
 

@@ -46,9 +46,12 @@ describe("Security remediations across backend & ops scripts", () => {
     const modelSrc = read("src/models/Transaction.js");
     assert.match(modelSrc, /approvalDeadline:\s*\{\s*type:\s*Number\s*\}/);
 
+    const eip712Src = read("src/utils/eip712.js");
+    assert.match(eip712Src, /\{\s*name:\s*["']deadline["']\s*,\s*type:\s*["']uint256["']\s*\}/);
+
     const approvalsSrc = read("src/routes/approvals.js");
     assert.match(approvalsSrc, /txn\.approvalDeadline/);
-    assert.match(approvalsSrc, /\{\s*name:\s*["']deadline["']\s*,\s*type:\s*["']uint256["']\s*\}/);
+    assert.match(approvalsSrc, /buildApprovalTypedData/);
   });
 
   test("OPS-01: resetDatabase script refuses execution in production and without --confirm-wipe", () => {
@@ -65,5 +68,28 @@ describe("Security remediations across backend & ops scripts", () => {
     });
     assert.notStrictEqual(noFlagRun.status, 0);
     assert.match(noFlagRun.stderr, /--confirm-wipe/);
+  });
+
+  test("L-52: validateMongoUri requires an explicit database name and index.js calls it on startup", () => {
+    const { validateMongoUri, extractMongoDbName } = require("../src/utils/validateMongoUri");
+
+    assert.equal(
+      extractMongoDbName("mongodb+srv://user:pass@cluster.mongodb.net/chainbudget?retryWrites=true"),
+      "chainbudget"
+    );
+    assert.equal(
+      extractMongoDbName("mongodb://host1:27017,host2:27017/chainbudget?replicaSet=rs0"),
+      "chainbudget"
+    );
+    assert.equal(validateMongoUri("mongodb+srv://user:pass@cluster.mongodb.net/chainbudget").ok, true);
+
+    assert.equal(validateMongoUri("").ok, false);
+    assert.equal(validateMongoUri("mongodb+srv://user:pass@cluster.mongodb.net/?retryWrites=true").ok, false);
+    assert.equal(validateMongoUri("mongodb+srv://user:pass@cluster.mongodb.net?retryWrites=true").ok, false);
+    assert.equal(validateMongoUri("mongodb://localhost:27017/").ok, false);
+    assert.equal(validateMongoUri("mongodb+srv://<db_user>:<db_password>@<cluster-url>/chainbudget").ok, false);
+
+    const indexSrc = read("src/index.js");
+    assert.match(indexSrc, /validateMongoUri/);
   });
 });

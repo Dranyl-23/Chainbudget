@@ -242,9 +242,33 @@ const attachUser = async (req, res, next) => {
 
     let user = await User.findOne({ asgardeoId });
 
+    // H-13: Only allow email-based auto-linking when the IdP asserts email_verified === true
+    const rawEmailVerified =
+      req.auth.email_verified ??
+      req.auth["http://wso2.org/claims/identity/emailVerified"];
+    const isEmailVerified = rawEmailVerified === true || rawEmailVerified === "true";
+
     if (!user && email) {
-      user = await User.findOne({ email });
-      if (user) {
+      const existingByEmail = await User.findOne({ email });
+      if (existingByEmail) {
+        if (existingByEmail.asgardeoId && existingByEmail.asgardeoId !== asgardeoId) {
+          securityEvent("AUTH_FAILURE", req, {
+            reason: "asgardeo_email_collision",
+          });
+          return res.status(409).json({
+            error: "An account with this email is already linked to another identity.",
+          });
+        }
+        if (!isEmailVerified) {
+          securityEvent("AUTH_FAILURE", req, {
+            reason: "unverified_email_link_blocked",
+          });
+          return res.status(403).json({
+            error: "Email verification is required before linking to an existing account.",
+          });
+        }
+
+        user = existingByEmail;
         user.asgardeoId = asgardeoId;
         if (user.displayName === "New User" && nameFromToken !== "New User") {
           user.displayName = nameFromToken;

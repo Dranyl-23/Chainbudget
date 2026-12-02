@@ -1,5 +1,6 @@
 const express = require("express");
 const router = express.Router();
+const mongoose = require("mongoose");
 const Notification = require("../models/Notification");
 const User = require("../models/User");
 const { authenticate } = require("../middleware/auth");
@@ -8,11 +9,20 @@ const { authenticate } = require("../middleware/auth");
 router.get("/", authenticate, async (req, res) => {
   try {
     const { orgId } = req.query;
+    const currentUserId = (req.user._id || req.user.id).toString();
     let orgFilter;
     if (orgId && orgId !== "all") {
+      if (!mongoose.Types.ObjectId.isValid(orgId)) {
+        return res.status(400).json({ error: "Invalid orgId" });
+      }
+      // H-08: Verify active membership or SuperAdmin before reading org notifications
+      const roleLevel = typeof req.user.getRoleInOrg === "function" ? req.user.getRoleInOrg(orgId) : null;
+      if (!req.user.isSuperAdmin && roleLevel === null) {
+        return res.status(403).json({ error: "Access denied. You are not a member of this organization." });
+      }
       orgFilter = { organization: orgId };
     } else {
-      const user = await User.findById(req.user.id).select("memberships").lean();
+      const user = await User.findById(currentUserId).select("memberships").lean();
       const activeOrgIds = (user?.memberships || [])
         .filter((m) => m.isActive !== false)
         .map((m) => m.organization);
@@ -25,7 +35,7 @@ router.get("/", authenticate, async (req, res) => {
       $or: [
         { recipientUser: null },
         { recipientUser: { $exists: false } },
-        { recipientUser: req.user.id },
+        { recipientUser: currentUserId },
       ],
     };
 
@@ -41,7 +51,7 @@ router.get("/", authenticate, async (req, res) => {
       message: n.message,
       type: n.type,
       timestamp: n.createdAt,
-      isRead: n.readBy && n.readBy.some((uid) => uid.toString() === req.user.id.toString()),
+      isRead: n.readBy && n.readBy.some((uid) => uid.toString() === currentUserId),
       orgId: n.organization?._id?.toString() || (n.organization ? n.organization.toString() : null),
       orgName: n.organization?.name || "Organization",
     }));
@@ -56,12 +66,28 @@ router.get("/", authenticate, async (req, res) => {
 // Mark single notification as read
 router.post("/:id/read", authenticate, async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: "Invalid notification ID" });
+    }
     const notif = await Notification.findById(req.params.id);
     if (!notif) return res.status(404).json({ error: "Not found" });
 
-    const alreadyRead = notif.readBy.some((uid) => uid.toString() === req.user.id.toString());
+    const currentUserId = (req.user._id || req.user.id).toString();
+    // H-08: Verify membership in the notification's org and recipient ownership
+    const roleLevel =
+      notif.organization && typeof req.user.getRoleInOrg === "function"
+        ? req.user.getRoleInOrg(notif.organization)
+        : null;
+    if (!req.user.isSuperAdmin && roleLevel === null) {
+      return res.status(403).json({ error: "Access denied. You are not a member of this organization." });
+    }
+    if (notif.recipientUser && notif.recipientUser.toString() !== currentUserId && !req.user.isSuperAdmin) {
+      return res.status(403).json({ error: "Access denied." });
+    }
+
+    const alreadyRead = notif.readBy.some((uid) => uid.toString() === currentUserId);
     if (!alreadyRead) {
-      notif.readBy.push(req.user.id);
+      notif.readBy.push(currentUserId);
       await notif.save();
     }
     res.json({ success: true });
@@ -74,13 +100,22 @@ router.post("/:id/read", authenticate, async (req, res) => {
 // Mark all as read for an org or across user's orgs
 router.post("/read-all", authenticate, async (req, res) => {
   try {
-    const { orgId } = req.body;
+    const { orgId } = req.body || {};
+    const currentUserId = (req.user._id || req.user.id).toString();
     let orgFilter;
 
     if (orgId && orgId !== "all") {
+      if (!mongoose.Types.ObjectId.isValid(orgId)) {
+        return res.status(400).json({ error: "Invalid orgId" });
+      }
+      // H-08: Verify active membership or SuperAdmin before marking org notifications read
+      const roleLevel = typeof req.user.getRoleInOrg === "function" ? req.user.getRoleInOrg(orgId) : null;
+      if (!req.user.isSuperAdmin && roleLevel === null) {
+        return res.status(403).json({ error: "Access denied. You are not a member of this organization." });
+      }
       orgFilter = { organization: orgId };
     } else {
-      const user = await User.findById(req.user.id).select("memberships").lean();
+      const user = await User.findById(currentUserId).select("memberships").lean();
       const activeOrgIds = (user?.memberships || [])
         .filter((m) => m.isActive !== false)
         .map((m) => m.organization);
@@ -93,14 +128,14 @@ router.post("/read-all", authenticate, async (req, res) => {
       $or: [
         { recipientUser: null },
         { recipientUser: { $exists: false } },
-        { recipientUser: req.user.id },
+        { recipientUser: currentUserId },
       ],
     };
 
     // Update all notifications where readBy doesn't include the user
     await Notification.updateMany(
-      { ...filter, readBy: { $ne: req.user.id } },
-      { $addToSet: { readBy: req.user.id } }
+      { ...filter, readBy: { $ne: currentUserId } },
+      { $addToSet: { readBy: currentUserId } }
     );
     
     res.json({ success: true });

@@ -59,8 +59,24 @@ import DataPrivacyScreen from './src/screens/DataPrivacyScreen';
 
 // No-org holding screen
 import NoOrganizationScreen from './src/screens/NoOrganizationScreen';
+import CreateOrganizationScreen from './src/screens/CreateOrganizationScreen';
 
 const AuthStack = createNativeStackNavigator();
+const NoOrgStack = createNativeStackNavigator();
+
+/** Holding screen for logged-in users with no active organization. Needs its own navigation container. */
+function NoOrganizationNavigator() {
+  const { navigationTheme } = useTheme();
+
+  return (
+    <NavigationContainer theme={navigationTheme}>
+      <NoOrgStack.Navigator screenOptions={{ headerShown: false }}>
+        <NoOrgStack.Screen name="NoOrganization" component={NoOrganizationScreen} />
+        <NoOrgStack.Screen name="CreateOrganization" component={CreateOrganizationScreen} />
+      </NoOrgStack.Navigator>
+    </NavigationContainer>
+  );
+}
 const authNavigationRef = createNavigationContainerRef<any>();
 
 /** Unauthenticated flow: Login → Register | Restore → RecoveryPhrase */
@@ -169,7 +185,7 @@ const RootNavigator = ({ navigationRef }: { navigationRef: React.MutableRefObjec
   if (!hasActiveMembership) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background }}>
-        <NoOrganizationScreen />
+        <NoOrganizationNavigator />
         <StatusBar style={colors.statusBarStyle} />
       </View>
     );

@@ -12,7 +12,6 @@ const { authenticate } = require("../middleware/auth");
 const { requireIdempotency } = require("../middleware/idempotency");
 const { sendEmail, escapeHtml } = require("../services/email");
 const { encryptBuffer, sha256Hex, sniffMime } = require("../utils/documentVault");
-const { uploadToPinata } = require("../utils/pinata");
 const requirements = require("../config/orgVerificationRequirements");
 const service = require("../services/orgApplicationService");
 
@@ -416,20 +415,10 @@ router.post("/:id/documents", authenticate, uploadLimiter, upload.single("file")
       return res.status(409).json({ error: "Too many documents attached to this application" });
     }
 
-    // Optional Pinata IPFS pinning (for public / administrative CID provenance)
-    let ipfsCid = null;
-    let ipfsUrl = null;
-    if (process.env.PINATA_JWT) {
-      try {
-        const pinRes = await uploadToPinata(req.file.buffer, safeFileName(req.file.originalname));
-        if (pinRes && pinRes.cid) {
-          ipfsCid = pinRes.cid;
-          ipfsUrl = pinRes.url;
-        }
-      } catch (pinErr) {
-        console.warn("[orgApplications] Pinata IPFS pinning non-blocking warning:", pinErr.message);
-      }
-    }
+    // H-12: Never pin sensitive plaintext KYC documents to public IPFS.
+    // Files are stored strictly as AES-256-GCM ciphertext in the private OrgDocument vault.
+    const ipfsCid = null;
+    const ipfsUrl = null;
 
     const blob = encryptBuffer(req.file.buffer, String(app._id));
     const doc = await OrgDocument.create({

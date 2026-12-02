@@ -192,12 +192,24 @@ describe("CSRF Security Middleware — Fix 3: No Hardcoded Fallback Secret", () 
       assert.equal(nextCalled, true, "GET requests must skip CSRF");
     });
 
-    it("exempts exact /api/auth routes", () => {
-      const r1 = runMiddleware({ method: "POST", path: "/auth/token", originalUrl: "/api/auth/token", headers: {} });
-      assert.equal(r1.nextCalled, true, "/api/auth/token must skip CSRF");
+    it("exempts strictly pre-auth endpoints (/auth/register and /auth/verify-signature) and requires CSRF on authenticated /auth/* endpoints (M-07)", () => {
+      const r1 = runMiddleware({ method: "POST", path: "/auth/register", originalUrl: "/api/auth/register", headers: {} });
+      assert.equal(r1.nextCalled, true, "/api/auth/register must skip CSRF");
 
-      const r2 = runMiddleware({ method: "POST", path: "/api/auth/nonce", originalUrl: "/api/auth/nonce", headers: {} });
-      assert.equal(r2.nextCalled, true, "/api/auth/nonce must skip CSRF");
+      const r2 = runMiddleware({ method: "POST", path: "/auth/verify-signature", originalUrl: "/api/auth/verify-signature", headers: {} });
+      assert.equal(r2.nextCalled, true, "/api/auth/verify-signature must skip CSRF");
+
+      const r3 = runMiddleware({ method: "POST", path: "/auth/keys/export", originalUrl: "/api/auth/keys/export", headers: {}, body: {} });
+      assert.equal(r3.nextCalled, false, "/api/auth/keys/export MUST require CSRF");
+      assert.equal(r3.statusCode, 403);
+
+      const r4 = runMiddleware({ method: "POST", path: "/auth/link-wallet", originalUrl: "/api/auth/link-wallet", headers: {}, body: {} });
+      assert.equal(r4.nextCalled, false, "/api/auth/link-wallet MUST require CSRF");
+      assert.equal(r4.statusCode, 403);
+
+      const r5 = runMiddleware({ method: "POST", path: "/auth/mint-sbt", originalUrl: "/api/auth/mint-sbt", headers: {}, body: {} });
+      assert.equal(r5.nextCalled, false, "/api/auth/mint-sbt MUST require CSRF");
+      assert.equal(r5.statusCode, 403);
     });
 
     it("strictly requires CSRF token for substring collisions like /api/authorizations", () => {

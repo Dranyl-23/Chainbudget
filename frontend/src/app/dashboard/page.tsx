@@ -282,11 +282,11 @@ export default function DashboardPage() {
   const allocationData = budgets.length > 0
     ? budgets.slice(0, 4).map((b) => ({
         name: b.name,
-        value: b.allocated || 1,
+        value: b.allocated || 0,
       }))
     : [
-        { name: "Treasury Safe", value: Math.max(stats.totalBalance, 1) },
-        { name: "Disbursed", value: Math.max(stats.totalExpenses, 1) },
+        { name: "Treasury Safe", value: stats.totalBalance || 0 },
+        { name: "Disbursed", value: stats.totalExpenses || 0 },
       ];
 
   const totalAllocationSum = allocationData.reduce((acc, curr) => acc + curr.value, 0);

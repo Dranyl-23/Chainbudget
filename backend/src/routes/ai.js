@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const multer = require("multer");
-const { authenticate } = require("../middleware/auth");
+const { authenticate, requireRole } = require("../middleware/auth");
 const { GoogleGenAI } = require("@google/genai");
 const {
   generateWithFallback,
@@ -248,7 +248,8 @@ router.post("/scan-receipt", authenticate, upload.single("receipt"), async (req,
 });
 
 // ── 3. AI Financial Forecaster ────────────────────────────────────────────────
-router.get("/forecast", authenticate, async (req, res) => {
+// H-07: Enforce organization membership before exposing financial aggregates
+router.get("/forecast", authenticate, requireRole(4), async (req, res) => {
   try {
     const { orgId } = req.query;
     if (!orgId) return res.status(400).json({ error: "orgId is required" });

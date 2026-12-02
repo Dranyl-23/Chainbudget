@@ -40,8 +40,20 @@ export async function registerWallet(params: {
   displayName: string;
   email?: string;
   inviteToken?: string;
+  registrationTimestamp?: number;
+  signature?: string;
 }): Promise<{ userId: string }> {
-  const res = await axios.post(`${API_URL}/auth/register`, params);
+  let { registrationTimestamp, signature } = params;
+  if (!signature || !registrationTimestamp) {
+    registrationTimestamp = Date.now();
+    const message = `ChainBudget Register: ${params.walletAddress.toLowerCase()}:${registrationTimestamp}`;
+    signature = await signLoginChallenge(message);
+  }
+  const res = await axios.post(`${API_URL}/auth/register`, {
+    ...params,
+    registrationTimestamp,
+    signature,
+  });
   return res.data;
 }
 

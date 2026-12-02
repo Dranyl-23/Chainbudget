@@ -63,15 +63,18 @@ export default function RegisterScreen({ navigation }: any) {
 
     try {
       // 1. Generate wallet on-device (BIP-39/44) and persist to SecureStore
-      const { address, publicKey } = await generateAndStoreWallet();
+      const { address, publicKey, registrationTimestamp, registrationSignature } =
+        await generateAndStoreWallet();
 
-      // 2. Register public key + address with backend (private key NEVER sent)
+      // 2. Register public key + address + proof signature with backend (private key NEVER sent)
       await registerWallet({
         walletAddress: address,
         publicKey,
         displayName: name,
         email: email.trim(),
         inviteToken: inviteToken ?? undefined,
+        registrationTimestamp,
+        signature: registrationSignature,
       });
       clearPendingInviteToken();
 

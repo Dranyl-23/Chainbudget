@@ -339,38 +339,105 @@ async function invalidateChatCache(orgId) {
   }
 }
 
+const RENEW_LOCK_LUA = `
+  if redis.call("get", KEYS[1]) == ARGV[1] then
+    return redis.call("expire", KEYS[1], ARGV[2])
+  else
+    return 0
+  end
+`;
+
+const RELEASE_LOCK_LUA = `
+  if redis.call("get", KEYS[1]) == ARGV[1] then
+    return redis.call("del", KEYS[1])
+  else
+    return 0
+  end
+`;
+
+function isRedisConfigured() {
+  return Boolean(REDIS_URL || process.env.REDIS_URL || redisClient);
+}
+
+/**
+ * Test-only hook to inject a mock ioredis client and connection flag.
+ */
+function _setRedisClientForTest(client, connected = Boolean(client)) {
+  redisClient = client;
+  isRedisConnected = connected;
+}
+
 /**
  * Distributed lock helper (SET NX EX) to coordinate background workers across instances.
- * Falls back to true (single-node mode) if Redis is not connected.
+ *
+ * H-18: Fails CLOSED (returns null) when Redis is configured but unavailable or errors,
+ * preventing two cluster nodes from running duplicate sync batches during a Redis outage.
+ * Only allows single-node local token when Redis is genuinely unconfigured.
+ *
  * @param {string} lockKey
  * @param {number} ttlSeconds
- * @returns {Promise<string|null>} Lock token if acquired, or null if held by another node
+ * @returns {Promise<string|null>} Lock token if acquired, or null if held/unavailable
  */
 async function acquireLock(lockKey, ttlSeconds = 45) {
   const token = `${process.pid}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-  if (!isRedisAvailable()) {
+  if (!isRedisConfigured()) {
     return token;
+  }
+  if (!isRedisAvailable()) {
+    console.warn(`[Redis:acquireLock] Redis configured but unavailable — failing closed for lock:${lockKey}`);
+    return null;
   }
   try {
     const res = await redisClient.set(`lock:${lockKey}`, token, "EX", ttlSeconds, "NX");
     return res === "OK" ? token : null;
   } catch (err) {
-    console.warn("[Redis:acquireLock]", err.message);
-    return token;
+    console.warn("[Redis:acquireLock] Redis error — failing closed:", err.message);
+    return null;
   }
 }
 
 /**
- * Releases a distributed lock if owned by the caller token.
+ * H-18: Atomically renews a distributed lock TTL only if still owned by `token`.
+ * Fails closed (returns false) on Redis error or lost ownership.
+ *
+ * @param {string} lockKey
+ * @param {string} token
+ * @param {number} ttlSeconds
+ * @returns {Promise<boolean>}
+ */
+async function renewLock(lockKey, token, ttlSeconds = 45) {
+  if (!token) return false;
+  if (!isRedisConfigured()) {
+    return true;
+  }
+  if (!isRedisAvailable()) {
+    console.warn(`[Redis:renewLock] Redis unavailable — lock:${lockKey} renewal failed`);
+    return false;
+  }
+  try {
+    const res = await redisClient.eval(RENEW_LOCK_LUA, 1, `lock:${lockKey}`, token, String(ttlSeconds));
+    return Number(res) === 1;
+  } catch (err) {
+    console.warn("[Redis:renewLock] Redis error — failing closed:", err.message);
+    return false;
+  }
+}
+
+/**
+ * Atomically releases a distributed lock only if owned by the caller token.
  * @param {string} lockKey
  * @param {string} token
  */
 async function releaseLock(lockKey, token) {
   if (!isRedisAvailable() || !token) return;
   try {
-    const current = await redisClient.get(`lock:${lockKey}`);
-    if (current === token) {
-      await redisClient.del(`lock:${lockKey}`);
+    if (typeof redisClient.eval === "function") {
+      await redisClient.eval(RELEASE_LOCK_LUA, 1, `lock:${lockKey}`, token);
+    } else {
+      const current = await redisClient.get(`lock:${lockKey}`);
+      if (current === token) {
+        await redisClient.del(`lock:${lockKey}`);
+      }
     }
   } catch (err) {
     console.warn("[Redis:releaseLock]", err.message);
@@ -467,7 +534,9 @@ module.exports = {
   cacheMessageBatch,
   invalidateChatCache,
   acquireLock,
+  renewLock,
   releaseLock,
+  _setRedisClientForTest,
   addOrgOnlineUser,
   removeOrgOnlineUser,
   getOrgOnlineUsers,

@@ -178,7 +178,7 @@ export default function LandingPage() {
 
           {/* Action CTAs */}
           <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
-            {isAsgardeoAuthenticated && !isConnected ? (
+            {!isLoading && isAsgardeoAuthenticated && user && !isConnected ? (
               <button
                 onClick={linkMetaMask}
                 disabled={isLoading}

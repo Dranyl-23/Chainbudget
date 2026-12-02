@@ -1,192 +1,257 @@
+"use strict";
+
 const { ethers } = require("ethers");
 const ChainBudgetABI = require("../lib/ChainBudget.json");
+const {
+  getProvider,
+  getRelayerContract,
+  getRelayerWallet,
+  getReceiptByHash,
+  getTransactionByHash,
+  sendManagedTransaction,
+} = require("./signer");
+const {
+  parsePositiveIntegerAmount,
+  normalizeChecksumAddress,
+} = require("../utils/eip712");
 
-let provider = null;
-let contract = null;
-let signer = null;
-
-// ── CRIT-5 FIX: PHP-to-on-chain unit convention ───────────────────────────────
-// The ChainBudget.sol `recordTransaction` function stores an `amount` field
-// for audit/display purposes only. It does NOT transfer ETH — it only records
-// a keccak256 hash + metadata. The `amount` stored on-chain is therefore kept
-// as the raw PHP integer (e.g., ₱5000 → stored as 5000).
-//
-// The ChainBudgetTreasury.sol `executeWithSignatures` function DOES transfer
-// real MATIC (amountWei). Any integration with Treasury MUST apply a proper
-// PHP→Wei conversion rate before calling executeWithSignatures. That conversion
-// should use a rate oracle or a pre-agreed fixed rate, and is out of scope for
-// this service (which only wraps ChainBudget.sol recordTransaction).
-//
-// ⚠️  PRODUCTION WARNING: Never call executeWithSignatures with a raw PHP integer
-// as amountWei. Always convert: amountWei = phpAmount * conversionRate.
+// ── CRIT-5 / M-14: Integer unit convention ────────────────────────────────────
+// The ChainBudget.sol `recordTransaction` function stores an integer `amount`
+// field for audit/display purposes only. It does NOT transfer ETH — it records
+// a keccak256 hash + metadata. Non-integer amounts are rejected at the API and
+// blockchain boundary so uint256 encoding never truncates or throws.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const RPC_ENDPOINTS = [
-  "https://polygon-amoy-bor-rpc.publicnode.com",
-  "https://rpc-amoy.polygon.technology",
-  "https://polygon-amoy.drpc.org",
-];
+const PENDING_TX_STALE_MS = Number(process.env.PENDING_TX_STALE_MS || 5 * 60 * 1000);
+const chainBudgetInterface = new ethers.Interface(ChainBudgetABI.abi);
 
-let currentRpcIndex = 0;
+function parseRecordedTxIdFromReceipt(receipt) {
+  if (!receipt || !Array.isArray(receipt.logs)) return null;
+  for (const log of receipt.logs) {
+    try {
+      const parsed = chainBudgetInterface.parseLog(log);
+      if (parsed && parsed.name === "TransactionRecorded") {
+        return Number(parsed.args.txId);
+      }
+    } catch {
+      // Ignore logs from unrelated contracts
+    }
+  }
+  return null;
+}
 
-const getActiveRpcUrl = () => {
-  const envUrl = process.env.AMOY_RPC_URL;
-  if (envUrl && !envUrl.includes("tenderly")) return envUrl;
-  return RPC_ENDPOINTS[currentRpcIndex % RPC_ENDPOINTS.length];
-};
+/**
+ * Deterministic canonical payload for off-chain -> on-chain dataHash anchoring (H-17).
+ * Using persisted transaction fields ensures retries hash to the exact same bytes32 digest.
+ */
+function buildTransactionPayload(txn, recipientWallet) {
+  const orgId = txn.organization?._id?.toString() || txn.organization?.toString() || "";
+  const createdIso = txn.createdAt
+    ? new Date(txn.createdAt).toISOString()
+    : "1970-01-01T00:00:00.000Z";
+  return JSON.stringify({
+    txId: txn._id ? txn._id.toString() : null,
+    orgId,
+    amount: txn.amount,
+    type: txn.type,
+    description: txn.description,
+    submittedBy: recipientWallet,
+    timestamp: createdIso,
+    documentHash: txn.documentHash || null,
+  });
+}
 
-/// Initialize the provider, signer, and contract instance
-const initBlockchain = (forceRotate = false) => {
-  if (contract && !forceRotate) return;
+function computePayloadHash(payload) {
+  return ethers.keccak256(ethers.toUtf8Bytes(payload));
+}
 
-  if (forceRotate) {
-    currentRpcIndex++;
-    contract = null;
-    provider = null;
-    signer = null;
+/**
+ * H-17: Before retrying a previously broadcast transaction, inspect its on-chain receipt
+ * and mempool status by hash to prevent duplicate on-chain anchoring.
+ */
+async function reconcilePendingTxReceipt(txHash, pendingSince = null) {
+  if (!txHash || !/^0x[0-9a-fA-F]{64}$/.test(String(txHash))) {
+    return { state: "none" };
   }
 
-  const rpcUrl = getActiveRpcUrl();
-  const privateKey = process.env.BACKEND_WALLET_PRIVATE_KEY;
-  const contractAddress = process.env.CONTRACT_ADDRESS;
-
-  if (!privateKey || !contractAddress) {
-    console.warn(
-      "Blockchain service: Missing env vars (BACKEND_WALLET_PRIVATE_KEY, CONTRACT_ADDRESS). Blockchain calls will be skipped."
-    );
-    return;
+  const receipt = await getReceiptByHash(txHash);
+  if (receipt) {
+    if (Number(receipt.status) === 1) {
+      return {
+        state: "confirmed",
+        blockchainTxHash: receipt.hash,
+        onChainTxId: parseRecordedTxIdFromReceipt(receipt),
+      };
+    }
+    return { state: "reverted", blockchainTxHash: receipt.hash };
   }
 
-  try {
-    provider = new ethers.JsonRpcProvider(rpcUrl, 80002, { staticNetwork: true });
-    signer = new ethers.Wallet(privateKey, provider);
-    contract = new ethers.Contract(contractAddress, ChainBudgetABI.abi, signer);
-    console.log(`Blockchain service initialized on ${rpcUrl}. Contract:`, contractAddress);
-  } catch (err) {
-    console.warn(`Failed to connect to ${rpcUrl}:`, err.message);
+  // Receipt not mined yet — check mempool before deciding whether it was dropped
+  const pendingTx = await getTransactionByHash(txHash);
+  if (pendingTx) {
+    return { state: "pending", blockchainTxHash: txHash };
   }
-};
 
-/// Record a transaction reference on-chain
-/// @param {string} payload - JSON string of the off-chain transaction data
-/// @param {number} amount  - Numeric amount
-/// @param {string} toAddress - Recipient address of the funds
-/// @param {boolean} isEscrow
-/// @returns {object} { onChainTxId, blockchainTxHash, dataHash }
-const recordTransactionOnChain = async (payload, amount, toAddress, isHighValue, isEscrow) => {
-  initBlockchain();
-  if (!contract) {
+  const ageMs = pendingSince ? Date.now() - new Date(pendingSince).getTime() : Infinity;
+  if (ageMs < PENDING_TX_STALE_MS) {
+    return { state: "pending", blockchainTxHash: txHash };
+  }
+
+  return { state: "dropped", blockchainTxHash: txHash };
+}
+
+function getConfiguredContractAddress() {
+  return process.env.CONTRACT_ADDRESS || "";
+}
+
+function isBlockchainConfigured() {
+  const addr = getConfiguredContractAddress();
+  return Boolean(addr && ethers.isAddress(addr) && getRelayerWallet());
+}
+
+/**
+ * Record a transaction reference on-chain via the centralized nonce-queued signer (M-13, H-17, L-20).
+ *
+ * @param {string} payload - Deterministic JSON string of off-chain transaction data
+ * @param {number|string|bigint} amount - Positive integer amount
+ * @param {string} toAddress - Valid non-zero checksummed recipient address
+ * @param {boolean} isHighValue
+ * @param {boolean} isEscrow
+ * @param {object} [options]
+ * @param {Function} [options.onBroadcast] - async ({ txHash, dataHash }) => void
+ */
+const recordTransactionOnChain = async (
+  payload,
+  amount,
+  toAddress,
+  isHighValue,
+  isEscrow,
+  options = {}
+) => {
+  const contractAddress = getConfiguredContractAddress();
+  if (!contractAddress || !ethers.isAddress(contractAddress) || !getRelayerWallet()) {
     return { skipped: true, reason: "Blockchain not configured" };
   }
 
-  try {
-    const dataHash = ethers.keccak256(ethers.toUtf8Bytes(payload));
-    const tx = await contract.recordTransaction(dataHash, amount, toAddress, isHighValue, isEscrow);
-    
-    // Add timeout to prevent hanging indefinitely
-    const receipt = await Promise.race([
-      tx.wait(),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Blockchain transaction timeout (60s)")), 60000)
-      ),
-    ]);
+  const integerAmount = BigInt(parsePositiveIntegerAmount(amount, "amount"));
+  const checksumTo = normalizeChecksumAddress(toAddress, "toAddress");
+  const dataHash = computePayloadHash(payload);
 
-    if (!receipt) {
-      throw new Error("Transaction receipt is null");
+  const { receipt } = await sendManagedTransaction(
+    async ({ wallet, nonce }) => {
+      const contract = new ethers.Contract(
+        ethers.getAddress(contractAddress),
+        ChainBudgetABI.abi,
+        wallet
+      );
+      return contract.recordTransaction(
+        dataHash,
+        integerAmount,
+        checksumTo,
+        Boolean(isHighValue),
+        Boolean(isEscrow),
+        { nonce }
+      );
+    },
+    {
+      waitForReceipt: true,
+      timeoutMs: 60000,
+      timeoutLabel: "Blockchain transaction timeout (60s)",
+      onBroadcast: options.onBroadcast
+        ? async (txResponse) => options.onBroadcast({ txHash: txResponse.hash, dataHash })
+        : null,
     }
+  );
 
-    // Parse the TransactionRecorded event to get the on-chain ID
-    const event = receipt.logs
-      .map((log) => {
-        try {
-          return contract.interface.parseLog(log);
-        } catch {
-          return null;
-        }
-      })
-      .find((e) => e && e.name === "TransactionRecorded");
+  const onChainTxId = parseRecordedTxIdFromReceipt(receipt);
 
-    const onChainTxId = event ? Number(event.args.txId) : null;
-
-    return {
-      onChainTxId,
-      blockchainTxHash: receipt.hash,
-      dataHash,
-    };
-  } catch (error) {
-    console.error("Blockchain recordTransaction error:", error.message);
-    initBlockchain(true);
-    throw error; // Re-throw so caller can handle
-  }
+  return {
+    onChainTxId,
+    blockchainTxHash: receipt.hash,
+    dataHash,
+  };
 };
 
-/// Submit an approval on-chain (called when a Level-1 user approves via the app)
-/// Note: For prototype, the backend service wallet submits on behalf of the approver.
-/// In production, the approver would sign directly via MetaMask (frontend).
+/**
+ * Submit an approval on-chain via the centralized nonce-queued signer (M-13, L-20).
+ */
 const submitApprovalOnChain = async (onChainTxId) => {
-  initBlockchain();
-  if (!contract) {
+  const contractAddress = getConfiguredContractAddress();
+  if (!contractAddress || !ethers.isAddress(contractAddress) || !getRelayerWallet()) {
     return { skipped: true, reason: "Blockchain not configured" };
   }
 
-  try {
-    const tx = await contract.submitApproval(onChainTxId);
-    
-    // Add timeout to prevent hanging
-    const receipt = await Promise.race([
-      tx.wait(),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Blockchain transaction timeout (60s)")), 60000)
-      ),
-    ]);
-
-    if (!receipt) {
-      throw new Error("Transaction receipt is null");
+  const { receipt } = await sendManagedTransaction(
+    async ({ wallet, nonce }) => {
+      const contract = new ethers.Contract(
+        ethers.getAddress(contractAddress),
+        ChainBudgetABI.abi,
+        wallet
+      );
+      return contract.submitApproval(onChainTxId, { nonce });
+    },
+    {
+      waitForReceipt: true,
+      timeoutMs: 60000,
+      timeoutLabel: "Blockchain transaction timeout (60s)",
     }
+  );
 
-    return { blockchainTxHash: receipt.hash };
-  } catch (error) {
-    console.error("Blockchain submitApproval error:", error.message);
-    throw error;
-  }
+  return { blockchainTxHash: receipt.hash };
 };
 
-/// Fetch on-chain transaction record
+/**
+ * Fetch on-chain transaction record (read-only).
+ */
 const getOnChainTransaction = async (onChainTxId) => {
-  initBlockchain();
-  if (!contract) return null;
-  return await contract.getTransaction(onChainTxId);
+  const contractAddress = getConfiguredContractAddress();
+  if (!contractAddress || !ethers.isAddress(contractAddress)) return null;
+  const contract = getRelayerContract(contractAddress, ChainBudgetABI.abi)
+    || new ethers.Contract(ethers.getAddress(contractAddress), ChainBudgetABI.abi, getProvider());
+  return contract.getTransaction(onChainTxId);
 };
 
-/// Release escrow funds (can be called by backend owner or direct payee)
-const releaseEscrowOnChain = async (onChainTxId) => {
-  initBlockchain();
-  if (!contract) {
+/**
+ * Release escrow funds (payer admin or payee signature/evidence) via centralized signer (M-13, L-20).
+ */
+const releaseEscrowOnChain = async (onChainTxId, { mode = "payer", payeeSig = null, evidenceURI = null } = {}) => {
+  const contractAddress = getConfiguredContractAddress();
+  if (!contractAddress || !ethers.isAddress(contractAddress) || !getRelayerWallet()) {
     return { skipped: true, reason: "Blockchain not configured" };
   }
 
-  try {
-    const tx = await contract.releaseEscrow(onChainTxId);
-    
-    const receipt = await Promise.race([
-      tx.wait(),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Blockchain transaction timeout (60s)")), 60000)
-      ),
-    ]);
-
-    if (!receipt) {
-      throw new Error("Transaction receipt is null");
+  const { receipt } = await sendManagedTransaction(
+    async ({ wallet, nonce }) => {
+      const contract = new ethers.Contract(
+        ethers.getAddress(contractAddress),
+        ChainBudgetABI.abi,
+        wallet
+      );
+      if (mode === "payee_signature") {
+        return contract.releaseEscrowWithPayeeSignature(onChainTxId, payeeSig, { nonce });
+      }
+      if (mode === "payee_evidence") {
+        return contract.recordOffchainPayeeConfirmation(onChainTxId, evidenceURI, { nonce });
+      }
+      return contract.releaseEscrow(onChainTxId, { nonce });
+    },
+    {
+      waitForReceipt: true,
+      timeoutMs: 60000,
+      timeoutLabel: "Blockchain transaction timeout (60s)",
     }
+  );
 
-    return { blockchainTxHash: receipt.hash };
-  } catch (error) {
-    console.error("Blockchain releaseEscrow error:", error.message);
-    throw error;
-  }
+  return { blockchainTxHash: receipt.hash };
 };
 
 module.exports = {
+  PENDING_TX_STALE_MS,
+  buildTransactionPayload,
+  computePayloadHash,
+  parseRecordedTxIdFromReceipt,
+  reconcilePendingTxReceipt,
+  isBlockchainConfigured,
   recordTransactionOnChain,
   submitApprovalOnChain,
   getOnChainTransaction,

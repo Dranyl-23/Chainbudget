@@ -12,48 +12,19 @@ const { ethers } = require("ethers");
 const OrgRegistryABI = require("../lib/OrgRegistry.json");
 const OrgApplication = require("../models/OrgApplication");
 const Organization = require("../models/Organization");
+const {
+  getRelayerWallet,
+  sendManagedTransaction,
+  withTimeout,
+} = require("./signer");
 
-const RPC_ENDPOINTS = [
-  "https://polygon-amoy-bor-rpc.publicnode.com",
-  "https://rpc-amoy.polygon.technology",
-  "https://polygon-amoy.drpc.org",
-];
-
-let currentRpcIndex = 0;
-let registryContract = null;
-
-function getActiveRpcUrl() {
-  const envUrl = process.env.AMOY_RPC_URL;
-  if (envUrl && !envUrl.includes("tenderly")) return envUrl;
-  return RPC_ENDPOINTS[currentRpcIndex % RPC_ENDPOINTS.length];
-}
-
-function initOrgRegistry(forceRotate = false) {
+function getOrgRegistryAddress() {
   if (process.env.NODE_ENV === "test") return null;
-  if (registryContract && !forceRotate) return registryContract;
-
-  if (forceRotate) {
-    currentRpcIndex++;
-    registryContract = null;
-  }
-
-  const privateKey = process.env.BACKEND_WALLET_PRIVATE_KEY;
   const registryAddress = process.env.ORG_REGISTRY_CONTRACT_ADDRESS;
-
-  if (!privateKey || !registryAddress) {
+  if (!registryAddress || !ethers.isAddress(registryAddress)) {
     return null;
   }
-
-  try {
-    const rpcUrl = getActiveRpcUrl();
-    const provider = new ethers.JsonRpcProvider(rpcUrl, 80002, { staticNetwork: true });
-    const signer = new ethers.Wallet(privateKey, provider);
-    registryContract = new ethers.Contract(registryAddress, OrgRegistryABI.abi, signer);
-    return registryContract;
-  } catch (err) {
-    console.warn("[orgAttestation] Failed to init OrgRegistry:", err.message);
-    return null;
-  }
+  return ethers.getAddress(registryAddress);
 }
 
 /**
@@ -83,8 +54,27 @@ async function attestOrgOnChain({ orgId, dossierHash, tier }, contractOverride =
     throw new Error("Invalid dossierHash: expected 0x-prefixed 32-byte hex digest");
   }
 
-  const contract = contractOverride || initOrgRegistry();
-  if (!contract) {
+  if (contractOverride) {
+    const tx = await contractOverride.attestOrganization(orgKey, dossierHash, tierNum);
+    const receipt = await withTimeout(
+      tx.wait(),
+      60000,
+      "OrgRegistry transaction timeout (60s)"
+    );
+    if (!receipt || !receipt.hash) {
+      throw new Error("OrgRegistry receipt missing transaction hash");
+    }
+    return {
+      skipped: false,
+      txHash: receipt.hash,
+      orgKey,
+      dossierHash,
+      tier: tierNum,
+    };
+  }
+
+  const registryAddress = getOrgRegistryAddress();
+  if (!registryAddress || !getRelayerWallet()) {
     return {
       skipped: true,
       reason: "OrgRegistry not configured (ORG_REGISTRY_CONTRACT_ADDRESS missing)",
@@ -94,30 +84,29 @@ async function attestOrgOnChain({ orgId, dossierHash, tier }, contractOverride =
     };
   }
 
-  try {
-    const tx = await contract.attestOrganization(orgKey, dossierHash, tierNum);
-    const receipt = await Promise.race([
-      tx.wait(),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("OrgRegistry transaction timeout (60s)")), 60000)
-      ),
-    ]);
-
-    if (!receipt || !receipt.hash) {
-      throw new Error("OrgRegistry receipt missing transaction hash");
+  const { receipt } = await sendManagedTransaction(
+    async ({ wallet, nonce }) => {
+      const contract = new ethers.Contract(registryAddress, OrgRegistryABI.abi, wallet);
+      return contract.attestOrganization(orgKey, dossierHash, tierNum, { nonce });
+    },
+    {
+      waitForReceipt: true,
+      timeoutMs: 60000,
+      timeoutLabel: "OrgRegistry transaction timeout (60s)",
     }
+  );
 
-    return {
-      skipped: false,
-      txHash: receipt.hash,
-      orgKey,
-      dossierHash,
-      tier: tierNum,
-    };
-  } catch (err) {
-    if (!contractOverride) initOrgRegistry(true);
-    throw err;
+  if (!receipt || !receipt.hash) {
+    throw new Error("OrgRegistry receipt missing transaction hash");
   }
+
+  return {
+    skipped: false,
+    txHash: receipt.hash,
+    orgKey,
+    dossierHash,
+    tier: tierNum,
+  };
 }
 
 /**
@@ -127,8 +116,22 @@ async function revokeOrgOnChain({ orgId, reasonCode }, contractOverride = null) 
   const orgKey = computeOrgKey(orgId);
   const cleanReason = String(reasonCode || "REVOKED").slice(0, 64);
 
-  const contract = contractOverride || initOrgRegistry();
-  if (!contract) {
+  if (contractOverride) {
+    const tx = await contractOverride.revokeAttestation(orgKey, cleanReason);
+    const receipt = await withTimeout(
+      tx.wait(),
+      60000,
+      "OrgRegistry revoke timeout (60s)"
+    );
+    return {
+      skipped: false,
+      txHash: receipt && receipt.hash ? receipt.hash : null,
+      orgKey,
+    };
+  }
+
+  const registryAddress = getOrgRegistryAddress();
+  if (!registryAddress || !getRelayerWallet()) {
     return {
       skipped: true,
       reason: "OrgRegistry not configured",
@@ -136,24 +139,23 @@ async function revokeOrgOnChain({ orgId, reasonCode }, contractOverride = null) 
     };
   }
 
-  try {
-    const tx = await contract.revokeAttestation(orgKey, cleanReason);
-    const receipt = await Promise.race([
-      tx.wait(),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("OrgRegistry revoke timeout (60s)")), 60000)
-      ),
-    ]);
+  const { receipt } = await sendManagedTransaction(
+    async ({ wallet, nonce }) => {
+      const contract = new ethers.Contract(registryAddress, OrgRegistryABI.abi, wallet);
+      return contract.revokeAttestation(orgKey, cleanReason, { nonce });
+    },
+    {
+      waitForReceipt: true,
+      timeoutMs: 60000,
+      timeoutLabel: "OrgRegistry revoke timeout (60s)",
+    }
+  );
 
-    return {
-      skipped: false,
-      txHash: receipt && receipt.hash ? receipt.hash : null,
-      orgKey,
-    };
-  } catch (err) {
-    if (!contractOverride) initOrgRegistry(true);
-    throw err;
-  }
+  return {
+    skipped: false,
+    txHash: receipt && receipt.hash ? receipt.hash : null,
+    orgKey,
+  };
 }
 
 /**

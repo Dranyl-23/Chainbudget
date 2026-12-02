@@ -3,14 +3,22 @@ const Organization = require("../models/Organization");
 const Budget = require("../models/Budget");
 const Approval = require("../models/Approval");
 const AuditLog = require("../models/AuditLog");
-const { recordTransactionOnChain, submitApprovalOnChain } = require("./blockchain");
-const { sendEmail, escapeHtml } = require("./email");
+const {
+  buildTransactionPayload,
+  reconcilePendingTxReceipt,
+  recordTransactionOnChain,
+} = require("./blockchain");
+const {
+  isValidNonZeroAddress,
+  normalizeChecksumAddress,
+  parsePositiveIntegerAmount,
+} = require("../utils/eip712");
 
 /**
- * TransactionService (B-1 & B-3 FIX)
+ * TransactionService (B-1, B-3, H-17, M-14)
  *
  * Encapsulates core financial transaction workflows, budget validation,
- * approval resolution, and non-blocking asynchronous blockchain recording.
+ * approval resolution, and idempotent asynchronous blockchain recording.
  */
 class TransactionService {
   /**
@@ -32,51 +40,102 @@ class TransactionService {
 
   /**
    * Triggers non-blocking background on-chain recording for approved transactions.
-   * Does NOT block the HTTP response thread (B-3 Fix).
+   * Persists pending marker + dataHash before tx.wait() and checks receipt by hash
+   * before retrying so timed-out sends never double-anchor (H-17, M-14).
    *
    * @param {object} txn - Mongoose Transaction document
    * @param {object} io - Socket.io instance for async status updates
    */
   static triggerAsyncBlockchainSync(txn, io) {
-    // Execute asynchronously in background without blocking caller
     setImmediate(async () => {
       try {
-        if (!txn.onChainTxId && !txn.blockchainTxHash) {
-          const payload = JSON.stringify({
-            id: txn._id.toString(),
-            description: txn.description,
-            category: txn.category,
-            referenceNumber: txn.referenceNumber,
-            date: txn.createdAt,
-          });
+        if (txn.onChainTxId || txn.blockchainTxHash || txn.isRecordedOnChain) {
+          return;
+        }
 
-          const result = await recordTransactionOnChain(
-            payload,
-            txn.amount,
-            txn.recipientAddress || "0x0000000000000000000000000000000000000000",
-            txn.isHighValue || false,
-            txn.isEscrow || false
+        // H-17: Check receipt of any previously broadcast pending hash before re-broadcasting
+        if (txn.blockchainPendingTxHash) {
+          const check = await reconcilePendingTxReceipt(
+            txn.blockchainPendingTxHash,
+            txn.lastSyncAttemptAt
           );
-
-          if (result && result.blockchainTxHash) {
+          if (check.state === "confirmed") {
             await Transaction.findByIdAndUpdate(txn._id, {
-              blockchainTxHash: result.blockchainTxHash,
-              onChainTxId: result.onChainTxId,
-              dataHash: result.dataHash,
+              blockchainTxHash: check.blockchainTxHash,
+              onChainTxId: check.onChainTxId,
               isRecordedOnChain: true,
               isBlockchainPending: false,
+              $unset: { blockchainPendingTxHash: 1, syncLastError: 1 },
             });
-
             if (io && txn.organization) {
               io.to(`org:${txn.organization}`).emit("transaction_onchain_confirmed", {
                 transactionId: txn._id,
-                blockchainTxHash: result.blockchainTxHash,
+                blockchainTxHash: check.blockchainTxHash,
               });
             }
+            return;
+          }
+          if (check.state === "pending") {
+            return; // Still pending in mempool — do not re-broadcast
+          }
+        }
+
+        const candidateRecipient = txn.recipientAddress || txn.submittedBy?.walletAddress || "";
+        if (!isValidNonZeroAddress(candidateRecipient)) {
+          await Transaction.findByIdAndUpdate(txn._id, {
+            $inc: { syncAttempts: 1 },
+            syncLastError: "Missing valid non-zero recipient wallet address",
+            lastSyncAttemptAt: new Date(),
+          });
+          return;
+        }
+
+        const checksumRecipient = normalizeChecksumAddress(candidateRecipient, "recipientAddress");
+        const integerAmount = parsePositiveIntegerAmount(txn.amount, "amount");
+        const payload = buildTransactionPayload(txn, checksumRecipient);
+
+        const result = await recordTransactionOnChain(
+          payload,
+          integerAmount,
+          checksumRecipient,
+          txn.isHighValue || false,
+          txn.isEscrow || false,
+          {
+            onBroadcast: async ({ txHash, dataHash }) => {
+              await Transaction.findByIdAndUpdate(txn._id, {
+                dataHash,
+                blockchainPendingTxHash: txHash,
+                isBlockchainPending: true,
+                lastSyncAttemptAt: new Date(),
+              });
+            },
+          }
+        );
+
+        if (result && !result.skipped && result.blockchainTxHash) {
+          await Transaction.findByIdAndUpdate(txn._id, {
+            blockchainTxHash: result.blockchainTxHash,
+            onChainTxId: result.onChainTxId,
+            dataHash: result.dataHash,
+            isRecordedOnChain: true,
+            isBlockchainPending: false,
+            $unset: { blockchainPendingTxHash: 1, syncLastError: 1 },
+          });
+
+          if (io && txn.organization) {
+            io.to(`org:${txn.organization}`).emit("transaction_onchain_confirmed", {
+              transactionId: txn._id,
+              blockchainTxHash: result.blockchainTxHash,
+            });
           }
         }
       } catch (err) {
         console.error(`[TransactionService] Background on-chain sync error for ${txn._id}:`, err.message);
+        await Transaction.findByIdAndUpdate(txn._id, {
+          $inc: { syncAttempts: 1 },
+          syncLastError: String(err.message || err).slice(0, 500),
+          lastSyncAttemptAt: new Date(),
+        }).catch(() => {});
       }
     });
   }

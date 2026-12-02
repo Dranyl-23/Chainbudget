@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Building2,
@@ -203,7 +204,7 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
     setDetailLoading(true);
     try {
       const res = await api.get(`/admin/org-applications/${id}`);
-      const app: AdminOrgApplicationView = res.data.application;
+      const app: AdminOrgApplicationView = res.data.application ?? res.data;
       setSelectedApp(app);
       initVerdictsFromApp(app);
       setApplications((prev) => prev.map((a) => (a.id === app.id ? app : a)));
@@ -274,7 +275,7 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
         documentVerdicts: documentVerdictsPayload,
       });
 
-      const updated: AdminOrgApplicationView = res.data.application;
+      const updated: AdminOrgApplicationView = res.data.application ?? res.data;
       setSelectedApp(updated);
       toast.success(
         decision === "approve"
@@ -492,7 +493,7 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
       )}
 
       {/* ── Dossier Inspection Modal / Drawer ────────────────────────────── */}
-      {(selectedApp || detailLoading) && (
+      {(selectedApp || detailLoading) && createPortal(
         <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-xs">
           <div className="w-full max-w-3xl bg-[#0e0e11] border-l border-zinc-800 h-full overflow-y-auto flex flex-col">
             {/* Drawer Header */}
@@ -1013,7 +1014,8 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

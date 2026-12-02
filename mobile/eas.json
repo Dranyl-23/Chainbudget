@@ -5,6 +5,7 @@
   },
   "build": {
     "development": {
+      "environment": "development",
       "developmentClient": true,
       "distribution": "internal",
       "env": {
@@ -12,7 +13,7 @@
       }
     },
     "preview": {
-      "autoIncrement": true,
+      "environment": "preview",
       "distribution": "internal",
       "android": {
         "buildType": "apk"
@@ -22,7 +23,7 @@
       }
     },
     "production": {
-      "autoIncrement": true,
+      "environment": "production",
       "android": {
         "buildType": "apk"
       },
@@ -31,7 +32,7 @@
       }
     },
     "production-aab": {
-      "autoIncrement": true,
+      "environment": "production",
       "android": {
         "buildType": "app-bundle"
       },

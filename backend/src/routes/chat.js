@@ -175,10 +175,11 @@ router.get("/:orgId/bootstrap", authenticate, requireOrgMembership, async (req, 
         ChatMessage.find(filter)
           .sort({ createdAt: -1 })
           .limit(limit)
-          .populate("sender", "displayName avatarUrl walletAddress email")
+          .populate("sender", "displayName avatarUrl walletAddress")
           .populate("seenBy", "displayName avatarUrl")
           .populate({
             path: "replyTo",
+            match: { organization: orgId },
             select: "content sender createdAt roleLabel messageType",
             populate: { path: "sender", select: "displayName avatarUrl walletAddress" },
           })
@@ -263,10 +264,11 @@ router.get("/:orgId/messages", authenticate, requireOrgMembership, async (req, r
     const messages = await ChatMessage.find(filter)
       .sort({ createdAt: -1 })
       .limit(limit)
-      .populate("sender", "displayName avatarUrl walletAddress email")
+      .populate("sender", "displayName avatarUrl walletAddress")
       .populate("seenBy", "displayName avatarUrl")
       .populate({
         path: "replyTo",
+        match: { organization: orgId },
         select: "content sender createdAt roleLabel messageType",
         populate: { path: "sender", select: "displayName avatarUrl walletAddress" },
       })
@@ -343,10 +345,11 @@ router.get("/:orgId/search", authenticate, requireOrgMembership, async (req, res
     })
       .sort({ createdAt: -1 })
       .limit(Math.min(parseInt(limit, 10) || 30, 100))
-      .populate("sender", "displayName avatarUrl walletAddress email")
+      .populate("sender", "displayName avatarUrl walletAddress")
       .populate("seenBy", "displayName avatarUrl")
       .populate({
         path: "replyTo",
+        match: { organization: orgId },
         select: "content sender createdAt roleLabel messageType",
         populate: { path: "sender", select: "displayName avatarUrl walletAddress" },
       })
@@ -386,10 +389,11 @@ router.post("/:orgId/messages", authenticate, requireOrgMembership, async (req, 
         organization: orgId,
         clientMessageId,
       })
-        .populate("sender", "displayName avatarUrl walletAddress email")
+        .populate("sender", "displayName avatarUrl walletAddress")
         .populate("seenBy", "displayName avatarUrl")
         .populate({
           path: "replyTo",
+          match: { organization: orgId },
           select: "content sender createdAt roleLabel messageType",
           populate: { path: "sender", select: "displayName avatarUrl walletAddress" },
         })
@@ -406,6 +410,24 @@ router.post("/:orgId/messages", authenticate, requireOrgMembership, async (req, 
       }
     }
 
+    // M-03: Verify replyTo belongs to the same organization (prevents cross-org message read)
+    let validatedReplyTo = null;
+    if (replyTo) {
+      if (!mongoose.Types.ObjectId.isValid(replyTo)) {
+        return res.status(400).json({ error: "Invalid replyTo message ID" });
+      }
+      const parentMsg = await ChatMessage.findOne({
+        _id: replyTo,
+        organization: orgId,
+      })
+        .select("_id")
+        .lean();
+      if (!parentMsg) {
+        return res.status(400).json({ error: "Replied message does not belong to this organization" });
+      }
+      validatedReplyTo = parentMsg._id;
+    }
+
     const roleLevel = req.membership.roleLevel || 4;
     const roleLabel =
       req.membership.roleLabel ||
@@ -419,7 +441,7 @@ router.post("/:orgId/messages", authenticate, requireOrgMembership, async (req, 
       roleLevel,
       roleLabel,
       seenBy: [req.user.id],
-      replyTo: replyTo || null,
+      replyTo: validatedReplyTo,
       clientMessageId: clientMessageId || null,
     });
 
@@ -429,7 +451,7 @@ router.post("/:orgId/messages", authenticate, requireOrgMembership, async (req, 
       if (saveErr.code === 11000 && clientMessageId) {
         // Race condition: concurrent retry saved first
         const racedExisting = await ChatMessage.findOne({ organization: orgId, clientMessageId })
-          .populate("sender", "displayName avatarUrl walletAddress email")
+          .populate("sender", "displayName avatarUrl walletAddress")
           .populate("seenBy", "displayName avatarUrl")
           .lean();
         if (racedExisting) {
@@ -439,11 +461,12 @@ router.post("/:orgId/messages", authenticate, requireOrgMembership, async (req, 
       throw saveErr;
     }
 
-    await message.populate("sender", "displayName avatarUrl walletAddress email");
+    await message.populate("sender", "displayName avatarUrl walletAddress");
     await message.populate("seenBy", "displayName avatarUrl");
-    if (replyTo) {
+    if (validatedReplyTo) {
       await message.populate({
         path: "replyTo",
+        match: { organization: orgId },
         select: "content sender createdAt roleLabel messageType",
         populate: { path: "sender", select: "displayName avatarUrl walletAddress" },
       });

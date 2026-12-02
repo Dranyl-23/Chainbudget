@@ -29,19 +29,30 @@ router.get("/csrf-token", (req, res) => {
 // MOBILE & WEB WEB3 AUTH ENDPOINTS
 // ═══════════════════════════════════════════════════════════════════════════════
 
+const REGISTER_SIG_MAX_SKEW_MS = 5 * 60 * 1000; // 5-minute window
+
 /// POST /api/auth/register
 /// Registers a new user via embedded wallet (mobile). No Asgardeo required.
-/// Also handles Level 1/2 users who already have a browser (Asgardeo) account —
-/// their mobile wallet becomes the primary wallet, browser login continues to work.
-/// Body: { walletAddress, publicKey, displayName, email }
+/// Requires a fresh EIP-191 signature over:
+///   `ChainBudget Register: ${walletAddress.toLowerCase()}:${registrationTimestamp}`
+/// proving possession of the registering wallet (C-01).
+/// Body: { walletAddress, publicKey, displayName, email, registrationTimestamp, signature, inviteToken? }
 router.post("/register", verifyRateLimiter, async (req, res) => {
   try {
-    const { walletAddress, publicKey, displayName, email, inviteToken } = req.body;
+    const {
+      walletAddress,
+      publicKey,
+      displayName,
+      email,
+      inviteToken,
+      registrationTimestamp,
+      signature,
+    } = req.body;
 
     if (!walletAddress || !displayName) {
       return res.status(400).json({ error: "walletAddress and displayName are required" });
     }
-    if (!email || !email.includes("@")) {
+    if (!email || typeof email !== "string" || !email.includes("@")) {
       return res.status(400).json({ error: "A valid email address is required" });
     }
     if (!isValidEthereumAddress(walletAddress)) {
@@ -50,14 +61,50 @@ router.post("/register", verifyRateLimiter, async (req, res) => {
 
     const addr = walletAddress.toLowerCase();
 
-    // Check if this exact wallet address is already registered
-    let user = await User.findOne({ walletAddress: addr });
+    // C-01: Require cryptographic proof of wallet ownership before touching any account
+    const tsNum = Number(registrationTimestamp);
+    if (!signature || typeof signature !== "string" || !Number.isFinite(tsNum)) {
+      return res.status(401).json({
+        error: "Wallet signature and registrationTimestamp are required to register.",
+      });
+    }
+    if (Math.abs(Date.now() - tsNum) > REGISTER_SIG_MAX_SKEW_MS) {
+      return res.status(401).json({
+        error: "Registration signature has expired. Please try again.",
+      });
+    }
+
+    const expectedMessage = `ChainBudget Register: ${addr}:${tsNum}`;
+    let recoveredAddress;
+    try {
+      recoveredAddress = ethers.verifyMessage(expectedMessage, signature);
+    } catch {
+      return res.status(401).json({ error: "Invalid registration signature format." });
+    }
+    if (recoveredAddress.toLowerCase() !== addr) {
+      return res.status(401).json({
+        error: "Registration signature does not match walletAddress.",
+      });
+    }
+
+    // Check if this exact wallet address is already registered (primary or linked)
+    let user = await User.findOne({
+      $or: [{ walletAddress: addr }, { linkedWallets: addr }],
+    });
     if (user) {
-      if (user.asgardeoId) {
-        // This wallet is already linked to a browser account — just confirm login
-        return res.json({ message: "Wallet already linked to account", userId: user._id });
+      const isSecondaryLinkedWallet =
+        !user.walletAddress || user.walletAddress.toLowerCase() !== addr;
+      if (user.asgardeoId || isSecondaryLinkedWallet) {
+        return res.status(409).json({
+          error: "This wallet is already linked to an existing account.",
+        });
       }
-      // Invite stub — complete the registration
+      // Only allow completing a pre-created wallet invite stub that has no publicKey yet
+      if (user.publicKey) {
+        return res.status(409).json({
+          error: "This wallet address is already registered.",
+        });
+      }
       user.displayName = displayName;
       if (publicKey) user.publicKey = publicKey;
       user.walletType = "embedded_bip44";
@@ -80,13 +127,18 @@ router.post("/register", verifyRateLimiter, async (req, res) => {
 
         // ── Case B: Invite stub (no asgardeoId, no wallet yet) ───────────────
         if (!emailUser.walletAddress) {
-          const tokenHash = inviteToken ? crypto.createHash("sha256").update(inviteToken).digest("hex") : null;
-          const tokenValid =
-            tokenHash &&
-            emailUser.inviteTokenHash &&
+          const tokenHash = inviteToken ? crypto.createHash("sha256").update(String(inviteToken)).digest("hex") : null;
+          const storedHash = typeof emailUser.inviteTokenHash === "string" ? emailUser.inviteTokenHash : null;
+          const tokenHashBuf = tokenHash ? Buffer.from(tokenHash, "utf8") : null;
+          const storedHashBuf = storedHash ? Buffer.from(storedHash, "utf8") : null;
+          const tokenValid = Boolean(
+            tokenHashBuf &&
+            storedHashBuf &&
+            tokenHashBuf.length === storedHashBuf.length &&
             emailUser.inviteTokenExpiresAt &&
             new Date() < emailUser.inviteTokenExpiresAt &&
-            crypto.timingSafeEqual(Buffer.from(tokenHash), Buffer.from(emailUser.inviteTokenHash));
+            crypto.timingSafeEqual(tokenHashBuf, storedHashBuf)
+          );
           if (!tokenValid) {
             return res.status(403).json({
               error: "This invitation link is invalid or has expired. Ask your administrator to send a new invite.",

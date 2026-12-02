@@ -49,23 +49,59 @@ router.get("/me/balance", authenticate, async (req, res) => {
   }
 });
 
-/// GET /api/users/by-wallet/:walletAddress — Look up user profile by wallet address
+function sharesActiveOrg(caller, target) {
+  if (!caller || !target) return false;
+  if (caller.isSuperAdmin) return true;
+  if (caller._id && target._id && caller._id.toString() === target._id.toString()) return true;
+  const callerOrgs = new Set(
+    (caller.memberships || [])
+      .filter((m) => m.isActive !== false && m.organization)
+      .map((m) => (m.organization._id || m.organization).toString())
+  );
+  if (callerOrgs.size === 0) return false;
+  return (target.memberships || []).some(
+    (m) =>
+      m.isActive !== false &&
+      m.organization &&
+      callerOrgs.has((m.organization._id || m.organization).toString())
+  );
+}
+
+/// GET /api/users/by-wallet/:walletAddress — Look up shared-org member profile by wallet address
+// M-01: Restricted to shared-org members (or SuperAdmin / self); never returns email.
 router.get("/by-wallet/:walletAddress", authenticate, async (req, res) => {
   try {
-    const user = await User.findOne({ walletAddress: req.params.walletAddress.toLowerCase() }).select("displayName email walletAddress");
-    if (!user) return res.status(404).json({ error: "User not found" });
-    res.json(user);
+    const user = await User.findOne({ walletAddress: req.params.walletAddress.toLowerCase() })
+      .select("displayName walletAddress memberships")
+      .lean();
+    if (!user || !sharesActiveOrg(req.user, user)) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    res.json({
+      _id: user._id,
+      displayName: user.displayName,
+      walletAddress: user.walletAddress,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-/// GET /api/users/by-email/:email — Look up user profile by email
+/// GET /api/users/by-email/:email — Look up shared-org member profile by email
+// M-01: Restricted to shared-org members (or SuperAdmin / self); never echoes email back.
 router.get("/by-email/:email", authenticate, async (req, res) => {
   try {
-    const user = await User.findOne({ email: req.params.email.toLowerCase() }).select("displayName email walletAddress");
-    if (!user) return res.status(404).json({ error: "User not found" });
-    res.json(user);
+    const user = await User.findOne({ email: req.params.email.toLowerCase().trim() })
+      .select("displayName walletAddress memberships")
+      .lean();
+    if (!user || !sharesActiveOrg(req.user, user)) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    res.json({
+      _id: user._id,
+      displayName: user.displayName,
+      walletAddress: user.walletAddress,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -125,7 +161,8 @@ router.put("/me", authenticate, async (req, res) => {
   }
 });
 
-/// GET /api/users/:orgId/members — List members of an org (Level 1+)
+/// GET /api/users/:orgId/members — List members of an org
+// M-02: Never expose asgardeoId; strip email/PII for Level 4 public viewers.
 router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => {
   try {
     const targetOrgId = req.params.orgId.toString();
@@ -133,18 +170,32 @@ router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => 
       "memberships.organization": req.params.orgId,
       "memberships.isActive": true,
     })
-      .select("-nonce -nonceExpiresAt -pushTokens -notificationPreferences -encryptedPrivateKey -encryptedMnemonic -keyExportNonce -keyExportNonceExpiresAt")
+      .select("-asgardeoId -nonce -nonceExpiresAt -pushTokens -notificationPreferences -encryptedPrivateKey -encryptedMnemonic -keyExportNonce -keyExportNonceExpiresAt")
       .lean();
+
+    const isViewer = !req.user.isSuperAdmin && (req.roleLevel === undefined || req.roleLevel >= 4);
 
     // Scope memberships to the requested organization to prevent cross-org membership enumeration
     const scopedUsers = req.user.isSuperAdmin
       ? users
-      : users.map((u) => ({
-          ...u,
-          memberships: (u.memberships || []).filter(
+      : users.map((u) => {
+          const scopedMemberships = (u.memberships || []).filter(
             (m) => (m.organization?._id || m.organization)?.toString() === targetOrgId
-          ),
-        }));
+          );
+          if (isViewer) {
+            return {
+              _id: u._id,
+              displayName: u.displayName,
+              walletAddress: u.walletAddress,
+              avatarUrl: u.avatarUrl,
+              memberships: scopedMemberships,
+            };
+          }
+          return {
+            ...u,
+            memberships: scopedMemberships,
+          };
+        });
 
     res.json(scopedUsers);
   } catch (err) {
@@ -331,7 +382,17 @@ router.post("/:orgId/invite", authenticate, requireRole(1), async (req, res) => 
       }
     }
 
-    res.status(201).json({ message: "Member added/updated", user });
+    const scopedMember = {
+      _id: user._id,
+      displayName: user.displayName,
+      email: user.email,
+      walletAddress: user.walletAddress,
+      avatarUrl: user.avatarUrl,
+      memberships: (user.memberships || []).filter(
+        (m) => (m.organization?._id || m.organization)?.toString() === req.params.orgId.toString()
+      ),
+    };
+    res.status(201).json({ message: "Member added/updated", user: scopedMember });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -360,7 +421,17 @@ router.put(
       membership.isActive = true;
       await user.save();
 
-      res.json({ message: "Member role updated", user });
+      const scopedMember = {
+        _id: user._id,
+        displayName: user.displayName,
+        email: user.email,
+        walletAddress: user.walletAddress,
+        avatarUrl: user.avatarUrl,
+        memberships: (user.memberships || []).filter(
+          (m) => (m.organization?._id || m.organization)?.toString() === req.params.orgId.toString()
+        ),
+      };
+      res.json({ message: "Member role updated", user: scopedMember });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

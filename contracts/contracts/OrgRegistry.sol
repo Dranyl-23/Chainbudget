@@ -27,6 +27,8 @@ contract OrgRegistry is Ownable2Step, Pausable {
     error InvalidTier(uint8 tier);
     error OrganizationNotAttested(bytes32 orgKey);
     error AttestationAlreadyRevoked(bytes32 orgKey);
+    error AttestationRevoked(bytes32 orgKey);
+    error AttestationNotRevoked(bytes32 orgKey);
 
     event OrganizationVerified(
         bytes32 indexed orgKey,
@@ -39,6 +41,14 @@ contract OrgRegistry is Ownable2Step, Pausable {
         bytes32 indexed orgKey,
         string reasonCode,
         uint64 revokedAt
+    );
+
+    event OrganizationReinstated(
+        bytes32 indexed orgKey,
+        bytes32 indexed dossierHash,
+        uint8 tier,
+        string reasonCode,
+        uint64 reinstatedAt
     );
 
     constructor(address initialOwner) Ownable(initialOwner) {}
@@ -70,6 +80,9 @@ contract OrgRegistry is Ownable2Step, Pausable {
         if (orgKey == bytes32(0)) revert InvalidOrgKey();
         if (dossierHash == bytes32(0)) revert InvalidDossierHash();
         if (tier != TIER_STANDARD && tier != TIER_LIGHT) revert InvalidTier(tier);
+        // H-19: Never silently clear a revocation flag via standard attestOrganization.
+        // Revoked organizations must go through explicit reinstateAttestation with an audit reason.
+        if (attestations[orgKey].revoked) revert AttestationRevoked(orgKey);
 
         uint64 ts = uint64(block.timestamp);
         attestations[orgKey] = Attestation({
@@ -80,6 +93,37 @@ contract OrgRegistry is Ownable2Step, Pausable {
             revoked: false
         });
 
+        emit OrganizationVerified(orgKey, dossierHash, tier, ts);
+    }
+
+    /// @notice Explicitly reinstates a previously revoked organization with a renewed dossier hash
+    /// @param orgKey keccak256(bytes(orgId))
+    /// @param dossierHash Salted keccak256 digest of the renewed canonical verification dossier
+    /// @param tier Verification tier (1 = standard, 2 = light)
+    /// @param reasonCode Non-PII audit reason for reinstatement
+    function reinstateAttestation(
+        bytes32 orgKey,
+        bytes32 dossierHash,
+        uint8 tier,
+        string calldata reasonCode
+    ) external onlyOwner whenNotPaused {
+        if (orgKey == bytes32(0)) revert InvalidOrgKey();
+        if (dossierHash == bytes32(0)) revert InvalidDossierHash();
+        if (tier != TIER_STANDARD && tier != TIER_LIGHT) revert InvalidTier(tier);
+
+        Attestation storage att = attestations[orgKey];
+        if (!att.revoked) revert AttestationNotRevoked(orgKey);
+
+        uint64 ts = uint64(block.timestamp);
+        attestations[orgKey] = Attestation({
+            dossierHash: dossierHash,
+            tier: tier,
+            verifiedAt: ts,
+            revokedAt: 0,
+            revoked: false
+        });
+
+        emit OrganizationReinstated(orgKey, dossierHash, tier, reasonCode, ts);
         emit OrganizationVerified(orgKey, dossierHash, tier, ts);
     }
 

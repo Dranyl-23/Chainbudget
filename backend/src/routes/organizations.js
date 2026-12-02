@@ -125,6 +125,7 @@ router.get("/:orgId", authenticate, requireRole(4), async (req, res) => {
 });
 
 /// GET /api/organizations/:orgId/members — List members of an org
+// M-02: Never expose asgardeoId; strip email/PII for Level 4 public viewers.
 router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => {
   try {
     const targetOrgId = req.params.orgId.toString();
@@ -132,17 +133,31 @@ router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => 
       "memberships.organization": req.params.orgId,
       "memberships.isActive": true,
     })
-      .select("-nonce -nonceExpiresAt -pushTokens -notificationPreferences -encryptedPrivateKey -encryptedMnemonic -keyExportNonce -keyExportNonceExpiresAt")
+      .select("-asgardeoId -nonce -nonceExpiresAt -pushTokens -notificationPreferences -encryptedPrivateKey -encryptedMnemonic -keyExportNonce -keyExportNonceExpiresAt")
       .lean();
+
+    const isViewer = !req.user.isSuperAdmin && (req.roleLevel === undefined || req.roleLevel >= 4);
 
     const scopedUsers = req.user.isSuperAdmin
       ? users
-      : users.map((u) => ({
-          ...u,
-          memberships: (u.memberships || []).filter(
+      : users.map((u) => {
+          const scopedMemberships = (u.memberships || []).filter(
             (m) => (m.organization?._id || m.organization)?.toString() === targetOrgId
-          ),
-        }));
+          );
+          if (isViewer) {
+            return {
+              _id: u._id,
+              displayName: u.displayName,
+              walletAddress: u.walletAddress,
+              avatarUrl: u.avatarUrl,
+              memberships: scopedMemberships,
+            };
+          }
+          return {
+            ...u,
+            memberships: scopedMemberships,
+          };
+        });
 
     res.json(scopedUsers);
   } catch (err) {
@@ -242,24 +257,26 @@ router.post(["/:orgId/approve-liquidation", "/:orgId/liquidate/approve"], authen
     });
     await txn.save();
 
-    // 3. Automated On-Chain Transfer (Symbolic Gas Subsidy)
-    if (org.contractAddress) {
+    // 3. Automated On-Chain Transfer (Symbolic Gas Subsidy) via centralized nonce-queued signer (M-13)
+    if (org.contractAddress && require("ethers").ethers.isAddress(org.contractAddress)) {
       try {
         const { ethers } = require("ethers");
-        const rpcUrl = process.env.AMOY_RPC_URL || "https://polygon-amoy-bor-rpc.publicnode.com";
-        const privateKey = process.env.BACKEND_WALLET_PRIVATE_KEY;
-        const provider = new ethers.JsonRpcProvider(rpcUrl, 80002, { staticNetwork: true });
-        const signer = new ethers.Wallet(privateKey, provider);
-        
-        // Transfer 0.01 MATIC as a symbolic representation of the subsidy / gas
-        const tx = await signer.sendTransaction({
-          to: org.contractAddress,
-          value: ethers.parseEther("0.01")
-        });
-        
-        // Don't wait for wait() to prevent blocking
-        txn.blockchainTxHash = tx.hash;
-        await txn.save();
+        const { getRelayerWallet, sendManagedTransaction } = require("../services/signer");
+        if (getRelayerWallet()) {
+          const { txResponse } = await sendManagedTransaction(
+            async ({ wallet, nonce }) =>
+              wallet.sendTransaction({
+                to: ethers.getAddress(org.contractAddress),
+                value: ethers.parseEther("0.01"),
+                nonce,
+              }),
+            { waitForReceipt: false }
+          );
+
+          // Don't wait for wait() to prevent blocking
+          txn.blockchainTxHash = txResponse.hash;
+          await txn.save();
+        }
       } catch (chainErr) {
         console.error("Failed to send on-chain subsidy:", chainErr.message);
       }

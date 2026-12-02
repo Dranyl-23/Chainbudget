@@ -3,6 +3,7 @@ const router = express.Router();
 const Organization = require("../models/Organization");
 const Transaction = require("../models/Transaction");
 const Budget = require("../models/Budget");
+const { sanitizePublicDocumentUrl } = require("../utils/urlValidation");
 
 // ── GET /api/public/organizations ── List all active public organizations
 router.get("/organizations", async (req, res) => {
@@ -245,9 +246,9 @@ router.get("/verify/:hash", async (req, res) => {
       budgetCategory: transaction.budgetCategory,
       description: transaction.description,
       receiptIpfsHash: transaction.documentHash || transaction.receiptIpfsHash || null, // Provide the raw receipt for auditing
-      receiptUrl: transaction.documentUrl || transaction.receiptUrl || null,
+      receiptUrl: sanitizePublicDocumentUrl(transaction.documentUrl || transaction.receiptUrl || null),
       documentHash: transaction.documentHash || transaction.receiptIpfsHash || null,
-      documentUrl: transaction.documentUrl || transaction.receiptUrl || null,
+      documentUrl: sanitizePublicDocumentUrl(transaction.documentUrl || transaction.receiptUrl || null),
       submittedBy: transaction.submittedBy?.displayName || transaction.submittedBy?.walletAddress,
       signatures: approvals.map(a => ({
         name: a.approver?.displayName,

@@ -14,7 +14,12 @@ import toast from "react-hot-toast";
 import TableSkeleton from "@/components/TableSkeleton";
 import WalletMismatchGuideModal from "@/components/WalletMismatchGuideModal";
 import confetti from "canvas-confetti";
-import { BACKEND_URL } from "@/lib/config";
+import { BACKEND_URL, TARGET_CHAIN_ID_HEX } from "@/lib/config";
+import {
+  buildApprovalTypedData,
+  normalizeChecksumAddress,
+  resolveVerifyingContract,
+} from "@/lib/eip712";
 import { getErrorMessage } from "@/lib/utils";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -44,6 +49,7 @@ interface TransactionApiItem {
   organization?: {
     requiredApprovals?: number;
     highValueThreshold?: number;
+    contractAddress?: string;
   };
   onChainTxId?: string | number;
   category?: string;
@@ -52,6 +58,7 @@ interface TransactionApiItem {
   urgency?: "normal" | "urgent";
   documentUrl?: string;
   to?: string;
+  amountWei?: string;
   approvalDeadline?: number;
 }
 
@@ -71,13 +78,14 @@ interface Approval {
   required: number;
   hasVoted: boolean;
   approvedBy?: ApproverItem[];
-  organization: { highValueThreshold: number };
+  organization: { highValueThreshold: number; contractAddress?: string };
   onChainTxId?: string | number;
   category?: string;
   type?: string;
   documentUrl?: string;
   urgency?: "normal" | "urgent";
   to?: string;
+  amountWei?: string;
   approvalDeadline?: number;
 }
 
@@ -162,13 +170,17 @@ export default function ApprovalsPage() {
         required: tx.organization?.requiredApprovals || 2,
         hasVoted: userVoted,
         approvedBy: tx.approvedBy,
-        organization: { highValueThreshold: tx.organization?.highValueThreshold || 10000 },
+        organization: {
+          highValueThreshold: tx.organization?.highValueThreshold || 10000,
+          contractAddress: tx.organization?.contractAddress,
+        },
         onChainTxId: tx.onChainTxId,
         category: tx.category || tx.budgetCategory || "",
         type: tx.type,
         urgency: tx.urgency || "normal",
         documentUrl: tx.documentUrl,
         to: tx.to,
+        amountWei: tx.amountWei,
         approvalDeadline: tx.approvalDeadline,
       };
     });
@@ -281,35 +293,46 @@ export default function ApprovalsPage() {
       );
     }
     
-    const domain = { name: "ChainBudget", version: "1" };
-    const baseFields = [
-      { name: "action", type: "string" },
-      { name: "txId", type: "string" },
-      { name: "amount", type: "string" },
-      { name: "description", type: "string" },
-      { name: "to", type: "address" },
-      { name: "amountWei", type: "uint256" }
-    ];
-    const hasDeadline = typeof req.approvalDeadline === "number" && req.approvalDeadline > 0;
-    const types = {
-      Approval: hasDeadline
-        ? [...baseFields, { name: "deadline", type: "uint256" }]
-        : baseFields
-    };
-
+    // H-01 / H-02 / M-14 / M-15: Build canonical EIP-712 domain & message matching ChainBudgetTreasury.sol
+    const verifyingContract = resolveVerifyingContract(req.organization?.contractAddress);
     const candidateTo = req.to || req.submittedBy?.walletAddress || "";
-    const safeTo = ethers.isAddress(candidateTo) ? ethers.getAddress(candidateTo) : ethers.ZeroAddress;
+    if (!req.approvalDeadline || !Number.isSafeInteger(req.approvalDeadline) || req.approvalDeadline <= 0) {
+      throw new Error("Transaction is missing a valid approval deadline and cannot be signed.");
+    }
 
-    const message: Record<string, unknown> = {
+    const { domain, types, message } = buildApprovalTypedData({
+      verifyingContract,
       action,
       txId: req._id,
-      amount: req.amount.toString(),
+      amount: req.amount,
+      amountWei: req.amountWei ?? String(req.amount),
       description: req.description || "",
-      to: safeTo,
-      amountWei: req.amount.toString(),
-      ...(hasDeadline ? { deadline: req.approvalDeadline } : {})
-    };
-    
+      to: candidateTo,
+      deadline: req.approvalDeadline,
+    });
+
+    // Ensure MetaMask is on the EIP-712 domain chain before signing
+    try {
+      await window.ethereum.request({
+        method: "wallet_switchEthereumChain",
+        params: [{ chainId: TARGET_CHAIN_ID_HEX }],
+      });
+    } catch (switchError: unknown) {
+      if (getRpcErrorCode(switchError) === 4902) {
+        await window.ethereum.request({
+          method: "wallet_addEthereumChain",
+          params: [
+            {
+              chainId: TARGET_CHAIN_ID_HEX,
+              chainName: "Polygon Amoy Testnet",
+              rpcUrls: ["https://polygon-amoy.drpc.org"],
+              nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
+            },
+          ],
+        });
+      }
+    }
+
     toast.loading(`Please sign the ${action} action in MetaMask...`, { id: "txToast" });
     const signature = await signer.signTypedData(domain, types, message);
     return signature;
@@ -404,13 +427,17 @@ export default function ApprovalsPage() {
 
       await refreshToken();
 
+      const canonicalTo = normalizeChecksumAddress(
+        req.to || req.submittedBy?.walletAddress,
+        "recipient wallet"
+      );
       const approvalPayload = {
         action: "approved",
         comment: "Approved via dashboard",
         organizationId: activeOrgId,
         signature,
-        to: req.to || req.submittedBy?.walletAddress || ethers.ZeroAddress,
-        amountWei: req.amount.toString(),
+        to: canonicalTo,
+        amountWei: req.amountWei ?? req.amount.toString(),
       };
 
       toast.loading("Recording approval...", { id: "txToast" });
@@ -483,13 +510,17 @@ export default function ApprovalsPage() {
       const signature = await requestSignature("rejected", req);
       await refreshToken();
 
+      const canonicalTo = normalizeChecksumAddress(
+        req.to || req.submittedBy?.walletAddress,
+        "recipient wallet"
+      );
       const rejectionPayload = {
         action: "rejected",
         comment: "Rejected via dashboard",
         organizationId: activeOrgId,
         signature,
-        to: req.to || req.submittedBy?.walletAddress || ethers.ZeroAddress,
-        amountWei: req.amount.toString(),
+        to: canonicalTo,
+        amountWei: req.amountWei ?? req.amount.toString(),
       };
 
       toast.loading("Recording rejection...", { id: "txToast" });

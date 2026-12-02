@@ -37,6 +37,14 @@ jobs:
             echo "ERROR: credentials.json file committed!"
             exit 1
           fi
+          if git ls-files | grep -E '(^|/)google-services\.json$'; then
+            echo "ERROR: google-services.json file committed!"
+            exit 1
+          fi
+          if git ls-files | grep -iE '(firebase-adminsdk|service-account).*\.json$'; then
+            echo "ERROR: Firebase or service account key JSON committed!"
+            exit 1
+          fi
           echo "✅ No sensitive files detected in working tree."
 
       - name: Run Gitleaks Secret Scanner
