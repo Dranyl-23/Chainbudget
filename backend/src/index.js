@@ -46,6 +46,7 @@ const socketAllowedOrigins = [
   process.env.FRONTEND_URL || "http://localhost:3000",
   "https://chainbudget-dranyl-23s-projects.vercel.app",
   "https://chainbudget.vercel.app",
+  "https://www.chainbudget.cc",
   "http://localhost:3000",
   "http://localhost:8081",
 ];
@@ -73,6 +74,11 @@ redisService.initRedisAdapter(io);
 app.set("redisService", redisService);
 
 const { verifyChainBudgetJWT, verifyAsgardeoJWT } = require("./middleware/auth");
+const { verifyAndConsumeSocketTicket } = require("./utils/socketTicket");
+
+function getTicketRedisClient() {
+  return typeof redisService.getClient === "function" ? redisService.getClient() : null;
+}
 
 async function authenticateSocketToken(token) {
   if (!token || token === "undefined" || token === "null") return null;
@@ -112,8 +118,19 @@ async function authenticateSocketToken(token) {
   return null;
 }
 
-// Resilient WebSocket authentication (supports mobile JWT, Asgardeo browser token, or anonymous listening)
+// Resilient WebSocket authentication (H-05: supports short-lived ticket, HttpOnly cookie, mobile JWT, or anonymous listening)
 io.use(async (socket, next) => {
+  // 1. Prefer short-lived single-use WebSocket ticket (browser clients — never exposes session JWT to JS)
+  const rawTicket = socket.handshake.auth?.ticket;
+  if (rawTicket && typeof rawTicket === "string") {
+    const ticketResult = await verifyAndConsumeSocketTicket(rawTicket, getTicketRedisClient());
+    if (ticketResult) {
+      socket.userId = ticketResult.userId;
+      socket.authSource = ticketResult.source;
+      return next();
+    }
+  }
+
   let token = socket.handshake.auth?.token || socket.handshake.query?.token;
   if (!token || token === "undefined" || token === "null") {
     const cookieHeader = socket.handshake.headers?.cookie;
@@ -173,11 +190,11 @@ io.on("connection", async (socket) => {
     try {
       const User = require("./models/User");
       let user;
-      if (authSource === "chainbudget") {
-        // Mobile: userId is a MongoDB _id
+      if (authSource === "chainbudget" || authSource === "ticket") {
+        // Mobile JWT or short-lived browser ticket: userId is a MongoDB _id
         user = await User.findById(userId).select("_id memberships").lean();
       } else {
-        // Browser: userId is an Asgardeo sub
+        // Browser cookie/Asgardeo JWT: userId is an Asgardeo sub
         user = await User.findOne({ asgardeoId: userId }).select("_id memberships").lean();
       }
       if (user) {
@@ -211,8 +228,17 @@ io.on("connection", async (socket) => {
     void bindUserToSocket(socket.userId, socket.authSource);
   }
 
-  // Dynamic in-flight authentication
+  // Dynamic in-flight authentication (supports short-lived ticket or mobile JWT)
   socket.on("authenticate", async (data) => {
+    const rawTicket = typeof data === "object" && data !== null ? data.ticket : null;
+    if (rawTicket && typeof rawTicket === "string") {
+      const ticketResult = await verifyAndConsumeSocketTicket(rawTicket, getTicketRedisClient());
+      if (ticketResult) {
+        await bindUserToSocket(ticketResult.userId, ticketResult.source);
+        return;
+      }
+    }
+
     const rawToken = typeof data === "string" ? data : data?.token;
     if (rawToken) {
       const authResult = await authenticateSocketToken(rawToken);
