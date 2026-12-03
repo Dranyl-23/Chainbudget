@@ -6,7 +6,7 @@ import Image from "next/image";
 import { ethers } from "ethers";
 import { fetchAmoyBalance } from "@/lib/rpcProvider";
 import api from "@/lib/api";
-import { getExplorerAddressUrl, resolveMediaUrl } from "@/lib/config";
+import { getExplorerAddressUrl, getExplorerTxUrl, resolveMediaUrl } from "@/lib/config";
 import { linkWallet } from "@/lib/wallet";
 import { getErrorMessage } from "@/lib/utils";
 import toast from "react-hot-toast";
@@ -489,7 +489,7 @@ export default function SettingsPage() {
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <span>
                     Manage backups directly inside your <strong>MetaMask</strong> browser extension
-                    or in the <strong>ChainBudget Mobile</strong> app&apos;s hardware-backed
+                    or in the <strong>ChainBudget Mobile</strong>{" "}app&apos;s hardware-backed
                     biometric keystore.
                   </span>
                 </div>
@@ -498,7 +498,7 @@ export default function SettingsPage() {
           )}
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-5 min-w-0">
           <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 shadow-sm">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-300 mb-3 flex items-center gap-2">
               <Wallet className="w-4 h-4 text-zinc-400" />
@@ -547,28 +547,78 @@ export default function SettingsPage() {
             </button>
           </div>
 
-          <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 shadow-sm">
+          <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 shadow-sm overflow-hidden">
             <div className="flex items-center gap-2.5 mb-3">
-              <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-4 h-4 text-zinc-300" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h3 className="text-sm font-semibold text-white">Soulbound ID (SBT)</h3>
                 <p className="text-[11px] text-zinc-400">Polygon Amoy Testnet</p>
               </div>
             </div>
 
-            {activeMembership?.hasSBT ? (
-              <div className="mt-3.5 p-3.5 rounded-lg bg-zinc-900 border border-zinc-800 text-center">
-                <div className="inline-flex p-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 mb-2">
-                  <Check className="w-4 h-4" />
+            {activeMembership?.hasSBT ? (() => {
+              const rawSbt = (activeMembership.sbtTokenId || "").trim();
+              const txMatch = rawSbt.match(/0x[a-fA-F0-9]{64}/);
+              const txHash = txMatch ? txMatch[0] : null;
+              const numMatch = rawSbt.match(/^#?(\d+)/);
+              const tokenLabel = numMatch
+                ? `#${numMatch[1]}`
+                : txHash
+                  ? "Minted"
+                  : rawSbt
+                    ? rawSbt.replace(/^#+/, "#")
+                    : "#1";
+              const shortTx = txHash
+                ? `${txHash.slice(0, 10)}...${txHash.slice(-8)}`
+                : null;
+
+              return (
+                <div className="mt-3.5 p-3.5 rounded-lg bg-zinc-900 border border-zinc-800 text-center overflow-hidden">
+                  <div className="inline-flex p-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 mb-2">
+                    <Check className="w-4 h-4" />
+                  </div>
+                  <p className="text-xs font-medium text-white">Verified Member</p>
+                  <p className="text-[11px] text-zinc-400 font-mono mt-0.5 break-all">
+                    Token ID: {tokenLabel}
+                  </p>
+                  {txHash && shortTx && (
+                    <div className="mt-2.5 px-2.5 py-1.5 rounded-md bg-zinc-950/70 border border-zinc-800/80 flex items-center justify-between gap-2 min-w-0">
+                      <span
+                        className="text-[10px] text-zinc-400 font-mono truncate"
+                        title={txHash}
+                      >
+                        Tx: {shortTx}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(txHash, "sbt_tx")}
+                          className="text-zinc-500 hover:text-white transition-colors"
+                          title="Copy Mint Transaction Hash"
+                        >
+                          {copiedField === "sbt_tx" ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
+                        <a
+                          href={getExplorerTxUrl(txHash)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-zinc-500 hover:text-white transition-colors"
+                          title="View on PolygonScan"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <p className="text-xs font-medium text-white">Verified Member</p>
-                <p className="text-[10px] text-zinc-400 font-mono mt-0.5">
-                  Token ID: #{activeMembership.sbtTokenId || "1"}
-                </p>
-              </div>
-            ) : (
+              );
+            })() : (
               <div className="mt-3.5 text-center p-3.5 bg-zinc-900 rounded-lg border border-zinc-800">
                 <p className="text-xs text-zinc-400 mb-3">
                   You don&apos;t have a Soulbound Token (SBT) yet.

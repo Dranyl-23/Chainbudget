@@ -611,7 +611,7 @@ router.post("/org-applications/:id/review", async (req, res) => {
 
       // L-28: Create pending consent-gated invitations for listed co-officers instead of
       // silently attaching existing user accounts as active members without their consent.
-      const inviteBaseUrl = (process.env.WEB_APP_URL || process.env.FRONTEND_URL || "https://chainbudget.vercel.app").replace(/\/+$/, "");
+      const inviteBaseUrl = (process.env.WEB_APP_URL || process.env.FRONTEND_URL || "https://www.chainbudget.cc").replace(/\/+$/, "");
       const officers = (claimedApp.governance && claimedApp.governance.officers) || [];
       for (const officer of officers) {
         if (!officer || !officer.email) continue;

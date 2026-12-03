@@ -28,7 +28,7 @@ export default function DataPrivacyScreen() {
   };
 
   const handleOpenWebPrivacy = () => {
-    Linking.openURL('https://chainbudget.vercel.app/privacy');
+    Linking.openURL('https://www.chainbudget.cc/privacy');
   };
 
   return (

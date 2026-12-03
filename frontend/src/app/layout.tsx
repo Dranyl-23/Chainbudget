@@ -5,14 +5,28 @@ import "./globals.css";
 import { Providers } from "@/components/Providers";
 import InstallPrompt from "@/components/InstallPrompt";
 import CookiePrivacyBanner from "@/components/CookiePrivacyBanner";
+import { APP_URL } from "@/lib/config";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(APP_URL),
   title: "ChainBudget — Blockchain Budget Management",
   description:
     "A blockchain-based budget management system for transparent organizational fund monitoring.",
   keywords: ["blockchain", "budget", "transparency", "organization", "audit"],
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    title: "ChainBudget — Blockchain Budget Management",
+    description:
+      "A blockchain-based budget management system for transparent organizational fund monitoring.",
+    url: APP_URL,
+    siteName: "ChainBudget",
+    type: "website",
+    images: [{ url: "/3D-Chainbudget.png", alt: "ChainBudget" }],
+  },
   manifest: "/manifest.json",
   icons: {
     icon: "/2D-Chainbudget.png",

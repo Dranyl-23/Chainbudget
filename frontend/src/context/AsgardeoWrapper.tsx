@@ -2,17 +2,18 @@
 
 import React from "react";
 import { AuthProvider as AsgardeoAuthProvider, useAuthContext } from "@asgardeo/auth-react";
+import { APP_URL } from "@/lib/config";
 import { ChainBudgetAuthProvider } from "./AuthContext";
 
 const asgardeoConfig = {
   signInRedirectURL:
     typeof window !== "undefined"
       ? window.location.origin
-      : process.env.NEXT_PUBLIC_ASGARDEO_REDIRECT_URL || "https://chainbudget.vercel.app",
+      : process.env.NEXT_PUBLIC_ASGARDEO_REDIRECT_URL || APP_URL,
   signOutRedirectURL:
     typeof window !== "undefined"
       ? window.location.origin
-      : process.env.NEXT_PUBLIC_ASGARDEO_REDIRECT_URL || "https://chainbudget.vercel.app",
+      : process.env.NEXT_PUBLIC_ASGARDEO_REDIRECT_URL || APP_URL,
   clientID: (() => {
     const id = process.env.NEXT_PUBLIC_ASGARDEO_CLIENT_ID;
     if (!id) throw new Error("Missing NEXT_PUBLIC_ASGARDEO_CLIENT_ID environment variable");

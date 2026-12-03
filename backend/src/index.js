@@ -43,10 +43,11 @@ const PORT = process.env.PORT || 5001;
 const { isAllowedCorsOrigin } = require("./utils/corsOrigins");
 const server = http.createServer(app);
 const socketAllowedOrigins = [
-  process.env.FRONTEND_URL || "http://localhost:3000",
+  process.env.FRONTEND_URL || "https://www.chainbudget.cc",
+  "https://www.chainbudget.cc",
+  "https://chainbudget.cc",
   "https://chainbudget-dranyl-23s-projects.vercel.app",
   "https://chainbudget.vercel.app",
-  "https://www.chainbudget.cc",
   "http://localhost:3000",
   "http://localhost:8081",
 ];
@@ -298,7 +299,9 @@ app.use(helmet({
   hsts: process.env.NODE_ENV === "production" ? { maxAge: 31536000, includeSubDomains: true } : false 
 }));
 const allowedOrigins = [
-  process.env.FRONTEND_URL || "http://localhost:3000",
+  process.env.FRONTEND_URL || "https://www.chainbudget.cc",
+  "https://www.chainbudget.cc",
+  "https://chainbudget.cc",
   "https://chainbudget-dranyl-23s-projects.vercel.app",
   "https://chainbudget.vercel.app",
   "http://localhost:3000",

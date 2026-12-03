@@ -265,7 +265,7 @@ router.post("/", authenticate, requireRole(3), requireIdempotency, requireVerifi
                   <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Description:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">${escapeHtml(description)}</td></tr>
                   <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Requested By:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">${escapeHtml(req.user.displayName)}</td></tr>
                 </table>
-                <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}/dashboard/approvals" style="display: inline-block; padding: 12px 24px; background-color: #4F46E5; color: white; text-decoration: none; border-radius: 8px; font-weight: bold;">Review in ChainBudget</a>
+                <a href="${(process.env.WEB_APP_URL || process.env.FRONTEND_URL || 'https://www.chainbudget.cc').replace(/\/+$/, '')}/dashboard/approvals" style="display: inline-block; padding: 12px 24px; background-color: #4F46E5; color: white; text-decoration: none; border-radius: 8px; font-weight: bold;">Review in ChainBudget</a>
               </div>
               `
             ).catch(console.error); // don't block

@@ -1,6 +1,7 @@
 "use strict";
 
 const ALLOWED_SUFFIXES = [
+  "chainbudget.cc",
   "chainbudget.vercel.app",
   "chainbudget-dranyl-23s-projects.vercel.app",
 ];

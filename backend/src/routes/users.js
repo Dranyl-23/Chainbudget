@@ -11,7 +11,7 @@ const crypto = require("crypto");
 const { sendEmail } = require("../services/email");
 
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
-const INVITE_BASE_URL = process.env.WEB_APP_URL || "https://chainbudget.vercel.app";
+const INVITE_BASE_URL = (process.env.WEB_APP_URL || process.env.FRONTEND_URL || "https://www.chainbudget.cc").replace(/\/+$/, "");
 
 // L-09: Strict avatar URL allow-list; explicitly rejects SVG data URIs, http://, and arbitrary external hosts
 const DEFAULT_ALLOWED_AVATAR_HOSTS = [

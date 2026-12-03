@@ -20,6 +20,10 @@ const DEFAULT_BACKEND_ORIGIN =
     ? "http://127.0.0.1:5001"
     : "https://chainbudget-api.fly.dev";
 
+/** Canonical public web application origin for SEO metadata, redirects, and invite links. */
+export const APP_URL =
+  normalizeOrigin(process.env.NEXT_PUBLIC_APP_URL) || "https://www.chainbudget.cc";
+
 /** Canonical backend origin (no trailing `/api` or `/`) for Socket.IO, uploads, and server proxies. */
 export const BACKEND_URL =
   normalizeOrigin(process.env.NEXT_PUBLIC_BACKEND_URL) || DEFAULT_BACKEND_ORIGIN;

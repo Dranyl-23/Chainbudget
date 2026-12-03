@@ -797,6 +797,10 @@ describe("Phase 1: Auth & Authorization Integration Suite", () => {
     assert.equal(isAllowedCorsOrigin("http://chainbudget.vercel.app", [], "production"), false);
     assert.equal(isAllowedCorsOrigin("https://chainbudget.vercel.app", [], "production"), true);
     assert.equal(isAllowedCorsOrigin("https://preview-123.chainbudget.vercel.app", [], "production"), true);
+    assert.equal(isAllowedCorsOrigin("https://chainbudget.cc", [], "production"), true);
+    assert.equal(isAllowedCorsOrigin("https://www.chainbudget.cc", [], "production"), true);
+    assert.equal(isAllowedCorsOrigin("https://evilchainbudget.cc", [], "production"), false);
+    assert.equal(isAllowedCorsOrigin("http://chainbudget.cc", [], "production"), false);
     assert.equal(isAllowedCorsOrigin("https://attacker.com", [], "production"), false);
   });
 

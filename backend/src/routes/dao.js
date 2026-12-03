@@ -251,7 +251,7 @@ router.post("/proposals", authenticate, requireVerifiedOrg, async (req, res) => 
               <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Proposed By:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">${escapeHtml(req.user.displayName)}</td></tr>
             </table>
             <p>Please log in to the DAO Governance board to cast your vote.</p>
-            <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}/dashboard/dao" style="display: inline-block; padding: 12px 24px; background-color: #4F46E5; color: white; text-decoration: none; border-radius: 8px; font-weight: bold;">Vote Now</a>
+            <a href="${(process.env.WEB_APP_URL || process.env.FRONTEND_URL || 'https://www.chainbudget.cc').replace(/\/+$/, '')}/dashboard/dao" style="display: inline-block; padding: 12px 24px; background-color: #4F46E5; color: white; text-decoration: none; border-radius: 8px; font-weight: bold;">Vote Now</a>
           </div>
           `
         ).catch(console.error);
