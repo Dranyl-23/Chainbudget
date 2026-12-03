@@ -54,7 +54,7 @@ describe("Security remediations across backend & ops scripts", () => {
     assert.match(approvalsSrc, /buildApprovalTypedData/);
   });
 
-  test("OPS-01: resetDatabase script refuses execution in production and without --confirm-wipe", () => {
+  test("OPS-01 / L-45: resetDatabase refuses production, blocks non-allow-listed hosts, and requires --confirm-wipe for --execute", () => {
     const prodRun = spawnSync(process.execPath, [path.join(ROOT, "scripts", "resetDatabase.js")], {
       env: { ...process.env, NODE_ENV: "production" },
       encoding: "utf8",
@@ -62,12 +62,31 @@ describe("Security remediations across backend & ops scripts", () => {
     assert.notStrictEqual(prodRun.status, 0);
     assert.match(prodRun.stderr, /production/i);
 
-    const noFlagRun = spawnSync(process.execPath, [path.join(ROOT, "scripts", "resetDatabase.js")], {
-      env: { ...process.env, NODE_ENV: "development" },
+    const remoteRun = spawnSync(process.execPath, [path.join(ROOT, "scripts", "resetDatabase.js")], {
+      env: {
+        ...process.env,
+        NODE_ENV: "development",
+        MONGO_URI: "mongodb+srv://user:pass@cluster.mongodb.net/chainbudget",
+      },
       encoding: "utf8",
     });
-    assert.notStrictEqual(noFlagRun.status, 0);
-    assert.match(noFlagRun.stderr, /--confirm-wipe/);
+    assert.notStrictEqual(remoteRun.status, 0);
+    assert.match(remoteRun.stderr, /allow-list/i);
+
+    const missingConfirmRun = spawnSync(
+      process.execPath,
+      [path.join(ROOT, "scripts", "resetDatabase.js"), "--execute"],
+      {
+        env: {
+          ...process.env,
+          NODE_ENV: "development",
+          MONGO_URI: "mongodb://127.0.0.1:27017/chainbudget",
+        },
+        encoding: "utf8",
+      }
+    );
+    assert.notStrictEqual(missingConfirmRun.status, 0);
+    assert.match(missingConfirmRun.stderr, /--confirm-wipe/);
   });
 
   test("L-52: validateMongoUri requires an explicit database name and index.js calls it on startup", () => {

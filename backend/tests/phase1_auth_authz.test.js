@@ -299,6 +299,7 @@ describe("Phase 1: Auth & Authorization Integration Suite", () => {
     originals.UserFind = User.find;
     originals.OrgFindById = Organization.findById;
     originals.TxFindById = Transaction.findById;
+    originals.TxFindOneAndUpdate = Transaction.findOneAndUpdate;
     originals.NotifFindById = Notification.findById;
     originals.ApprovalFindOneAndUpdate = Approval.findOneAndUpdate;
     originals.AuditCreate = AuditLog.create;
@@ -371,6 +372,23 @@ describe("Phase 1: Auth & Authorization Integration Suite", () => {
 
     Organization.findById = (id) => makeQuery(orgsById.get(String(id)) || null);
     Transaction.findById = (id) => makeQuery(txStore.get(String(id)) || null);
+    Transaction.findOneAndUpdate = (filter, update = {}) => {
+      const doc = txStore.get(String(filter?._id));
+      if (!doc) return makeQuery(null);
+      for (const [k, cond] of Object.entries(filter || {})) {
+        if (k === "_id") continue;
+        const val = doc[k];
+        if (cond && typeof cond === "object" && "$ne" in cond) {
+          if (val === cond.$ne) return makeQuery(null);
+        } else if (val !== cond) {
+          return makeQuery(null);
+        }
+      }
+      if (update.$set) {
+        Object.assign(doc, update.$set);
+      }
+      return makeQuery(doc);
+    };
     Notification.findById = (id) =>
       makeQuery(
         String(id) === notifBId.toString()
@@ -423,6 +441,7 @@ describe("Phase 1: Auth & Authorization Integration Suite", () => {
     User.find = originals.UserFind;
     Organization.findById = originals.OrgFindById;
     Transaction.findById = originals.TxFindById;
+    Transaction.findOneAndUpdate = originals.TxFindOneAndUpdate;
     Notification.findById = originals.NotifFindById;
     Approval.findOneAndUpdate = originals.ApprovalFindOneAndUpdate;
     AuditLog.create = originals.AuditCreate;

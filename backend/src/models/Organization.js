@@ -82,5 +82,15 @@ const OrganizationSchema = new mongoose.Schema(
 OrganizationSchema.index({ isActive: 1, isPrivate: 1, createdAt: -1 });
 OrganizationSchema.index({ "verification.status": 1, isActive: 1, isPrivate: 1 });
 OrganizationSchema.index({ createdBy: 1 });
+// M-31: Guarantee at most one Organization per verified OrgApplication under concurrent approvals
+OrganizationSchema.index(
+  { "verification.applicationId": 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      "verification.applicationId": { $exists: true, $type: "objectId" },
+    },
+  }
+);
 
 module.exports = mongoose.model("Organization", OrganizationSchema);

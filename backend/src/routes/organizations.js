@@ -234,13 +234,20 @@ router.post(["/:orgId/approve-liquidation", "/:orgId/liquidate/approve"], authen
       return res.status(403).json({ error: "Only SuperAdmin can approve liquidations" });
     }
 
-    const org = await Organization.findById(req.params.orgId);
-    if (!org) return res.status(404).json({ error: "Organization not found" });
-    if (org.liquidationStatus !== "pending") return res.status(400).json({ error: "No pending liquidation to approve" });
-
-    // 1. Complete Liquidation (LOW-5 FIX: Reset status to "none" on replenishment so next cycle can be initiated)
-    org.liquidationStatus = "none";
-    await org.save();
+    // L-06 FIX: Atomic status transition with precondition (`liquidationStatus: "pending" -> "none"`)
+    // prevents concurrent double-approval and double budget replenishment.
+    const org = await Organization.findOneAndUpdate(
+      { _id: req.params.orgId, liquidationStatus: "pending" },
+      { $set: { liquidationStatus: "none" } },
+      { new: true }
+    );
+    if (!org) {
+      const existing = await Organization.findById(req.params.orgId).select("_id liquidationStatus").lean();
+      if (!existing) return res.status(404).json({ error: "Organization not found" });
+      return res.status(409).json({
+        error: "No pending liquidation to approve (or liquidation was already approved).",
+      });
+    }
 
     // 2. Automated Budget Replenishment (Record Income Off-Chain)
     const Transaction = require("../models/Transaction");

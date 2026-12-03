@@ -80,9 +80,131 @@ class FakeOrgApplication {
     q.limit = () => q;
     return q;
   }
+  static findById(id) {
+    const hit = store.apps.find((a) => String(a._id) === String(id)) || null;
+    return FakeOrgApplication._query(hit);
+  }
   static findOne(filter) {
     const hit = store.apps.find((a) => Object.entries(filter).every(([k, v]) => String(a[k]) === String(v)));
     return FakeOrgApplication._query(hit || null);
+  }
+  static findOneAndUpdate(filter, update = {}) {
+    const getPath = (obj, pathStr) =>
+      pathStr.split(".").reduce((acc, part) => (acc == null ? undefined : acc[part]), obj);
+    const setPath = (obj, pathStr, val) => {
+      const parts = pathStr.split(".");
+      let cur = obj;
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (!cur[parts[i]] || typeof cur[parts[i]] !== "object") cur[parts[i]] = {};
+        cur = cur[parts[i]];
+      }
+      cur[parts[parts.length - 1]] = val;
+    };
+    const unsetPath = (obj, pathStr) => {
+      const parts = pathStr.split(".");
+      let cur = obj;
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (!cur || typeof cur !== "object") return;
+        cur = cur[parts[i]];
+      }
+      if (cur && typeof cur === "object") delete cur[parts[parts.length - 1]];
+    };
+
+    const matchesCond = (doc, key, cond) => {
+      if (key === "$or") {
+        return cond.some((sub) =>
+          Object.entries(sub).every(([sk, sv]) => matchesCond(doc, sk, sv))
+        );
+      }
+      if (key === "$expr") {
+        // Support the $and cap checks used by POST /:id/documents
+        const evalExpr = (expr) => {
+          if (expr.$and) return expr.$and.every(evalExpr);
+          if (expr.$lt) {
+            const [lhs, rhs] = expr.$lt;
+            const resolveVal = (v) => {
+              if (typeof v === "number") return v;
+              if (v && v.$size) {
+                if (v.$size.$ifNull) return (doc.documents || []).length;
+                if (v.$size.$filter) {
+                  const targetKind = v.$size.$filter.cond?.$eq?.[1];
+                  return (doc.documents || []).filter((d) => d.kind === targetKind).length;
+                }
+              }
+              return 0;
+            };
+            return resolveVal(lhs) < resolveVal(rhs);
+          }
+          return true;
+        };
+        return evalExpr(cond);
+      }
+      if (key === "documents.sha256" && cond && cond.$ne !== undefined) {
+        return !(doc.documents || []).some((d) => d.sha256 === cond.$ne);
+      }
+      const val = getPath(doc, key);
+      if (cond === null) return val == null;
+      if (cond && typeof cond === "object" && !(cond instanceof Date)) {
+        if ("$in" in cond) return cond.$in.map(String).includes(String(val));
+        if ("$ne" in cond) {
+          if (cond.$ne === null) return val != null;
+          return String(val) !== String(cond.$ne);
+        }
+        if ("$exists" in cond) {
+          const exists = val !== undefined;
+          if (exists !== cond.$exists) return false;
+        }
+        if ("$gt" in cond) return val != null && new Date(val) > new Date(cond.$gt);
+        if ("$lt" in cond) return Number(val || 0) < cond.$lt;
+        return true;
+      }
+      return String(val) === String(cond);
+    };
+
+    const hit =
+      store.apps.find((a) =>
+        Object.entries(filter).every(([k, v]) => matchesCond(a, k, v))
+      ) || null;
+    if (!hit) return FakeOrgApplication._query(null);
+
+    if (update.$inc) {
+      for (const [k, delta] of Object.entries(update.$inc)) {
+        setPath(hit, k, Number(getPath(hit, k) || 0) + delta);
+      }
+    }
+    if (update.$set) {
+      for (const [k, val] of Object.entries(update.$set)) {
+        setPath(hit, k, val);
+      }
+    }
+    if (update.$unset) {
+      for (const k of Object.keys(update.$unset)) {
+        unsetPath(hit, k);
+      }
+    }
+    if (update.$pull) {
+      if (update.$pull.documents && update.$pull.documents._id) {
+        const pullId = String(update.$pull.documents._id);
+        hit._documents = withIds(hit._documents.filter((d) => String(d._id) !== pullId));
+      }
+    }
+    if (update.$push) {
+      for (const [k, spec] of Object.entries(update.$push)) {
+        const arr = k === "documents" ? hit._documents : hit[k] || (hit[k] = []);
+        if (spec && typeof spec === "object" && Array.isArray(spec.$each)) {
+          arr.push(...spec.$each);
+          if (typeof spec.$slice === "number" && spec.$slice < 0) {
+            const keep = arr.slice(spec.$slice);
+            arr.length = 0;
+            arr.push(...keep);
+          }
+        } else {
+          arr.push(spec);
+        }
+      }
+    }
+    hit.updatedAt = new Date();
+    return FakeOrgApplication._query(hit);
   }
   static find(filter) {
     const inStatus = filter.status && filter.status.$in;
@@ -625,5 +747,72 @@ describe("Email OTP abuse controls", () => {
     const r = await call("POST", `/${draft}/contact/email/confirm`, { as: "otp-user-4", body: { code } });
     assert.equal(r.status, 400);
     assert.match(r.body.error, /expired/i);
+  });
+
+  it("Phase 5: parallel wrong OTP confirmations are strictly capped at 5 attempts (atomic $inc precondition)", async () => {
+    const draft = await newDraftOrReuse("otp-race-user", "startup");
+    await call("PATCH", `/${draft}/steps/representative`, {
+      as: "otp-race-user",
+      body: { ...REP, email: "otprace@example.com" },
+    });
+    await call("POST", `/${draft}/contact/email/send`, { as: "otp-race-user" });
+    const code = lastOtp();
+    const wrongCode = code === "111111" ? "222222" : "111111";
+
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        call("POST", `/${draft}/contact/email/confirm`, {
+          as: "otp-race-user",
+          body: { code: wrongCode },
+        })
+      )
+    );
+    const badCount = responses.filter((r) => r.status === 400).length;
+    const lockedCount = responses.filter((r) => r.status === 429).length;
+    assert.equal(badCount, 5, "exactly 5 wrong attempts may be evaluated before lockout");
+    assert.equal(lockedCount, 3, "remaining concurrent attempts must receive 429");
+    const appDoc = store.apps.find((a) => String(a._id) === draft);
+    assert.equal(appDoc.contact.otpAttempts, 5, "otpAttempts must never exceed OTP_MAX_ATTEMPTS");
+  });
+
+  it("Phase 5: parallel document uploads hitting per-kind cap return 409 and delete orphan OrgDocument", async () => {
+    const draft = await newDraftOrReuse("doc-race-user", "fundraising");
+    const docsBefore = store.docs.length;
+    const origCreate = FakeOrgDocument.create;
+    // Inject brief async delay so all parallel uploads pass pre-checks and contend on the atomic $expr $push
+    FakeOrgDocument.create = async (data) => {
+      await new Promise((r) => setTimeout(r, 15));
+      return origCreate(data);
+    };
+
+    const makePdfForm = (tag) => {
+      const f = new FormData();
+      f.append("kind", "campaign_need_cause");
+      f.append("file", new Blob([Buffer.from(`%PDF-1.7\n${tag}\n%%EOF`)], { type: "application/pdf" }), `${tag}.pdf`);
+      return f;
+    };
+
+    try {
+      // campaign_need_cause allows maxPerKind = 3; fire 5 parallel distinct files -> only 3 attach, 2 get 409 & cleaned up
+      const results = await Promise.all(
+        Array.from({ length: 5 }, (_, i) =>
+          call("POST", `/${draft}/documents`, {
+            as: "doc-race-user",
+            form: makePdfForm(`race-file-${i}`),
+          })
+        )
+      );
+      const okCount = results.filter((r) => r.status === 201).length;
+      const conflictCount = results.filter((r) => r.status === 409).length;
+      assert.equal(okCount, 3, "at most 3 campaign_need_cause documents may attach");
+      assert.equal(conflictCount, 2, "excess concurrent uploads must receive 409");
+      assert.equal(
+        store.docs.length,
+        docsBefore + 3,
+        "orphan OrgDocuments for rejected concurrent uploads must be deleted"
+      );
+    } finally {
+      FakeOrgDocument.create = origCreate;
+    }
   });
 });

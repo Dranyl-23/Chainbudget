@@ -1,4 +1,5 @@
 const express = require("express");
+const crypto = require("crypto");
 const mongoose = require("mongoose");
 const router = express.Router();
 const User = require("../models/User");
@@ -8,6 +9,8 @@ const Transaction = require("../models/Transaction");
 const AuditLog = require("../models/AuditLog");
 const OrgApplication = require("../models/OrgApplication");
 const OrgDocument = require("../models/OrgDocument");
+const OrgInvitation = require("../models/OrgInvitation");
+const Notification = require("../models/Notification");
 const { authenticate, requireSuperAdmin } = require("../middleware/auth");
 const { decryptBuffer } = require("../utils/documentVault");
 const { mintSBT } = require("../utils/sbtMinter");
@@ -15,6 +18,15 @@ const { sendEmail, escapeHtml } = require("../services/email");
 const NotificationService = require("../services/notificationService");
 const requirements = require("../config/orgVerificationRequirements");
 const orgApplicationService = require("../services/orgApplicationService");
+
+const MAX_PAGE_LIMIT = 100;
+const OFFICER_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+function parsePagination(query, defaultLimit = 20) {
+  const safePage = Math.max(1, parseInt(query.page, 10) || 1);
+  const safeLimit = Math.min(Math.max(1, parseInt(query.limit, 10) || defaultLimit), MAX_PAGE_LIMIT);
+  return { safePage, safeLimit, skip: (safePage - 1) * safeLimit };
+}
 
 /// All admin routes require authentication + super admin status
 router.use(authenticate, requireSuperAdmin);
@@ -64,23 +76,22 @@ router.get("/stats", async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 router.get("/organizations", async (req, res) => {
   try {
-    const { search = "", status = "all", page = 1, limit = 20 } = req.query;
+    const { search = "", status = "all" } = req.query;
+    const { safePage, safeLimit, skip } = parsePagination(req.query, 20);
 
     const filter = {};
     if (status === "active") filter.isActive = true;
     if (status === "suspended") filter.isActive = false;
     if (search) {
-      const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const escapedSearch = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.name = { $regex: escapedSearch, $options: "i" };
     }
-
-    const skip = (Number(page) - 1) * Number(limit);
 
     const [orgs, total] = await Promise.all([
       Organization.find(filter)
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(Number(limit))
+        .limit(safeLimit)
         .populate("createdBy", "walletAddress displayName")
         .lean(),
       Organization.countDocuments(filter),
@@ -137,7 +148,7 @@ router.get("/organizations", async (req, res) => {
       };
     });
 
-    res.json({ organizations: enriched, total, page: Number(page), limit: Number(limit) });
+    res.json({ organizations: enriched, total, page: safePage, limit: safeLimit });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -175,31 +186,30 @@ router.patch("/organizations/:orgId/suspend", async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 router.get("/users", async (req, res) => {
   try {
-    const { search = "", page = 1, limit = 20 } = req.query;
+    const { search = "" } = req.query;
+    const { page: safePage, limit: safeLimit, skip } = parsePagination(req.query, 20);
 
     const filter = {};
     if (search) {
-      const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const escapedSearch = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
         { walletAddress: { $regex: escapedSearch, $options: "i" } },
         { displayName: { $regex: escapedSearch, $options: "i" } },
       ];
     }
 
-    const skip = (Number(page) - 1) * Number(limit);
-
     const [users, total] = await Promise.all([
       User.find(filter)
         .select("-nonce")
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(Number(limit))
+        .limit(safeLimit)
         .populate("memberships.organization", "name type isActive")
         .lean(),
       User.countDocuments(filter),
     ]);
 
-    res.json({ users, total, page: Number(page), limit: Number(limit) });
+    res.json({ users, total, page: safePage, limit: safeLimit });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -227,7 +237,8 @@ router.get("/activity", async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 router.get("/org-applications", async (req, res) => {
   try {
-    const { status = "queue", search = "", page = 1, limit = 20 } = req.query;
+    const { status = "queue", search = "" } = req.query;
+    const { page: safePage, limit: safeLimit, skip } = parsePagination(req.query, 20);
 
     const filter = {};
     if (status === "queue") {
@@ -251,13 +262,11 @@ router.get("/org-applications", async (req, res) => {
       ];
     }
 
-    const skip = (Math.max(1, Number(page)) - 1) * Number(limit);
-
     const [apps, total] = await Promise.all([
       OrgApplication.find(filter)
         .sort({ submittedAt: -1, updatedAt: -1 })
         .skip(skip)
-        .limit(Number(limit))
+        .limit(safeLimit)
         .populate("applicant", "displayName walletAddress email")
         .lean(),
       OrgApplication.countDocuments(filter),
@@ -270,8 +279,8 @@ router.get("/org-applications", async (req, res) => {
     res.json({
       applications: items,
       total,
-      page: Number(page),
-      limit: Number(limit),
+      page: safePage,
+      limit: safeLimit,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -410,21 +419,24 @@ router.post("/org-applications/:id/review", async (req, res) => {
     const { targetStatus, review, documentVerdicts } = validation;
     const now = new Date();
     const applicantId = app.applicant?._id || app.applicant;
+    const priorStatus = app.status;
 
-    // Update per-document verdicts if supplied
-    if (documentVerdicts && Array.isArray(app.documents)) {
-      for (const d of app.documents) {
-        const verdict = documentVerdicts[String(d._id)];
-        if (verdict) {
-          d.status = verdict.status;
-          d.reviewerNote = verdict.reviewerNote;
-        } else if (review.decision === "approve") {
-          d.status = "accepted";
-        }
-      }
-    }
+    // Prepare per-document verdicts without mutating before atomic CAS succeeds
+    const updatedDocuments = Array.isArray(app.documents)
+      ? app.documents.map((d) => {
+          const plainDoc = typeof d.toObject === "function" ? d.toObject() : { ...d };
+          const verdict = documentVerdicts && documentVerdicts[String(plainDoc._id)];
+          if (verdict) {
+            plainDoc.status = verdict.status;
+            plainDoc.reviewerNote = verdict.reviewerNote;
+          } else if (review.decision === "approve") {
+            plainDoc.status = "accepted";
+          }
+          return plainDoc;
+        })
+      : [];
 
-    app.review = {
+    const reviewPayload = {
       reviewer: req.user._id,
       reviewedAt: now,
       decision: review.decision,
@@ -432,54 +444,98 @@ router.post("/org-applications/:id/review", async (req, res) => {
       internalNotes: review.internalNotes,
       checklist: review.checklist,
     };
-    app.status = targetStatus;
-    app.history.push({
+
+    const historyEntry = {
       at: now,
       actor: req.user._id,
       action: targetStatus,
       note: review.applicantMessage || undefined,
+    };
+    const maxHistory = OrgApplication.MAX_HISTORY_ENTRIES || 100;
+
+    // M-31: Atomic compare-and-set on application status (and null organization for approvals)
+    // Guarantees that concurrent review/approval requests cannot double-provision an Organization.
+    const casFilter = {
+      _id: app._id,
+      status: priorStatus,
+      ...(review.decision === "approve" ? { organization: null } : {}),
+    };
+    const casUpdate = {
+      $set: {
+        status: targetStatus,
+        review: reviewPayload,
+        documents: updatedDocuments,
+        ...(review.decision === "approve"
+          ? { anchor: { status: "pending", attempts: 0 } }
+          : {}),
+      },
+      $push: {
+        history: { $each: [historyEntry], $slice: -maxHistory },
+      },
+    };
+
+    const claimedApp = await OrgApplication.findOneAndUpdate(casFilter, casUpdate, {
+      new: true,
     });
+    if (!claimedApp) {
+      return res.status(409).json({
+        code: "APPLICATION_REVIEW_CONFLICT",
+        error: "Application has already been reviewed or updated concurrently.",
+      });
+    }
 
     let createdOrg = null;
 
     if (review.decision === "approve") {
-      const type = app.basics && app.basics.type;
+      const type = claimedApp.basics && claimedApp.basics.type;
       const profile = requirements.TYPE_PROFILES[type] || { tier: "standard" };
 
       createdOrg = new Organization({
-        name: app.basics.displayName,
-        legalName: app.basics.legalName,
-        registrationNumber: app.basics.registrationNumber || "",
-        yearEstablished: app.basics.yearEstablished,
+        name: claimedApp.basics.displayName,
+        legalName: claimedApp.basics.legalName,
+        registrationNumber: claimedApp.basics.registrationNumber || "",
+        yearEstablished: claimedApp.basics.yearEstablished,
         type,
-        description: app.basics.mission || "",
-        intendedUse: app.basics.intendedUse || "",
-        logoUrl: app.basics.logoUrl || "",
-        address: app.address || {},
+        description: claimedApp.basics.mission || "",
+        intendedUse: claimedApp.basics.intendedUse || "",
+        logoUrl: claimedApp.basics.logoUrl || "",
+        address: claimedApp.address || {},
         highValueThreshold:
-          (app.governance && app.governance.highValueThreshold) || 10000,
+          (claimedApp.governance && claimedApp.governance.highValueThreshold) || 10000,
         requiredApprovals:
-          (app.governance && app.governance.requiredApprovals) || 2,
-        isPrivate: Boolean(app.governance && app.governance.isPrivate),
+          (claimedApp.governance && claimedApp.governance.requiredApprovals) || 2,
+        isPrivate: Boolean(claimedApp.governance && claimedApp.governance.isPrivate),
         createdBy: applicantId,
         verification: {
           status: "verified",
           tier: profile.tier,
           verifiedAt: now,
           verifiedBy: req.user._id,
-          applicationId: app._id,
-          dossierHash: app.dossierHash,
+          applicationId: claimedApp._id,
+          dossierHash: claimedApp.dossierHash,
         },
       });
-      await createdOrg.save();
+      try {
+        await createdOrg.save();
+      } catch (saveErr) {
+        if (saveErr && saveErr.code === 11000) {
+          return res.status(409).json({
+            code: "DUPLICATE_ORGANIZATION_FOR_APPLICATION",
+            error: "An organization has already been provisioned for this application.",
+          });
+        }
+        // Best-effort rollback of CAS status if Organization creation fails unexpectedly
+        await OrgApplication.findOneAndUpdate(
+          { _id: claimedApp._id, status: targetStatus, organization: null },
+          { $set: { status: priorStatus } }
+        ).catch(() => {});
+        throw saveErr;
+      }
 
-      app.organization = createdOrg._id;
-      app.anchor = {
-        status: "pending",
-        attempts: 0,
-      };
+      claimedApp.organization = createdOrg._id;
+      await claimedApp.save();
 
-      // Assign Founder membership to the applicant
+      // Assign Founder membership to the applicant (founder explicitly consented via application submission)
       const founder = await User.findById(applicantId);
       if (founder) {
         const alreadyMember = (founder.memberships || []).some(
@@ -490,7 +546,7 @@ router.post("/org-applications/:id/review", async (req, res) => {
             organization: createdOrg._id,
             roleLevel: 1,
             roleLabel:
-              (app.representative && app.representative.position) || "Founder",
+              (claimedApp.representative && claimedApp.representative.position) || "Founder",
             isActive: true,
           });
           await founder.save();
@@ -542,35 +598,52 @@ router.post("/org-applications/:id/review", async (req, res) => {
         await budget.save();
       }
 
-      // Auto-attach or invite listed initial co-officers
-      const officers = (app.governance && app.governance.officers) || [];
+      // L-28: Create pending consent-gated invitations for listed co-officers instead of
+      // silently attaching existing user accounts as active members without their consent.
+      const inviteBaseUrl = (process.env.WEB_APP_URL || process.env.FRONTEND_URL || "https://chainbudget.vercel.app").replace(/\/+$/, "");
+      const officers = (claimedApp.governance && claimedApp.governance.officers) || [];
       for (const officer of officers) {
         if (!officer || !officer.email) continue;
         try {
-          const existingOfficer = await User.findOne({
-            email: officer.email.toLowerCase(),
+          const normalizedEmail = officer.email.toLowerCase().trim();
+          const rawInviteToken = crypto.randomBytes(32).toString("hex");
+          const tokenHash = crypto.createHash("sha256").update(rawInviteToken).digest("hex");
+
+          await OrgInvitation.create({
+            organization: createdOrg._id,
+            application: claimedApp._id,
+            email: normalizedEmail,
+            name: officer.name || "Officer",
+            roleLevel: officer.roleLevel || 2,
+            roleLabel: officer.roleLabel || "Officer",
+            invitedBy: req.user._id,
+            tokenHash,
+            status: "pending",
+            expiresAt: new Date(Date.now() + OFFICER_INVITE_TTL_MS),
           });
+
+          const existingOfficer = await User.findOne({ email: normalizedEmail });
           if (existingOfficer) {
-            const hasOrg = (existingOfficer.memberships || []).some(
-              (m) => String(m.organization) === String(createdOrg._id)
-            );
-            if (!hasOrg) {
-              existingOfficer.memberships.push({
-                organization: createdOrg._id,
-                roleLevel: officer.roleLevel || 2,
-                roleLabel: officer.roleLabel || "Officer",
-                isActive: true,
-              });
-              await existingOfficer.save();
-            }
+            await Notification.create({
+              organization: createdOrg._id,
+              recipientUser: existingOfficer._id,
+              title: `Officer invitation from ${createdOrg.name}`,
+              message: `You were nominated as ${officer.roleLabel || `Level ${officer.roleLevel || 2}`} for ${createdOrg.name}. Review and accept the invitation to join.`,
+              type: "system",
+              readBy: [],
+            }).catch(() => {});
           }
+
+          const acceptUrl = `${inviteBaseUrl}/invite#token=${rawInviteToken}`;
           await sendEmail(
-            officer.email,
-            `ChainBudget — You have been added to ${createdOrg.name}`,
+            normalizedEmail,
+            `ChainBudget — Invitation to join ${createdOrg.name}`,
             `<p>Hello ${escapeHtml(officer.name || "Officer")},</p>
-             <p><b>${escapeHtml(createdOrg.name)}</b> has been verified on ChainBudget, and you were listed as an initial officer (${escapeHtml(
+             <p><b>${escapeHtml(createdOrg.name)}</b> has been verified on ChainBudget, and you were nominated as an initial officer (${escapeHtml(
                officer.roleLabel || `Level ${officer.roleLevel || 2}`
-             )}).</p>`
+             )}).</p>
+             <p>Your account will not be added until you explicitly accept this invitation:</p>
+             <p><a href="${escapeHtml(acceptUrl)}">Review &amp; Accept Officer Invitation</a></p>`
           );
         } catch (officerErr) {
           console.warn("[admin:approve] officer invite warning:", officerErr.message);
@@ -581,25 +654,23 @@ router.post("/org-applications/:id/review", async (req, res) => {
       try {
         const { triggerAsyncOrgAttestation } = require("../services/orgAttestation");
         if (typeof triggerAsyncOrgAttestation === "function") {
-          triggerAsyncOrgAttestation(app, createdOrg, req.app.get("io"));
+          triggerAsyncOrgAttestation(claimedApp, createdOrg, req.app.get("io"));
         }
       } catch {
         // Phase 4 service not yet loaded or configured; anchor remains pending
       }
     }
 
-    await app.save();
-
     await AuditLog.create({
-      organization: createdOrg ? createdOrg._id : app.organization || undefined,
+      organization: createdOrg ? createdOrg._id : claimedApp.organization || undefined,
       actor: req.user._id,
       actorWallet: req.user.walletAddress,
       action: `admin.org_application_${targetStatus}`,
       targetType: "OrgApplication",
-      targetId: app._id,
+      targetId: claimedApp._id,
       details: {
         decision: review.decision,
-        displayName: app.basics && app.basics.displayName,
+        displayName: claimedApp.basics && claimedApp.basics.displayName,
         organizationId: createdOrg ? String(createdOrg._id) : null,
       },
       ipAddress: req.ip,
@@ -607,7 +678,7 @@ router.post("/org-applications/:id/review", async (req, res) => {
 
     const io = req.app && typeof req.app.get === "function" ? req.app.get("io") : null;
     NotificationService.notifyOrgApplicationDecision({
-      application: app,
+      application: claimedApp,
       organization: createdOrg,
       decision: review.decision,
       applicantMessage: review.applicantMessage,
@@ -618,7 +689,7 @@ router.post("/org-applications/:id/review", async (req, res) => {
       .select("displayName walletAddress email")
       .lean();
 
-    return res.json(orgApplicationService.toAdminView(app, applicantUser));
+    return res.json(orgApplicationService.toAdminView(claimedApp, applicantUser));
   } catch (err) {
     console.error("[admin] review error:", err);
     return res.status(500).json({ error: err.message });

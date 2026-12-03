@@ -15,6 +15,7 @@ const { ORG_TYPES, REQUIREMENTS_VERSION } = require("../config/orgVerificationRe
 // application per organization type.
 const OPEN_STATUSES = ["draft", "submitted", "under_review", "needs_info"];
 const ALL_STATUSES = [...OPEN_STATUSES, "approved", "rejected", "revoked"];
+const MAX_HISTORY_ENTRIES = 100;
 
 const DocumentRefSchema = new mongoose.Schema(
   {
@@ -116,8 +117,9 @@ const OrgApplicationSchema = new mongoose.Schema(
       termsAt: Date,
       privacyAt: Date,
       accuracyAt: Date,
-      ip: String,
-      userAgent: String,
+      // L-27: Sensitive client metadata excluded from default projections
+      ip: { type: String, select: false },
+      userAgent: { type: String, select: false },
     },
 
     // Reviewer data — never returned to the applicant except applicantMessage
@@ -133,7 +135,15 @@ const OrgApplicationSchema = new mongoose.Schema(
     flags: [{ _id: false, code: String, detail: String }],
 
     submittedAt: Date,
-    history: { type: [HistorySchema], default: [] },
+    // L-26: Cap unbounded history array growth
+    history: {
+      type: [HistorySchema],
+      default: [],
+      validate: {
+        validator: (arr) => !Array.isArray(arr) || arr.length <= MAX_HISTORY_ENTRIES,
+        message: `history cannot exceed ${MAX_HISTORY_ENTRIES} entries`,
+      },
+    },
 
     // Salted commitment of the dossier (anchored on-chain in Phase 4). The salt is
     // random and server-side so low-entropy personal data cannot be brute-forced
@@ -152,9 +162,20 @@ const OrgApplicationSchema = new mongoose.Schema(
 
 OrgApplicationSchema.index({ applicant: 1, status: 1 });
 OrgApplicationSchema.index({ status: 1, createdAt: -1 });
+// Phase 5: Admin review queue ordering index (`sort({ submittedAt: -1 })`)
+OrgApplicationSchema.index({ status: 1, submittedAt: -1 });
 OrgApplicationSchema.index({ "documents.sha256": 1 });
+// Phase 5: Unique partial index enforcing at most one open application per applicant & type
+OrgApplicationSchema.index(
+  { applicant: 1, "basics.type": 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: OPEN_STATUSES } },
+  }
+);
 
 OrgApplicationSchema.statics.OPEN_STATUSES = OPEN_STATUSES;
 OrgApplicationSchema.statics.ALL_STATUSES = ALL_STATUSES;
+OrgApplicationSchema.statics.MAX_HISTORY_ENTRIES = MAX_HISTORY_ENTRIES;
 
 module.exports = mongoose.model("OrgApplication", OrgApplicationSchema);

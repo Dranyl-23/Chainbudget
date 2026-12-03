@@ -20,6 +20,7 @@ const { sendEmail, escapeHtml } = require("../services/email");
 const { ethers } = require("ethers");
 const { sendPushNotifications } = require("./users");
 const { isSafeDocumentUrl } = require("../utils/urlValidation");
+const { withBudgetLock } = require("../utils/budgetLock");
 const {
   computeAmountWei,
   isValidNonZeroAddress,
@@ -62,6 +63,10 @@ router.post("/", authenticate, requireRole(3), requireIdempotency, requireVerifi
     if (!description || typeof description !== "string" || description.trim().length === 0) {
       return res.status(400).json({ error: "description is required and must be non-empty" });
     }
+    // M-04: Expenses must specify a non-empty budget category so budget caps cannot be bypassed
+    if (type === "expense" && (typeof category !== "string" || category.trim().length === 0)) {
+      return res.status(400).json({ error: "category is required for expense transactions" });
+    }
     // H-11: Validate documentUrl scheme on create (rejects javascript:, data:text/html, SVG, etc.)
     if (documentUrl !== undefined && documentUrl !== null && documentUrl !== "") {
       if (!isSafeDocumentUrl(documentUrl)) {
@@ -77,88 +82,118 @@ router.post("/", authenticate, requireRole(3), requireIdempotency, requireVerifi
       return res.status(400).json({ error: "Organization is inactive" });
     }
 
-    // Budget Dissemination Validation
-    if (type === "expense" && category) {
-      // MED-2 FIX: $regex with case-insensitive flag requires a full collection scan and
-      // cannot use an index. Normalize the category to lowercase for an exact $eq lookup,
-      // which is fast, deterministic, and index-friendly.
-      const normalizedCategory = category.trim().toLowerCase();
-      const escapedCategory = category.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const budget = await Budget.findOne({
-        organization: organizationId,
-        $or: [
-          { name: category.trim() },
-          { name: normalizedCategory },
-          { name: { $regex: new RegExp(`^${escapedCategory}$`, "i") } }
-        ]
-      });
-
-      if (!budget) {
-        return res.status(400).json({ error: `Budget category '${category}' not found. Please create it in the Budget tab first.` });
-      }
-
-      const spendingAgg = await Transaction.aggregate([
-        {
-          $match: {
-            organization: new mongoose.Types.ObjectId(organizationId),
-            type: "expense",
-            status: { $in: ["approved", "pending_approval", "requested"] },
-            category: { $regex: new RegExp(`^${escapedCategory}$`, "i") },
-          }
-        },
-        {
-          $group: {
-            _id: null,
-            totalSpent: { $sum: "$amount" }
-          }
-        }
-      ]);
-      const spentSoFar = spendingAgg.length > 0 ? spendingAgg[0].totalSpent : 0;
-      
-      if (amount + spentSoFar > budget.allocated) {
-        return res.status(400).json({ 
-          error: `Transaction exceeds remaining budget allocation. Allocated: ₱${budget.allocated.toLocaleString()}, Spent/Pending: ₱${spentSoFar.toLocaleString()}, Requested: ₱${amount.toLocaleString()}.`
-        });
-      }
-    }
-
     const isHighValue = amount >= org.highValueThreshold;
 
     // Determine status based on role
     const roleLevel = req.user.getRoleInOrg(organizationId);
     const isRequest = roleLevel === 3;
-    
+
+    // M-04: Apply maker-checker to ALL expenses (no silent auto-approval for Level 1/2 expenses)
     let initialStatus;
     if (isRequest) {
       initialStatus = "requested";
+    } else if (type === "expense") {
+      initialStatus = "pending_approval";
     } else {
       initialStatus = isHighValue ? "pending_approval" : "approved";
     }
 
     const approvalDeadline = Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
     const amountWei = computeAmountWei(amount);
-    const txn = new Transaction({
-      organization: organizationId,
-      submittedBy: req.user._id,
-      type,
-      amount,
-      amountWei,
-      description: description.trim(),
-      category: category ? category.trim() : undefined,
-      referenceNumber: referenceNumber ? referenceNumber.trim() : undefined,
-      budgetCategory: budgetCategory ? budgetCategory.trim() : undefined,
-      notes: notes ? notes.trim() : undefined,
-      documentUrl: documentUrl || undefined,
-      documentHash: documentHash || undefined,
-      isHighValue,
-      isEscrow: isEscrow === true,
-      escrowStatus: "none",
-      status: initialStatus,
-      approvalDeadline,
-      urgency: urgency && urgency === "urgent" ? "urgent" : "normal",
-    });
 
-    await txn.save();
+    const buildAndSaveTxn = async () => {
+      const created = new Transaction({
+        organization: organizationId,
+        submittedBy: req.user._id,
+        type,
+        amount,
+        amountWei,
+        description: description.trim(),
+        category: category ? category.trim() : undefined,
+        referenceNumber: referenceNumber ? referenceNumber.trim() : undefined,
+        budgetCategory: budgetCategory ? budgetCategory.trim() : undefined,
+        notes: notes ? notes.trim() : undefined,
+        documentUrl: documentUrl || undefined,
+        documentHash: documentHash || undefined,
+        isHighValue,
+        isEscrow: isEscrow === true,
+        escrowStatus: "none",
+        status: initialStatus,
+        approvalDeadline,
+        urgency: urgency && urgency === "urgent" ? "urgent" : "normal",
+      });
+      await created.save();
+      return created;
+    };
+
+    let txn;
+    if (type === "expense") {
+      // M-04: Serialize budget check + insert per (organizationId, normalizedCategory)
+      // so concurrent requests cannot race past the allocated budget cap.
+      const trimmedCategory = category.trim();
+      const normalizedCategory = trimmedCategory.toLowerCase();
+      const escapedCategory = trimmedCategory.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const redisService = req.app?.get?.("redisService");
+      const redisClient = redisService?.getClient?.() || null;
+
+      const lockOutcome = await withBudgetLock(
+        organizationId,
+        normalizedCategory,
+        async () => {
+          const budget = await Budget.findOne({
+            organization: organizationId,
+            $or: [
+              { name: trimmedCategory },
+              { name: normalizedCategory },
+              { name: { $regex: new RegExp(`^${escapedCategory}$`, "i") } },
+            ],
+          });
+
+          if (!budget) {
+            return {
+              errorStatus: 400,
+              error: `Budget category '${trimmedCategory}' not found. Please create it in the Budget tab first.`,
+            };
+          }
+
+          const spendingAgg = await Transaction.aggregate([
+            {
+              $match: {
+                organization: new mongoose.Types.ObjectId(organizationId),
+                type: "expense",
+                status: { $in: ["approved", "pending_approval", "requested"] },
+                category: { $regex: new RegExp(`^${escapedCategory}$`, "i") },
+              },
+            },
+            {
+              $group: {
+                _id: null,
+                totalSpent: { $sum: "$amount" },
+              },
+            },
+          ]);
+          const spentSoFar = spendingAgg.length > 0 ? spendingAgg[0].totalSpent : 0;
+
+          if (amount + spentSoFar > budget.allocated) {
+            return {
+              errorStatus: 400,
+              error: `Transaction exceeds remaining budget allocation. Allocated: ₱${budget.allocated.toLocaleString()}, Spent/Pending: ₱${spentSoFar.toLocaleString()}, Requested: ₱${amount.toLocaleString()}.`,
+            };
+          }
+
+          const saved = await buildAndSaveTxn();
+          return { txn: saved };
+        },
+        { redisClient }
+      );
+
+      if (lockOutcome.errorStatus) {
+        return res.status(lockOutcome.errorStatus).json({ error: lockOutcome.error });
+      }
+      txn = lockOutcome.txn;
+    } else {
+      txn = await buildAndSaveTxn();
+    }
 
     let blockchainResult = null;
     
@@ -579,81 +614,96 @@ router.patch("/:id/process-request", authenticate, async (req, res) => {
     }
 
     if (action === "reject") {
-      txn.status = "rejected";
-      await txn.save();
-      
+      const rejectedTxn = await Transaction.findOneAndUpdate(
+        { _id: req.params.id, status: "requested" },
+        { $set: { status: "rejected" } },
+        { new: true }
+      );
+      if (!rejectedTxn) {
+        return res.status(409).json({ error: "Transaction request has already been processed by a concurrent request" });
+      }
+
       await AuditLog.create({
         organization: orgId,
         actor: req.user._id,
         actorWallet: req.user.walletAddress,
         action: "transaction.request_rejected",
         targetType: "Transaction",
-        targetId: txn._id,
+        targetId: rejectedTxn._id,
         details: { reason: "Rejected by admin" }
       });
 
-      return res.json({ transaction: txn, message: "Request rejected" });
+      return res.json({ transaction: rejectedTxn, message: "Request rejected" });
     }
 
-    // Process Approval
+    // Process Approval (atomic CAS on status: "requested" before on-chain broadcast)
     const org = txn.organization;
     const isHighValue = txn.amount >= org.highValueThreshold;
-    txn.isHighValue = isHighValue;
-    txn.status = isHighValue ? "pending_approval" : "approved";
-    if (!txn.approvalDeadline) {
-      txn.approvalDeadline = Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
-    }
+    const nextStatus = isHighValue ? "pending_approval" : "approved";
+    const updateFields = {
+      isHighValue,
+      status: nextStatus,
+      approvalDeadline: txn.approvalDeadline || Math.floor(Date.now() / 1000) + 7 * 24 * 3600,
+    };
     if (!txn.amountWei && Number.isSafeInteger(txn.amount) && txn.amount > 0) {
-      txn.amountWei = computeAmountWei(txn.amount);
+      updateFields.amountWei = computeAmountWei(txn.amount);
     }
 
-    // Persist status transition before broadcasting on-chain (M-12 / H-17)
-    await txn.save();
+    const updatedTxn = await Transaction.findOneAndUpdate(
+      { _id: req.params.id, status: "requested" },
+      { $set: updateFields },
+      { new: true }
+    );
+    if (!updatedTxn) {
+      return res.status(409).json({
+        error: "Transaction request has already been processed by a concurrent request",
+      });
+    }
 
     // Now record on blockchain if requester has a valid non-zero linked wallet
     let blockchainResult = null;
     try {
-      const requester = await User.findById(txn.submittedBy);
+      const requester = await User.findById(updatedTxn.submittedBy);
       const rawWallet = requester ? requester.walletAddress : "";
       if (isValidNonZeroAddress(rawWallet)) {
         const toAddress = normalizeChecksumAddress(rawWallet, "requesterWallet");
-        const integerAmount = parsePositiveIntegerAmount(txn.amount, "amount");
-        const payload = buildTransactionPayload(txn, toAddress);
+        const integerAmount = parsePositiveIntegerAmount(updatedTxn.amount, "amount");
+        const payload = buildTransactionPayload(updatedTxn, toAddress);
 
         blockchainResult = await recordTransactionOnChain(
           payload,
           integerAmount,
           toAddress,
           isHighValue,
-          txn.isEscrow === true,
+          updatedTxn.isEscrow === true,
           {
             onBroadcast: async ({ txHash, dataHash }) => {
-              txn.dataHash = dataHash;
-              txn.blockchainPendingTxHash = txHash;
-              txn.isBlockchainPending = true;
-              txn.lastSyncAttemptAt = new Date();
-              await txn.save();
+              updatedTxn.dataHash = dataHash;
+              updatedTxn.blockchainPendingTxHash = txHash;
+              updatedTxn.isBlockchainPending = true;
+              updatedTxn.lastSyncAttemptAt = new Date();
+              await updatedTxn.save();
             },
           }
         );
 
         if (blockchainResult && !blockchainResult.skipped) {
-          txn.onChainTxId = blockchainResult.onChainTxId;
-          txn.blockchainTxHash = blockchainResult.blockchainTxHash;
-          txn.dataHash = blockchainResult.dataHash;
-          txn.isRecordedOnChain = true;
-          txn.isBlockchainPending = false;
-          txn.blockchainPendingTxHash = undefined;
-          txn.syncLastError = undefined;
-          await txn.save();
+          updatedTxn.onChainTxId = blockchainResult.onChainTxId;
+          updatedTxn.blockchainTxHash = blockchainResult.blockchainTxHash;
+          updatedTxn.dataHash = blockchainResult.dataHash;
+          updatedTxn.isRecordedOnChain = true;
+          updatedTxn.isBlockchainPending = false;
+          updatedTxn.blockchainPendingTxHash = undefined;
+          updatedTxn.syncLastError = undefined;
+          await updatedTxn.save();
         }
       }
     } catch (blockchainError) {
       console.error("Blockchain recording failed for request:", blockchainError.message);
-      txn.syncAttempts = (txn.syncAttempts || 0) + 1;
-      txn.syncLastError = String(blockchainError.message || blockchainError).slice(0, 500);
-      txn.lastSyncAttemptAt = new Date();
-      await txn.save().catch(() => {});
+      updatedTxn.syncAttempts = (updatedTxn.syncAttempts || 0) + 1;
+      updatedTxn.syncLastError = String(blockchainError.message || blockchainError).slice(0, 500);
+      updatedTxn.lastSyncAttemptAt = new Date();
+      await updatedTxn.save().catch(() => {});
     }
 
     await AuditLog.create({
@@ -662,13 +712,13 @@ router.patch("/:id/process-request", authenticate, async (req, res) => {
       actorWallet: req.user.walletAddress,
       action: "transaction.request_approved",
       targetType: "Transaction",
-      targetId: txn._id,
-      details: { amount: txn.amount, type: txn.type, isHighValue },
+      targetId: updatedTxn._id,
+      details: { amount: updatedTxn.amount, type: updatedTxn.type, isHighValue },
       blockchainTxHash: blockchainResult?.blockchainTxHash,
       onChainTxId: blockchainResult?.onChainTxId,
     });
 
-    res.json({ transaction: txn, blockchain: blockchainResult, message: "Request approved and processed" });
+    res.json({ transaction: updatedTxn, blockchain: blockchainResult, message: "Request approved and processed" });
   } catch (err) {
     console.error("Process request error:", err);
     res.status(500).json({ error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message });
@@ -808,13 +858,24 @@ router.patch("/:id/execute", authenticate, async (req, res) => {
       });
     }
 
-    txn.executed = true;
+    const updateFields = { executed: true };
     if (txn.isEscrow && (!txn.escrowStatus || txn.escrowStatus === "none")) {
-      txn.escrowStatus = "locked";
+      updateFields.escrowStatus = "locked";
     }
-    await txn.save();
 
-    res.json({ success: true, transaction: txn });
+    // Atomic CAS: prevent concurrent mark-executed requests from double-executing
+    const updatedTxn = await Transaction.findOneAndUpdate(
+      { _id: req.params.id, status: "approved", executed: { $ne: true } },
+      { $set: updateFields },
+      { new: true }
+    );
+    if (!updatedTxn) {
+      return res.status(409).json({
+        error: "Transaction has already been marked as executed or is no longer approved.",
+      });
+    }
+
+    res.json({ success: true, transaction: updatedTxn });
   } catch (err) {
     res.status(500).json({ error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message });
   }
@@ -885,28 +946,39 @@ router.post("/:id/release-escrow", authenticate, async (req, res) => {
       });
     }
 
-    // Apply role-specific approvals (mutually exclusive: payer XOR payee)
-    if (isOrgAdmin) {
-      txn.payerApproved = true;
-    } else if (isSupplier) {
-      txn.payeeApproved = true;
+    // Atomically claim this party's mutually-exclusive approval before triggering any on-chain write
+    const approvalField = isOrgAdmin ? "payerApproved" : "payeeApproved";
+    const claimedTxn = await Transaction.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        isEscrow: true,
+        escrowStatus: { $ne: "released" },
+        [approvalField]: { $ne: true },
+      },
+      { $set: { [approvalField]: true } },
+      { new: true }
+    );
+    if (!claimedTxn) {
+      return res.status(409).json({
+        error: "Escrow approval for this party has already been recorded or escrow is already released.",
+      });
     }
 
     // Interact with smart contract via centralized nonce-queued signer (M-13, L-20)
     let blockchainTxHash = null;
-    if (txn.onChainTxId && process.env.CONTRACT_ADDRESS && process.env.BACKEND_WALLET_PRIVATE_KEY) {
+    if (claimedTxn.onChainTxId && process.env.CONTRACT_ADDRESS && process.env.BACKEND_WALLET_PRIVATE_KEY) {
       try {
         let escrowResult = null;
         if (isOrgAdmin) {
-          escrowResult = await releaseEscrowOnChain(txn.onChainTxId, { mode: "payer" });
+          escrowResult = await releaseEscrowOnChain(claimedTxn.onChainTxId, { mode: "payer" });
         } else if (isSupplier) {
           if (payeeSig) {
-            escrowResult = await releaseEscrowOnChain(txn.onChainTxId, {
+            escrowResult = await releaseEscrowOnChain(claimedTxn.onChainTxId, {
               mode: "payee_signature",
               payeeSig,
             });
           } else {
-            escrowResult = await releaseEscrowOnChain(txn.onChainTxId, {
+            escrowResult = await releaseEscrowOnChain(claimedTxn.onChainTxId, {
               mode: "payee_evidence",
               evidenceURI: safeEvidenceURI,
             });
@@ -920,47 +992,77 @@ router.post("/:id/release-escrow", authenticate, async (req, res) => {
       }
     }
 
-    // If both parties approved, mark escrow as fully released
-    if (txn.payerApproved && txn.payeeApproved) {
-      txn.escrowStatus = "released";
-      txn.executed = true;
-    } else {
-      txn.escrowStatus = "locked";
-    }
+    // Atomically finalize escrow status so parallel payer+payee approvals release exactly once
+    // and never regress escrowStatus from "released" back to "locked".
+    let finalTxn = await Transaction.findOneAndUpdate(
+      {
+        _id: claimedTxn._id,
+        payerApproved: true,
+        payeeApproved: true,
+        escrowStatus: { $ne: "released" },
+      },
+      {
+        $set: {
+          escrowStatus: "released",
+          executed: true,
+          ...(blockchainTxHash ? { blockchainTxHash } : {}),
+        },
+      },
+      { new: true }
+    );
+    const justReleased = Boolean(finalTxn);
 
-    if (blockchainTxHash) {
-      txn.blockchainTxHash = blockchainTxHash;
+    if (!finalTxn) {
+      finalTxn = await Transaction.findOneAndUpdate(
+        {
+          _id: claimedTxn._id,
+          escrowStatus: { $ne: "released" },
+        },
+        {
+          $set: {
+            escrowStatus: "locked",
+            ...(blockchainTxHash ? { blockchainTxHash } : {}),
+          },
+        },
+        { new: true }
+      );
+      if (!finalTxn) {
+        // Concurrent counterparty call already transitioned escrowStatus to "released"
+        finalTxn = (await Transaction.findById(claimedTxn._id)) || claimedTxn;
+      }
     }
-
-    await txn.save();
 
     // Audit log
     await AuditLog.create({
-      organization: txn.organization,
+      organization: finalTxn.organization,
       actor: req.user._id,
       actorWallet: req.user.walletAddress,
-      action: txn.escrowStatus === "released" ? "transaction.escrow_released" : (isOrgAdmin ? "transaction.escrow_payer_approved" : "transaction.escrow_payee_approved"),
+      action: justReleased
+        ? "transaction.escrow_released"
+        : isOrgAdmin
+        ? "transaction.escrow_payer_approved"
+        : "transaction.escrow_payee_approved",
       targetType: "Transaction",
-      targetId: txn._id,
+      targetId: finalTxn._id,
       details: {
-        payerApproved: txn.payerApproved,
-        payeeApproved: txn.payeeApproved,
-        escrowStatus: txn.escrowStatus,
+        payerApproved: finalTxn.payerApproved,
+        payeeApproved: finalTxn.payeeApproved,
+        escrowStatus: finalTxn.escrowStatus,
         actorRole: isOrgAdmin ? "payer_admin" : "payee_supplier",
       },
-      blockchainTxHash: blockchainTxHash || txn.blockchainTxHash,
-      onChainTxId: txn.onChainTxId,
+      blockchainTxHash: blockchainTxHash || finalTxn.blockchainTxHash,
+      onChainTxId: finalTxn.onChainTxId,
     });
 
     const io = req.app.get("io");
     if (io) {
-      io.to(`org:${txn.organization}`).emit("transaction_updated", { orgId: txn.organization });
+      io.to(`org:${finalTxn.organization}`).emit("transaction_updated", { orgId: finalTxn.organization });
     }
 
     res.json({
       success: true,
-      message: txn.escrowStatus === "released" ? "Escrow funds successfully released to supplier" : "Approval recorded. Awaiting final counterparty approval.",
-      transaction: txn
+      message: finalTxn.escrowStatus === "released" ? "Escrow funds successfully released to supplier" : "Approval recorded. Awaiting final counterparty approval.",
+      transaction: finalTxn
     });
   } catch (err) {
     console.error("Release escrow error:", err);

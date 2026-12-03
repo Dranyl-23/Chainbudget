@@ -98,6 +98,9 @@ TransactionSchema.pre("validate", function () {
 TransactionSchema.index({ organization: 1, status: 1, createdAt: -1 });
 TransactionSchema.index({ organization: 1, type: 1, status: 1 });
 TransactionSchema.index({ organization: 1, isRecordedOnChain: 1, status: 1 });
+// Phase 5: Missing query indexes for submitter history and referenceNumber lookups
+TransactionSchema.index({ submittedBy: 1, createdAt: -1 });
+TransactionSchema.index({ organization: 1, referenceNumber: 1 }, { sparse: true });
 TransactionSchema.index({ blockchainTxHash: 1 }, { sparse: true });
 TransactionSchema.index({ blockchainPendingTxHash: 1 }, { sparse: true });
 TransactionSchema.index({ onChainTxId: 1 }, { sparse: true });

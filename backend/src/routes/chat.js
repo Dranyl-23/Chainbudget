@@ -574,8 +574,13 @@ router.post("/:orgId/messages/:messageId/react", authenticate, requireOrgMembers
 
     const userObjId = new mongoose.Types.ObjectId(currentUserId);
 
+    const maxGroups = ChatMessage.MAX_REACTION_GROUPS || 25;
+    const maxUsers = ChatMessage.MAX_REACTION_USERS || 200;
     let reactionGroup = message.reactions.find((r) => r.emoji === emoji);
     if (!reactionGroup) {
+      if (message.reactions.length >= maxGroups) {
+        return res.status(409).json({ error: `Cannot add more than ${maxGroups} distinct reactions to a message.` });
+      }
       message.reactions.push({ emoji, users: [userObjId] });
     } else {
       if (!Array.isArray(reactionGroup.users)) {
@@ -592,7 +597,10 @@ router.post("/:orgId/messages/:messageId/react", authenticate, requireOrgMembers
           message.reactions = message.reactions.filter((r) => r.emoji !== emoji);
         }
       } else {
-        // Toggle ON
+        // Toggle ON (L-26: enforce bounded reactions.users cap)
+        if (reactionGroup.users.length >= maxUsers) {
+          return res.status(409).json({ error: `Reaction limit (${maxUsers} users) reached for this emoji.` });
+        }
         reactionGroup.users.push(userObjId);
       }
     }
@@ -632,10 +640,12 @@ router.post("/:orgId/seen", authenticate, requireOrgMembership, async (req, res)
     const { orgId } = req.params;
     const { messageIds } = req.body;
 
+    const maxSeenBy = ChatMessage.MAX_SEEN_BY || 500;
     const filter = {
       organization: orgId,
       sender: { $ne: req.user.id },
       seenBy: { $ne: req.user.id },
+      $expr: { $lt: [{ $size: { $ifNull: ["$seenBy", []] } }, maxSeenBy] },
     };
 
     if (Array.isArray(messageIds) && messageIds.length > 0) {
@@ -698,14 +708,19 @@ router.post("/:orgId/messages/:messageId/delivered", authenticate, requireOrgMem
       return res.json({ success: true, skipped: true });
     }
 
-    // Idempotent: only add if not already in deliveredTo
+    // Idempotent & bounded (L-26): only add if not already in deliveredTo and below cap
+    const maxDeliveredTo = ChatMessage.MAX_DELIVERED_TO || 500;
     const alreadyDelivered = message.deliveredTo?.some(
       (uid) => uid.toString() === currentUserId
     );
 
-    if (!alreadyDelivered) {
+    if (!alreadyDelivered && (message.deliveredTo?.length || 0) < maxDeliveredTo) {
       await ChatMessage.updateOne(
-        { _id: messageId },
+        {
+          _id: messageId,
+          deliveredTo: { $ne: currentUserId },
+          $expr: { $lt: [{ $size: { $ifNull: ["$deliveredTo", []] } }, maxDeliveredTo] },
+        },
         { $addToSet: { deliveredTo: currentUserId } }
       );
 

@@ -244,7 +244,8 @@ router.post("/verify-signature", verifyRateLimiter, async (req, res) => {
     }
 
     const addr = walletAddress.toLowerCase();
-    const user = await User.findOne({ walletAddress: addr });
+    // L-27: Explicitly select nonce & nonceExpiresAt since they are select: false on User
+    const user = await User.findOne({ walletAddress: addr }).select("+nonce +nonceExpiresAt");
 
     if (!user) {
       return res.status(404).json({ error: "Wallet not registered" });
@@ -620,21 +621,23 @@ router.post("/link-wallet", authenticate, verifyRateLimiter, async (req, res) =>
     }
 
     const wallet = walletAddress.toLowerCase();
-    
-    if (!req.user.nonce) {
+
+    // L-27: Explicitly load select:false nonce fields for wallet linking
+    const authUser = await User.findById(req.user._id).select("+nonce +nonceExpiresAt");
+    if (!authUser || !authUser.nonce) {
       return res.status(400).json({ error: "No nonce found. Request a nonce first." });
     }
 
-    if (req.user.nonceExpiresAt && new Date() > new Date(req.user.nonceExpiresAt)) {
-      req.user.nonce = null;
-      req.user.nonceExpiresAt = null;
-      await req.user.save();
+    if (authUser.nonceExpiresAt && new Date() > new Date(authUser.nonceExpiresAt)) {
+      authUser.nonce = null;
+      authUser.nonceExpiresAt = null;
+      await authUser.save();
       return res.status(401).json({ error: "Challenge expired. Please request a new nonce." });
     }
 
     let recoveredAddress;
     try {
-      recoveredAddress = ethers.verifyMessage(req.user.nonce, signature);
+      recoveredAddress = ethers.verifyMessage(authUser.nonce, signature);
     } catch (verifyError) {
       return res.status(401).json({ error: "Signature verification failed" });
     }
@@ -647,14 +650,14 @@ router.post("/link-wallet", authenticate, verifyRateLimiter, async (req, res) =>
     const existing = await User.findOne({
       $or: [{ walletAddress: wallet }, { linkedWallets: wallet }],
     });
-    if (existing && existing._id.toString() !== req.user._id.toString()) {
+    if (existing && existing._id.toString() !== authUser._id.toString()) {
       // If it's a dummy user (created via invite without Asgardeo ID), merge it!
       if (!existing.asgardeoId) {
         // Merge memberships
         existing.memberships.forEach(newMem => {
-          const alreadyHas = req.user.memberships.find(m => m.organization.toString() === newMem.organization.toString());
+          const alreadyHas = authUser.memberships.find(m => m.organization.toString() === newMem.organization.toString());
           if (!alreadyHas) {
-            req.user.memberships.push(newMem);
+            authUser.memberships.push(newMem);
           }
         });
         await User.findByIdAndDelete(existing._id);
@@ -664,32 +667,39 @@ router.post("/link-wallet", authenticate, verifyRateLimiter, async (req, res) =>
     }
 
     // Link wallet: preserve existing primary walletAddress unless none is set or replacePrimary is requested
-    if (!req.user.walletAddress) {
-      req.user.walletAddress = wallet;
-    } else if (req.user.walletAddress.toLowerCase() !== wallet) {
-      if (!Array.isArray(req.user.linkedWallets)) {
-        req.user.linkedWallets = [];
+    const maxLinked = User.MAX_LINKED_WALLETS || 10;
+    if (!authUser.walletAddress) {
+      authUser.walletAddress = wallet;
+    } else if (authUser.walletAddress.toLowerCase() !== wallet) {
+      if (!Array.isArray(authUser.linkedWallets)) {
+        authUser.linkedWallets = [];
       }
       if (req.body.replacePrimary === true) {
-        const previousPrimary = req.user.walletAddress.toLowerCase();
-        if (!req.user.linkedWallets.includes(previousPrimary)) {
-          req.user.linkedWallets.push(previousPrimary);
+        const previousPrimary = authUser.walletAddress.toLowerCase();
+        if (!authUser.linkedWallets.includes(previousPrimary)) {
+          if (authUser.linkedWallets.length >= maxLinked) {
+            return res.status(400).json({ error: `Cannot link more than ${maxLinked} secondary wallets.` });
+          }
+          authUser.linkedWallets.push(previousPrimary);
         }
-        req.user.walletAddress = wallet;
-        req.user.linkedWallets = req.user.linkedWallets.filter((w) => w !== wallet);
-      } else if (!req.user.linkedWallets.includes(wallet)) {
-        req.user.linkedWallets.push(wallet);
+        authUser.walletAddress = wallet;
+        authUser.linkedWallets = authUser.linkedWallets.filter((w) => w !== wallet);
+      } else if (!authUser.linkedWallets.includes(wallet)) {
+        if (authUser.linkedWallets.length >= maxLinked) {
+          return res.status(400).json({ error: `Cannot link more than ${maxLinked} secondary wallets.` });
+        }
+        authUser.linkedWallets.push(wallet);
       }
     }
-    req.user.nonce = null; // consume nonce
-    req.user.nonceExpiresAt = null;
-    req.user.lastLogin = new Date();
-    await req.user.save();
+    authUser.nonce = null; // consume nonce
+    authUser.nonceExpiresAt = null;
+    authUser.lastLogin = new Date();
+    await authUser.save();
 
     // Auto-mint SBT for any active memberships
-    if (req.user.memberships && req.user.memberships.length > 0) {
+    if (authUser.memberships && authUser.memberships.length > 0) {
       const { mintSBT } = require("../utils/sbtMinter");
-      for (const membership of req.user.memberships) {
+      for (const membership of authUser.memberships) {
         if (membership.isActive && !membership.hasSBT) {
           const txHash = await mintSBT(wallet, membership.organization.toString());
           if (txHash) {
@@ -698,18 +708,18 @@ router.post("/link-wallet", authenticate, verifyRateLimiter, async (req, res) =>
           }
         }
       }
-      await req.user.save();
+      await authUser.save();
     }
 
     res.json({
       user: {
-        id: req.user._id,
-        walletAddress: req.user.walletAddress,
-        displayName: req.user.displayName,
-        avatarUrl: req.user.avatarUrl,
-        linkedWallets: req.user.linkedWallets,
-        isSuperAdmin: req.user.isSuperAdmin,
-        memberships: req.user.memberships,
+        id: authUser._id,
+        walletAddress: authUser.walletAddress,
+        displayName: authUser.displayName,
+        avatarUrl: authUser.avatarUrl,
+        linkedWallets: authUser.linkedWallets,
+        isSuperAdmin: authUser.isSuperAdmin,
+        memberships: authUser.memberships,
       }
     });
   } catch (err) {

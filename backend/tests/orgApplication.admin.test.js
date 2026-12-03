@@ -32,6 +32,8 @@ const store = {
   users: [],
   audits: [],
   notifications: [],
+  appNotifications: [],
+  invitations: [],
   emails: [],
 };
 
@@ -176,6 +178,64 @@ const FakeOrgApplication = {
     const hit = store.apps.find((a) => String(a._id) === String(id)) || null;
     return chainableQuery(hit);
   },
+  findOneAndUpdate(filter = {}, update = {}) {
+    const setPath = (obj, pathStr, val) => {
+      const parts = pathStr.split(".");
+      let cur = obj;
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (!cur[parts[i]] || typeof cur[parts[i]] !== "object") cur[parts[i]] = {};
+        cur = cur[parts[i]];
+      }
+      cur[parts[parts.length - 1]] = val;
+    };
+    const hit =
+      store.apps.find((a) => {
+        if (filter._id !== undefined && String(a._id) !== String(filter._id)) return false;
+        if (filter.status !== undefined) {
+          if (filter.status && filter.status.$in) {
+            if (!filter.status.$in.includes(a.status)) return false;
+          } else if (a.status !== filter.status) {
+            return false;
+          }
+        }
+        if ("organization" in filter) {
+          if (filter.organization === null && a.organization != null) return false;
+        }
+        return true;
+      }) || null;
+    if (!hit) return chainableQuery(null);
+    if (update.$set) {
+      for (const [k, v] of Object.entries(update.$set)) {
+        setPath(hit, k, v);
+      }
+    }
+    if (update.$push && update.$push.history) {
+      hit.history = hit.history || [];
+      const spec = update.$push.history;
+      if (Array.isArray(spec.$each)) {
+        hit.history.push(...spec.$each);
+      } else {
+        hit.history.push(spec);
+      }
+    }
+    return chainableQuery(hit);
+  },
+};
+
+const FakeOrgInvitation = {
+  async create(data) {
+    const inv = { _id: oid(), ...data };
+    store.invitations.push(inv);
+    return inv;
+  },
+};
+
+const FakeNotification = {
+  async create(data) {
+    const n = { _id: oid(), ...data };
+    store.appNotifications.push(n);
+    return n;
+  },
 };
 
 const FakeOrgDocument = {
@@ -226,6 +286,8 @@ stub("models/AuditLog.js", {
 });
 stub("models/OrgApplication.js", FakeOrgApplication);
 stub("models/OrgDocument.js", FakeOrgDocument);
+stub("models/OrgInvitation.js", FakeOrgInvitation);
+stub("models/Notification.js", FakeNotification);
 stub("utils/sbtMinter.js", { mintSBT: async () => "#1 (0xmocktx)" });
 stub("services/email.js", {
   sendEmail: async (to, subject, html) => {
@@ -565,9 +627,13 @@ describe("Admin verification queue & review (Phase 3)", () => {
     assert.equal(userRecords.founder.memberships[0].roleLevel, 1);
     assert.equal(userRecords.founder.memberships[0].roleLabel, "Executive Director");
 
-    // Verify Co-Officer membership (Level 2) + invitation email
-    assert.equal(userRecords.officer.memberships.length, 1);
-    assert.equal(userRecords.officer.memberships[0].roleLevel, 2);
+    // L-28: Co-Officer is NOT silently attached without consent; instead a pending
+    // OrgInvitation + in-app notification + invitation email are created.
+    assert.equal(userRecords.officer.memberships.length, 0);
+    assert.equal(store.invitations.length, 1);
+    assert.equal(store.invitations[0].email, "maria@ngo.org");
+    assert.equal(store.invitations[0].roleLevel, 2);
+    assert.equal(store.invitations[0].status, "pending");
     assert.ok(store.emails.some((e) => e.to === "maria@ngo.org"));
 
     // Verify 4 default template budgets were seeded
@@ -595,5 +661,36 @@ describe("Admin verification queue & review (Phase 3)", () => {
       "Fraudulent board resolution reported by SEC"
     );
     assert.equal(submittedApp.status, "revoked");
+  });
+
+  it("M-31: parallel admin approval requests produce a single Organization and return 409 on the concurrent duplicate", async () => {
+    const raceAppId = oid();
+    const raceApp = {
+      ...submittedApp,
+      _id: raceAppId,
+      status: "under_review",
+      organization: null,
+      review: {},
+      history: [],
+      documents: [],
+      async save() {
+        return this;
+      },
+    };
+    store.apps.push(raceApp);
+    const orgsBefore = store.orgs.length;
+
+    const [r1, r2] = await Promise.all([
+      call("POST", `/org-applications/${raceAppId}/review`, {
+        body: { decision: "approve", applicantMessage: "Verified concurrently." },
+      }),
+      call("POST", `/org-applications/${raceAppId}/review`, {
+        body: { decision: "approve", applicantMessage: "Verified concurrently." },
+      }),
+    ]);
+
+    const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 409]);
+    assert.equal(store.orgs.length, orgsBefore + 1, "only ONE Organization must be provisioned");
   });
 });

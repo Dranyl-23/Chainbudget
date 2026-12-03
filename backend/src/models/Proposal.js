@@ -51,4 +51,8 @@ const proposalSchema = new mongoose.Schema({
   },
 });
 
+// Phase 5: Missing organization indexes for DAO proposal listings & status filters
+proposalSchema.index({ organization: 1, createdAt: -1 });
+proposalSchema.index({ organization: 1, status: 1, createdAt: -1 });
+
 module.exports = mongoose.model("Proposal", proposalSchema);

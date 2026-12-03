@@ -69,7 +69,11 @@ function audit(req, action, application, details) {
 }
 
 function pushHistory(app, req, action, note) {
+  const maxHistory = OrgApplication.MAX_HISTORY_ENTRIES || 100;
   app.history.push({ at: new Date(), actor: req.user._id, action, note });
+  if (app.history.length > maxHistory) {
+    app.history = app.history.slice(-maxHistory);
+  }
 }
 
 /** Loads an application owned by the caller. Others get 404 (no existence leak). */
@@ -197,7 +201,23 @@ router.post("/", authenticate, writeLimiter, requireIdempotency, async (req, res
       dossierSalt: crypto.randomBytes(16).toString("hex"),
       history: [{ at: new Date(), actor: req.user._id, action: "created" }],
     });
-    await app.save();
+    try {
+      await app.save();
+    } catch (saveErr) {
+      // Phase 5: Unique partial index guards against concurrent duplicate open applications
+      if (saveErr && saveErr.code === 11000) {
+        const existing = await OrgApplication.findOne({
+          applicant: req.user._id,
+          "basics.type": type,
+          status: { $in: OrgApplication.OPEN_STATUSES },
+        }).select("_id");
+        return res.status(409).json({
+          error: "You already have an open application for this organization type",
+          applicationId: existing ? String(existing._id) : undefined,
+        });
+      }
+      throw saveErr;
+    }
     audit(req, "org_application.created", app, { type });
 
     res.status(201).json(service.toApplicantView(app));
@@ -326,6 +346,7 @@ router.post("/:id/contact/email/send", authenticate, writeLimiter, async (req, r
 
 // ─────────────────────────────────────────────────────────────────────────────
 /// POST /api/org-applications/:id/contact/email/confirm — Check the code
+/// Phase 5: Atomic $inc with precondition on otpAttempts prevents parallel brute-force races.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post("/:id/contact/email/confirm", authenticate, writeLimiter, async (req, res) => {
   try {
@@ -338,30 +359,81 @@ router.post("/:id/contact/email/confirm", authenticate, writeLimiter, async (req
     if (!email || !app.contact.otpHash) {
       return res.status(400).json({ error: "Request a verification code first" });
     }
-    if (!app.contact.otpExpiresAt || new Date(app.contact.otpExpiresAt) < new Date()) {
+    const now = new Date();
+    if (!app.contact.otpExpiresAt || new Date(app.contact.otpExpiresAt) < now) {
       return res.status(400).json({ error: "This code has expired. Request a new one." });
     }
     if ((app.contact.otpAttempts || 0) >= service.OTP_MAX_ATTEMPTS) {
       return res.status(429).json({ error: "Too many incorrect attempts. Request a new code." });
     }
 
+    // Atomically increment otpAttempts ONLY if under limit, unexpired, and still unverified
+    const claimed = await OrgApplication.findOneAndUpdate(
+      {
+        _id: app._id,
+        applicant: req.user._id,
+        status: { $in: ["draft", "needs_info"] },
+        "contact.emailVerifiedAt": null,
+        "contact.otpHash": { $exists: true, $ne: null },
+        "contact.otpExpiresAt": { $gt: now },
+        $or: [
+          { "contact.otpAttempts": { $exists: false } },
+          { "contact.otpAttempts": null },
+          { "contact.otpAttempts": { $lt: service.OTP_MAX_ATTEMPTS } },
+        ],
+      },
+      { $inc: { "contact.otpAttempts": 1 } },
+      { new: true }
+    ).select(OTP_SELECT);
+
+    if (!claimed) {
+      const latest = await OrgApplication.findById(app._id).select(OTP_SELECT);
+      if (latest && latest.contact && latest.contact.emailVerifiedAt) {
+        return res.json({ verified: true });
+      }
+      if (latest && latest.contact && (latest.contact.otpAttempts || 0) >= service.OTP_MAX_ATTEMPTS) {
+        return res.status(429).json({ error: "Too many incorrect attempts. Request a new code." });
+      }
+      return res.status(400).json({ error: "This code has expired or is no longer valid. Request a new one." });
+    }
+
     const code = String((req.body && req.body.code) || "").trim();
-    if (!service.otpMatches(String(app._id), email, code, app.contact.otpHash)) {
-      app.contact.otpAttempts = (app.contact.otpAttempts || 0) + 1;
-      await app.save();
+    if (!service.otpMatches(String(claimed._id), email, code, claimed.contact.otpHash)) {
       return res.status(400).json({
         error: "Incorrect code",
-        attemptsLeft: Math.max(0, service.OTP_MAX_ATTEMPTS - app.contact.otpAttempts),
+        attemptsLeft: Math.max(0, service.OTP_MAX_ATTEMPTS - (claimed.contact.otpAttempts || 0)),
       });
     }
 
-    app.contact.emailVerifiedAt = new Date();
-    app.contact.otpHash = undefined;
-    app.contact.otpExpiresAt = undefined;
-    app.contact.otpAttempts = 0;
-    pushHistory(app, req, "contact_email_verified");
-    await app.save();
-    audit(req, "org_application.email_verified", app, {});
+    const maxHistory = OrgApplication.MAX_HISTORY_ENTRIES || 100;
+    const verifiedApp = await OrgApplication.findOneAndUpdate(
+      {
+        _id: claimed._id,
+        applicant: req.user._id,
+        "contact.emailVerifiedAt": null,
+      },
+      {
+        $set: {
+          "contact.emailVerifiedAt": now,
+          "contact.otpAttempts": 0,
+        },
+        $unset: {
+          "contact.otpHash": "",
+          "contact.otpExpiresAt": "",
+        },
+        $push: {
+          history: {
+            $each: [{ at: now, actor: req.user._id, action: "contact_email_verified" }],
+            $slice: -maxHistory,
+          },
+        },
+      },
+      { new: true }
+    );
+
+    if (verifiedApp) {
+      audit(req, "org_application.email_verified", verifiedApp, {});
+    }
 
     res.json({ verified: true });
   } catch (err) {
@@ -372,6 +444,7 @@ router.post("/:id/contact/email/confirm", authenticate, writeLimiter, async (req
 
 // ─────────────────────────────────────────────────────────────────────────────
 /// POST /api/org-applications/:id/documents — Upload one evidence file (private)
+/// Phase 5: Atomic $push with $expr size guard prevents concurrent uploads bypassing caps.
 /// multipart/form-data: file=<binary>, kind=<document kind>
 // ─────────────────────────────────────────────────────────────────────────────
 router.post("/:id/documents", authenticate, uploadLimiter, upload.single("file"), async (req, res) => {
@@ -403,15 +476,13 @@ router.post("/:id/documents", authenticate, uploadLimiter, upload.single("file")
     }
 
     const sameKind = app.documents.filter((d) => d.kind === kind);
+    let replacedOld = null;
     if (kindSpec.maxPerKind === 1 && sameKind.length === 1) {
-      // Single-file kinds are replaced on re-upload
-      const old = sameKind[0];
-      app.documents = app.documents.filter((d) => String(d._id) !== String(old._id));
-      await OrgDocument.deleteOne({ _id: old.document, application: app._id });
+      replacedOld = sameKind[0];
     } else if (sameKind.length >= kindSpec.maxPerKind) {
       return res.status(409).json({ error: `You can attach at most ${kindSpec.maxPerKind} file(s) of this type` });
     }
-    if (app.documents.length >= requirements.MAX_DOCUMENTS_PER_APPLICATION) {
+    if (!replacedOld && app.documents.length >= requirements.MAX_DOCUMENTS_PER_APPLICATION) {
       return res.status(409).json({ error: "Too many documents attached to this application" });
     }
 
@@ -436,7 +507,16 @@ router.post("/:id/documents", authenticate, uploadLimiter, upload.single("file")
     });
     storedDocId = doc._id;
 
-    app.documents.push({
+    // For single-file replacement kinds, pull the prior reference before atomic guarded push
+    if (replacedOld) {
+      await OrgApplication.findOneAndUpdate(
+        { _id: app._id, applicant: req.user._id, status: { $in: ["draft", "needs_info"] } },
+        { $pull: { documents: { _id: replacedOld._id } } },
+        { new: true }
+      );
+    }
+
+    const docRef = {
       document: doc._id,
       kind,
       originalName: safeFileName(req.file.originalname),
@@ -445,13 +525,60 @@ router.post("/:id/documents", authenticate, uploadLimiter, upload.single("file")
       sha256,
       ipfsCid,
       ipfsUrl,
-    });
-    app.completedSteps = service.documentsCompletion(app).completedSteps;
-    await app.save();
-    storedDocId = null; // committed
-    audit(req, "org_application.document_uploaded", app, { kind, sha256, size: req.file.size });
+    };
 
-    res.status(201).json(service.toApplicantView(app));
+    // Atomic $push with $expr guard on total count, per-kind cap, and duplicate sha256
+    const updatedApp = await OrgApplication.findOneAndUpdate(
+      {
+        _id: app._id,
+        applicant: req.user._id,
+        status: { $in: ["draft", "needs_info"] },
+        "documents.sha256": { $ne: sha256 },
+        $expr: {
+          $and: [
+            { $lt: [{ $size: { $ifNull: ["$documents", []] } }, requirements.MAX_DOCUMENTS_PER_APPLICATION] },
+            {
+              $lt: [
+                {
+                  $size: {
+                    $filter: {
+                      input: { $ifNull: ["$documents", []] },
+                      as: "d",
+                      cond: { $eq: ["$$d.kind", kind] },
+                    },
+                  },
+                },
+                kindSpec.maxPerKind,
+              ],
+            },
+          ],
+        },
+      },
+      { $push: { documents: docRef } },
+      { new: true }
+    );
+
+    if (!updatedApp) {
+      // Concurrent upload hit total cap, per-kind cap, or duplicate sha256 — clean up orphan doc
+      await OrgDocument.deleteOne({ _id: doc._id }).catch(() => {});
+      storedDocId = null;
+      return res.status(409).json({
+        error: "Document cap reached or duplicate file already attached.",
+      });
+    }
+
+    storedDocId = null; // committed
+
+    // Delete replaced OrgDocument only after the new reference is atomically committed
+    if (replacedOld) {
+      await OrgDocument.deleteOne({ _id: replacedOld.document, application: app._id }).catch(() => {});
+    }
+
+    updatedApp.completedSteps = service.documentsCompletion(updatedApp).completedSteps;
+    await updatedApp.save();
+    audit(req, "org_application.document_uploaded", updatedApp, { kind, sha256, size: req.file.size });
+
+    res.status(201).json(service.toApplicantView(updatedApp));
   } catch (err) {
     if (storedDocId) await OrgDocument.deleteOne({ _id: storedDocId }).catch(() => {});
     console.error("[orgApplications] upload error:", err);

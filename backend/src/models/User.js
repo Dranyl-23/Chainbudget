@@ -1,5 +1,9 @@
 const mongoose = require("mongoose");
 
+// L-26: Bounded array limits to prevent unbounded document growth
+const MAX_LINKED_WALLETS = 10;
+const MAX_PUSH_TOKENS = 20;
+
 // Role levels per the capstone design doc
 // 0 = Platform Super Admin
 // 1 = Executive Approver (Level 1)
@@ -37,7 +41,14 @@ const UserSchema = new mongoose.Schema(
     displayName: { type: String, trim: true },
     avatarUrl: { type: String },
     email: { type: String, trim: true, lowercase: true, sparse: true, unique: true },
-    linkedWallets: [{ type: String, lowercase: true, trim: true }],
+    linkedWallets: {
+      type: [{ type: String, lowercase: true, trim: true }],
+      default: [],
+      validate: {
+        validator: (arr) => !Array.isArray(arr) || arr.length <= MAX_LINKED_WALLETS,
+        message: `linkedWallets cannot exceed ${MAX_LINKED_WALLETS} entries`,
+      },
+    },
 
     // ── Platform role ─────────────────────────────────────────────────────────
     isSuperAdmin: { type: Boolean, default: false },
@@ -59,11 +70,11 @@ const UserSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     lastLogin: { type: Date },
 
-    // ── Web3 Auth challenge-response ──────────────────────────────────────────
+    // ── Web3 Auth challenge-response (L-27: excluded from default projections) ─
     // One-time nonce issued by GET /api/auth/nonce/:wallet
-    nonce: { type: String },
+    nonce: { type: String, select: false },
     // 5-minute TTL — expired nonces are rejected
-    nonceExpiresAt: { type: Date },
+    nonceExpiresAt: { type: Date, select: false },
     // Timestamp of last successful wallet signature authentication
     lastAuthenticatedAt: { type: Date },
 
@@ -86,16 +97,23 @@ const UserSchema = new mongoose.Schema(
     // Required to claim an invite stub at POST /api/auth/register.
     inviteTokenHash: { type: String, select: false },
     inviteTokenExpiresAt: { type: Date, select: false },
-    // ── Push Notifications ────────────────────────────────────────────────────
+    // ── Push Notifications (L-26: bounded device list) ────────────────────────
     // Stores Expo push tokens per device. Each entry represents one physical
     // device. Tokens are deduplicated on write (POST /api/users/push-token).
-    pushTokens: [
-      {
-        token: { type: String, required: true },
-        platform: { type: String, enum: ['ios', 'android'], required: true },
-        updatedAt: { type: Date, default: Date.now },
+    pushTokens: {
+      type: [
+        {
+          token: { type: String, required: true },
+          platform: { type: String, enum: ['ios', 'android'], required: true },
+          updatedAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+      validate: {
+        validator: (arr) => !Array.isArray(arr) || arr.length <= MAX_PUSH_TOKENS,
+        message: `pushTokens cannot exceed ${MAX_PUSH_TOKENS} devices`,
       },
-    ],
+    },
     // ── Notification Preferences ──────────────────────────────────────────────
     notificationPreferences: {
       email: { type: Boolean, default: true },
@@ -121,5 +139,8 @@ UserSchema.methods.getRoleInOrg = function (orgId) {
   );
   return membership ? membership.roleLevel : null;
 };
+
+UserSchema.statics.MAX_LINKED_WALLETS = MAX_LINKED_WALLETS;
+UserSchema.statics.MAX_PUSH_TOKENS = MAX_PUSH_TOKENS;
 
 module.exports = mongoose.model("User", UserSchema);

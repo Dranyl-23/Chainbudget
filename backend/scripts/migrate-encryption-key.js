@@ -1,91 +1,256 @@
+"use strict";
+
 /**
  * Database Migration Script: Re-encrypt User Custodial Keys
- * 
- * Usage:
- *   OLD_SECRET="<old_key>" NEW_SECRET="<new_key>" node scripts/migrate-encryption-key.js
- * 
- * Or pass via command-line arguments:
- *   node scripts/migrate-encryption-key.js <old_key> <new_key>
+ *
+ * Phase 5 (L-47):
+ * - Rejects secrets passed via command-line positional argv (use env vars
+ *   `OLD_ENCRYPTION_SECRET` / `NEW_ENCRYPTION_SECRET` or `--stdin-json`).
+ * - Defaults to dry-run; requires `--execute` AND either `--backup-confirmed`
+ *   or `--backup-file=<path>` to mutate the database.
+ * - Runs all writes inside a MongoDB transaction when supported.
+ * - Fails fast on ANY decrypt error or empty/null decrypt result (never silently skips).
  */
 
-require("dotenv").config();
+require("dotenv").config({ path: __dirname + "/../.env" });
+const fs = require("fs");
 const mongoose = require("mongoose");
 const { encrypt, decrypt } = require("../src/utils/crypto");
-const User = require("../src/models/User");
 
-async function migrateKeys() {
-  const oldSecret = process.argv[2] || process.env.OLD_ENCRYPTION_SECRET;
-  const newSecret = process.argv[3] || process.env.NEW_ENCRYPTION_SECRET || process.env.ENCRYPTION_SECRET;
-  const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI;
+function parseMigrationArgs(argv = process.argv.slice(2)) {
+  const positional = argv.filter((arg) => !arg.startsWith("--"));
+  if (positional.length > 0) {
+    throw new Error(
+      "Refusing to read encryption secrets from CLI arguments (process.argv leaks secrets in process lists and shell history). " +
+        "Provide OLD_ENCRYPTION_SECRET and NEW_ENCRYPTION_SECRET via environment variables or --stdin-json."
+    );
+  }
+
+  const execute = argv.includes("--execute");
+  const backupConfirmed = argv.includes("--backup-confirmed");
+  const stdinJson = argv.includes("--stdin-json");
+  const backupFileArg = argv.find((a) => a.startsWith("--backup-file="));
+  const backupFile = backupFileArg ? backupFileArg.slice("--backup-file=".length).trim() : null;
+
+  if (execute && !backupConfirmed && !backupFile) {
+    throw new Error(
+      "Refusing to execute key migration without a verified backup. " +
+        "Pass --backup-file=<path> to write a 0600 snapshot first, or --backup-confirmed after taking an external backup."
+    );
+  }
+
+  return {
+    dryRun: !execute,
+    execute,
+    backupConfirmed,
+    backupFile,
+    stdinJson,
+  };
+}
+
+async function readSecretsFromStdin() {
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  const parsed = JSON.parse(raw);
+  return {
+    oldSecret: parsed.oldSecret || parsed.OLD_ENCRYPTION_SECRET || "",
+    newSecret: parsed.newSecret || parsed.NEW_ENCRYPTION_SECRET || "",
+  };
+}
+
+async function migrateKeys(options = {}) {
+  const argv = options.argv || process.argv.slice(2);
+  const env = options.env || process.env;
+  const logger = options.logger || console;
+  const cryptoApi = options.crypto || { encrypt, decrypt };
+
+  const parsedArgs = parseMigrationArgs(argv);
+  const dryRun = options.dryRun !== undefined ? Boolean(options.dryRun) : parsedArgs.dryRun;
+
+  let oldSecret = options.oldSecret ?? env.OLD_ENCRYPTION_SECRET ?? "";
+  let newSecret =
+    options.newSecret ?? env.NEW_ENCRYPTION_SECRET ?? env.ENCRYPTION_SECRET ?? "";
+
+  if (parsedArgs.stdinJson && (!oldSecret || !newSecret)) {
+    const stdinSecrets = await readSecretsFromStdin();
+    oldSecret = oldSecret || stdinSecrets.oldSecret;
+    newSecret = newSecret || stdinSecrets.newSecret;
+  }
 
   if (!oldSecret || !newSecret) {
-    console.error("FATAL: Both old and new secrets must be provided.");
-    console.error("Usage: node scripts/migrate-encryption-key.js <old_secret> <new_secret>");
-    process.exit(1);
+    throw new Error(
+      "Both OLD_ENCRYPTION_SECRET and NEW_ENCRYPTION_SECRET must be supplied via environment variables or --stdin-json."
+    );
   }
 
   if (oldSecret === newSecret) {
-    console.log("Old and new secret are identical. No migration needed.");
-    process.exit(0);
+    logger.log("Old and new secrets are identical. No migration needed.");
+    return { dryRun, scanned: 0, migrated: 0, skippedNoOp: true };
   }
 
-  if (!mongoUri) {
-    console.error("FATAL: MONGO_URI is not set in environment.");
-    process.exit(1);
+  const User = options.UserModel || require("../src/models/User");
+  let ownConnection = false;
+
+  if (!options.UserModel) {
+    const mongoUri = options.mongoUri || env.MONGO_URI || env.MONGODB_URI;
+    if (!mongoUri) {
+      throw new Error("MONGO_URI is not set in environment.");
+    }
+    await mongoose.connect(mongoUri);
+    ownConnection = true;
   }
 
-  console.log("Connecting to MongoDB...");
-  await mongoose.connect(mongoUri);
-  console.log("Connected successfully.");
+  try {
+    const query = User.find({
+      $or: [
+        { encryptedPrivateKey: { $exists: true, $ne: null } },
+        { encryptedMnemonic: { $exists: true, $ne: null } },
+      ],
+    });
+    const users = typeof query.select === "function"
+      ? await query.select("+encryptedPrivateKey +encryptedMnemonic")
+      : await query;
 
-  const users = await User.find({
-    $or: [
-      { encryptedPrivateKey: { $exists: true, $ne: null } },
-      { encryptedMnemonic: { $exists: true, $ne: null } },
-    ],
-  }).select("+encryptedPrivateKey +encryptedMnemonic");
+    logger.log(
+      `[${dryRun ? "DRY RUN" : "EXECUTE"}] Found ${users.length} user(s) with stored encrypted credentials.`
+    );
 
-  console.log(`Found ${users.length} users with stored encrypted credentials.`);
+    // Phase 1: Validate & prepare EVERY re-encrypted record first (fail-fast!).
+    // If ANY decrypt fails or returns empty, throw immediately before mutating any row.
+    const plannedUpdates = [];
+    const backupSnapshot = [];
 
-  let successCount = 0;
-  let errorCount = 0;
-
-  for (const user of users) {
-    try {
-      let updated = false;
+    for (const user of users) {
+      const update = {};
+      const backupEntry = { userId: String(user._id) };
 
       if (user.encryptedPrivateKey) {
-        const decryptedPrivKey = decrypt(user.encryptedPrivateKey, oldSecret);
-        if (decryptedPrivKey) {
-          user.encryptedPrivateKey = encrypt(decryptedPrivKey, newSecret);
-          updated = true;
+        backupEntry.encryptedPrivateKey = user.encryptedPrivateKey;
+        let decryptedPrivKey;
+        try {
+          decryptedPrivKey = cryptoApi.decrypt(user.encryptedPrivateKey, oldSecret);
+        } catch (err) {
+          throw new Error(
+            `Fail-fast abort: could not decrypt encryptedPrivateKey for user ${user._id}: ${err.message}`
+          );
         }
+        if (!decryptedPrivKey || typeof decryptedPrivKey !== "string") {
+          throw new Error(
+            `Fail-fast abort: empty/invalid decrypt result for encryptedPrivateKey on user ${user._id}`
+          );
+        }
+        update.encryptedPrivateKey = cryptoApi.encrypt(decryptedPrivKey, newSecret);
       }
 
       if (user.encryptedMnemonic) {
-        const decryptedMnemonic = decrypt(user.encryptedMnemonic, oldSecret);
-        if (decryptedMnemonic) {
-          user.encryptedMnemonic = encrypt(decryptedMnemonic, newSecret);
-          updated = true;
+        backupEntry.encryptedMnemonic = user.encryptedMnemonic;
+        let decryptedMnemonic;
+        try {
+          decryptedMnemonic = cryptoApi.decrypt(user.encryptedMnemonic, oldSecret);
+        } catch (err) {
+          throw new Error(
+            `Fail-fast abort: could not decrypt encryptedMnemonic for user ${user._id}: ${err.message}`
+          );
+        }
+        if (!decryptedMnemonic || typeof decryptedMnemonic !== "string") {
+          throw new Error(
+            `Fail-fast abort: empty/invalid decrypt result for encryptedMnemonic on user ${user._id}`
+          );
+        }
+        update.encryptedMnemonic = cryptoApi.encrypt(decryptedMnemonic, newSecret);
+      }
+
+      if (Object.keys(update).length > 0) {
+        plannedUpdates.push({ user, update });
+        backupSnapshot.push(backupEntry);
+      }
+    }
+
+    if (dryRun) {
+      logger.log(
+        `[DRY RUN] Verified decryption for ${plannedUpdates.length}/${users.length} user(s). No writes performed. Pass --execute and --backup-file=<path> (or --backup-confirmed) to apply.`
+      );
+      return {
+        dryRun: true,
+        scanned: users.length,
+        verified: plannedUpdates.length,
+        migrated: 0,
+      };
+    }
+
+    if (parsedArgs.backupFile) {
+      fs.writeFileSync(
+        parsedArgs.backupFile,
+        JSON.stringify({ createdAt: new Date().toISOString(), records: backupSnapshot }, null, 2),
+        { mode: 0o600 }
+      );
+      logger.log(`Backup snapshot written to ${parsedArgs.backupFile} (${backupSnapshot.length} record(s)).`);
+    }
+
+    const startSessionFn =
+      options.startSession ||
+      (User.db && typeof User.db.startSession === "function"
+        ? () => User.db.startSession()
+        : null);
+
+    const applyAll = async (session = null) => {
+      for (const { user, update } of plannedUpdates) {
+        if (update.encryptedPrivateKey !== undefined) {
+          user.encryptedPrivateKey = update.encryptedPrivateKey;
+        }
+        if (update.encryptedMnemonic !== undefined) {
+          user.encryptedMnemonic = update.encryptedMnemonic;
+        }
+        await user.save(session ? { session } : undefined);
+      }
+    };
+
+    let transactional = false;
+    if (startSessionFn) {
+      const session = await startSessionFn();
+      try {
+        await session.withTransaction(async () => {
+          await applyAll(session);
+        });
+        transactional = true;
+      } finally {
+        if (typeof session.endSession === "function") {
+          await session.endSession();
         }
       }
+    } else {
+      await applyAll(null);
+    }
 
-      if (updated) {
-        await user.save();
-        successCount++;
-        console.log(`[OK] Migrated user: ${user._id} (${user.email || user.walletAddress || "anonymous"})`);
-      }
-    } catch (err) {
-      errorCount++;
-      console.error(`[ERROR] Failed to migrate user ${user._id}:`, err.message);
+    logger.log(
+      `Migration completed: ${plannedUpdates.length} user(s) re-encrypted (transactional=${transactional}).`
+    );
+    return {
+      dryRun: false,
+      scanned: users.length,
+      migrated: plannedUpdates.length,
+      transactional,
+    };
+  } finally {
+    if (ownConnection) {
+      await mongoose.disconnect();
     }
   }
-
-  console.log(`\nMigration completed: ${successCount} updated successfully, ${errorCount} errors.`);
-  await mongoose.disconnect();
 }
 
-migrateKeys().catch((err) => {
-  console.error("Migration error:", err);
-  process.exit(1);
-});
+if (require.main === module) {
+  migrateKeys()
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error("FATAL migration error:", err.message || err);
+      process.exit(1);
+    });
+}
+
+module.exports = {
+  parseMigrationArgs,
+  migrateKeys,
+};

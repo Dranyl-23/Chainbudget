@@ -1,5 +1,11 @@
 const mongoose = require("mongoose");
 
+// L-26: Bounded array limits to prevent unbounded document growth
+const MAX_REACTION_GROUPS = 25;
+const MAX_REACTION_USERS = 200;
+const MAX_SEEN_BY = 500;
+const MAX_DELIVERED_TO = 500;
+
 const chatMessageSchema = new mongoose.Schema(
   {
     organization: {
@@ -47,24 +53,42 @@ const chatMessageSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
-    reactions: [
-      {
-        emoji: { type: String, required: true },
-        users: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+    reactions: {
+      type: [
+        {
+          emoji: { type: String, required: true, maxlength: 32 },
+          users: {
+            type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+            default: [],
+            validate: {
+              validator: (arr) => !Array.isArray(arr) || arr.length <= MAX_REACTION_USERS,
+              message: `reactions.users cannot exceed ${MAX_REACTION_USERS} entries`,
+            },
+          },
+        },
+      ],
+      default: [],
+      validate: {
+        validator: (arr) => !Array.isArray(arr) || arr.length <= MAX_REACTION_GROUPS,
+        message: `reactions cannot exceed ${MAX_REACTION_GROUPS} distinct emojis`,
       },
-    ],
-    seenBy: [
-      {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "User",
+    },
+    seenBy: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+      default: [],
+      validate: {
+        validator: (arr) => !Array.isArray(arr) || arr.length <= MAX_SEEN_BY,
+        message: `seenBy cannot exceed ${MAX_SEEN_BY} entries`,
       },
-    ],
-    deliveredTo: [
-      {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "User",
+    },
+    deliveredTo: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+      default: [],
+      validate: {
+        validator: (arr) => !Array.isArray(arr) || arr.length <= MAX_DELIVERED_TO,
+        message: `deliveredTo cannot exceed ${MAX_DELIVERED_TO} entries`,
       },
-    ],
+    },
     replyTo: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "ChatMessage",
@@ -87,5 +111,10 @@ chatMessageSchema.index({ organization: 1, createdAt: -1 });
 chatMessageSchema.index({ organization: 1, isPinned: 1, pinnedAt: -1 });
 // Compound index for idempotency duplicate prevention
 chatMessageSchema.index({ organization: 1, clientMessageId: 1 }, { unique: true, sparse: true });
+
+chatMessageSchema.statics.MAX_REACTION_GROUPS = MAX_REACTION_GROUPS;
+chatMessageSchema.statics.MAX_REACTION_USERS = MAX_REACTION_USERS;
+chatMessageSchema.statics.MAX_SEEN_BY = MAX_SEEN_BY;
+chatMessageSchema.statics.MAX_DELIVERED_TO = MAX_DELIVERED_TO;
 
 module.exports = mongoose.model("ChatMessage", chatMessageSchema);

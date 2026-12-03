@@ -7,7 +7,7 @@ const User = require("../models/User");
 const Notification = require("../models/Notification");
 const { authenticate } = require("../middleware/auth");
 const { requireVerifiedOrg } = require("../middleware/orgVerification");
-const { sendEmail } = require("../services/email");
+const { sendEmail, escapeHtml } = require("../services/email");
 const crypto = require("crypto");
 
 /**
@@ -183,9 +183,9 @@ router.post("/proposals", authenticate, requireVerifiedOrg, async (req, res) => 
             <h2 style="color: #4F46E5;">New DAO Proposal Created</h2>
             <p>A new proposal is open for voting in your organization.</p>
             <table style="width: 100%; max-width: 400px; border-collapse: collapse; margin-bottom: 20px;">
-              <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Title:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">${title}</td></tr>
+              <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Title:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">${escapeHtml(title)}</td></tr>
               <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Amount:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">₱${amount.toLocaleString()}</td></tr>
-              <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Proposed By:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">${req.user.displayName}</td></tr>
+              <tr><td style="padding: 8px; border-bottom: 1px solid #eee;"><strong>Proposed By:</strong></td><td style="padding: 8px; border-bottom: 1px solid #eee;">${escapeHtml(req.user.displayName)}</td></tr>
             </table>
             <p>Please log in to the DAO Governance board to cast your vote.</p>
             <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}/dashboard/dao" style="display: inline-block; padding: 12px 24px; background-color: #4F46E5; color: white; text-decoration: none; border-radius: 8px; font-weight: bold;">Vote Now</a>
@@ -317,25 +317,33 @@ router.post("/proposals/:id/execute", authenticate, async (req, res) => {
       else noVotes++;
     });
 
-    if (yesVotes <= noVotes) {
-      proposal.status = "rejected";
-      await proposal.save();
-      return res.status(400).json({ error: "Proposal did not pass (insufficient votes)", proposal });
+    const nextStatus = yesVotes <= noVotes ? "rejected" : "executed";
+
+    // Atomic CAS: ensure concurrent execute calls only transition once
+    const updatedProposal = await Proposal.findOneAndUpdate(
+      { _id: proposal._id, status: { $in: ["active", "passed"] } },
+      { $set: { status: nextStatus } },
+      { new: true }
+    );
+
+    if (!updatedProposal) {
+      return res.status(409).json({ error: "Proposal has already been processed by a concurrent request" });
     }
 
-    proposal.status = "executed";
-    await proposal.save();
+    if (nextStatus === "rejected") {
+      return res.status(400).json({ error: "Proposal did not pass (insufficient votes)", proposal: updatedProposal });
+    }
 
     const io = req.app.get("io");
     if (io) {
-      io.to(`org:${proposal.organization}`).emit("dao_vote_updated", {
-        proposalId: proposal._id,
+      io.to(`org:${updatedProposal.organization}`).emit("dao_vote_updated", {
+        proposalId: updatedProposal._id,
         status: "executed",
-        orgId: proposal.organization
+        orgId: updatedProposal.organization
       });
     }
 
-    res.json({ message: "Proposal executed successfully", proposal });
+    res.json({ message: "Proposal executed successfully", proposal: updatedProposal });
   } catch (err) {
     console.error("Execute proposal error:", err);
     res.status(500).json({ error: "Server error" });

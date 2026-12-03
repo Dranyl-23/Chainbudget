@@ -85,10 +85,17 @@ router.post("/:id/read", authenticate, async (req, res) => {
       return res.status(403).json({ error: "Access denied." });
     }
 
+    const maxReadBy = Notification.MAX_READ_BY || 500;
     const alreadyRead = notif.readBy.some((uid) => uid.toString() === currentUserId);
-    if (!alreadyRead) {
-      notif.readBy.push(currentUserId);
-      await notif.save();
+    if (!alreadyRead && notif.readBy.length < maxReadBy) {
+      await Notification.updateOne(
+        {
+          _id: notif._id,
+          readBy: { $ne: currentUserId },
+          $expr: { $lt: [{ $size: { $ifNull: ["$readBy", []] } }, maxReadBy] },
+        },
+        { $addToSet: { readBy: currentUserId } }
+      );
     }
     res.json({ success: true });
   } catch (err) {
@@ -132,9 +139,14 @@ router.post("/read-all", authenticate, async (req, res) => {
       ],
     };
 
-    // Update all notifications where readBy doesn't include the user
+    // Update all notifications where readBy doesn't include the user (L-26: bounded cap)
+    const maxReadBy = Notification.MAX_READ_BY || 500;
     await Notification.updateMany(
-      { ...filter, readBy: { $ne: currentUserId } },
+      {
+        ...filter,
+        readBy: { $ne: currentUserId },
+        $expr: { $lt: [{ $size: { $ifNull: ["$readBy", []] } }, maxReadBy] },
+      },
       { $addToSet: { readBy: currentUserId } }
     );
     

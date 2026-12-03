@@ -172,13 +172,13 @@ test("Phase 6 Migration: migrateLegacyOrganizations backfills legacy_unverified 
   assert.equal(mockOrgs[1].saved, true);
 });
 
-test("Phase 6 Retention: purgeExpiredOrgDocuments removes expired records", async () => {
+test("Phase 6 Retention (L-44): purgeExpiredOrgDocuments removes expired records by purgeAt and pulls document ref", async () => {
   const pastDate = new Date(Date.now() - 1000 * 60 * 60); // 1 hour ago
   const expiredDocs = [
     {
       _id: "doc-expired-1",
       application: "app-123",
-      purgeAfter: pastDate,
+      purgeAt: pastDate,
       deleted: false,
       deleteOne: async function () {
         this.deleted = true;
@@ -186,6 +186,7 @@ test("Phase 6 Retention: purgeExpiredOrgDocuments removes expired records", asyn
     },
   ];
 
+  let findFilter = null;
   let pullCalledWith = null;
   const MockOrgApplication = {
     updateOne: async (query, update) => {
@@ -194,7 +195,10 @@ test("Phase 6 Retention: purgeExpiredOrgDocuments removes expired records", asyn
   };
 
   const MockOrgDocument = {
-    find: async () => expiredDocs,
+    find: async (filter) => {
+      findFilter = filter;
+      return expiredDocs;
+    },
     deleteOne: async () => {},
   };
 
@@ -205,7 +209,9 @@ test("Phase 6 Retention: purgeExpiredOrgDocuments removes expired records", asyn
 
   assert.equal(res.scanned, 1);
   assert.equal(res.purged, 1);
+  assert.ok(findFilter.purgeAt, "must query by purgeAt (not purgeAfter)");
+  assert.equal(findFilter.purgeAfter, undefined);
   assert.equal(expiredDocs[0].deleted, true);
   assert.equal(pullCalledWith.query._id, "app-123");
-  assert.equal(pullCalledWith.update.$pull.documents._id, "doc-expired-1");
+  assert.equal(pullCalledWith.update.$pull.documents.document, "doc-expired-1");
 });

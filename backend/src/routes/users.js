@@ -1,8 +1,10 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const router = express.Router();
 const User = require("../models/User");
 const Organization = require("../models/Organization");
 const Notification = require("../models/Notification");
+const OrgInvitation = require("../models/OrgInvitation");
 const { authenticate, requireRole, requireSuperAdmin } = require("../middleware/auth");
 const { ethers } = require("ethers");
 const crypto = require("crypto");
@@ -10,6 +12,183 @@ const { sendEmail } = require("../services/email");
 
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const INVITE_BASE_URL = process.env.WEB_APP_URL || "https://chainbudget.vercel.app";
+
+/// GET /api/users/invitations — List pending officer consent invitations for current user (L-28)
+router.get("/invitations", authenticate, async (req, res) => {
+  try {
+    if (!req.user.email) {
+      return res.json({ invitations: [] });
+    }
+    const now = new Date();
+    const invitations = await OrgInvitation.find({
+      email: req.user.email.toLowerCase(),
+      status: "pending",
+      expiresAt: { $gt: now },
+    })
+      .populate("organization", "name type logoUrl")
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    res.json({ invitations });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/// POST /api/users/invitations/accept-token — Accept an officer invitation by one-time token (L-28)
+router.post("/invitations/accept-token", authenticate, async (req, res) => {
+  try {
+    const rawToken = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+    if (!rawToken || !/^[a-f0-9]{64}$/i.test(rawToken)) {
+      return res.status(400).json({ error: "Valid 64-character invitation token is required." });
+    }
+    if (!req.user.email) {
+      return res.status(400).json({ error: "Account email is required to accept an officer invitation." });
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+    const now = new Date();
+    const invitation = await OrgInvitation.findOneAndUpdate(
+      {
+        tokenHash,
+        email: req.user.email.toLowerCase(),
+        status: "pending",
+        expiresAt: { $gt: now },
+      },
+      {
+        $set: {
+          status: "accepted",
+          respondedAt: now,
+          acceptedBy: req.user._id,
+        },
+      },
+      { new: true }
+    );
+
+    if (!invitation) {
+      return res.status(404).json({ error: "Invitation not found, already used, expired, or does not match your email." });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const alreadyMember = (user.memberships || []).some(
+      (m) => String(m.organization) === String(invitation.organization)
+    );
+    if (!alreadyMember) {
+      user.memberships.push({
+        organization: invitation.organization,
+        roleLevel: invitation.roleLevel || 2,
+        roleLabel: invitation.roleLabel || "Officer",
+        isActive: true,
+      });
+      await user.save();
+    }
+
+    res.json({
+      success: true,
+      invitationId: invitation._id,
+      organization: invitation.organization,
+      roleLevel: invitation.roleLevel,
+      roleLabel: invitation.roleLabel,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/// POST /api/users/invitations/:invitationId/accept — Explicitly accept an officer invitation (L-28)
+router.post("/invitations/:invitationId/accept", authenticate, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.invitationId)) {
+      return res.status(404).json({ error: "Invitation not found" });
+    }
+    if (!req.user.email) {
+      return res.status(400).json({ error: "Account email is required to accept invitations." });
+    }
+
+    const now = new Date();
+    const invitation = await OrgInvitation.findOneAndUpdate(
+      {
+        _id: req.params.invitationId,
+        email: req.user.email.toLowerCase(),
+        status: "pending",
+        expiresAt: { $gt: now },
+      },
+      {
+        $set: {
+          status: "accepted",
+          respondedAt: now,
+          acceptedBy: req.user._id,
+        },
+      },
+      { new: true }
+    );
+
+    if (!invitation) {
+      return res.status(409).json({ error: "Invitation is no longer pending, has expired, or belongs to another account." });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const alreadyMember = (user.memberships || []).some(
+      (m) => String(m.organization) === String(invitation.organization)
+    );
+    if (!alreadyMember) {
+      user.memberships.push({
+        organization: invitation.organization,
+        roleLevel: invitation.roleLevel || 2,
+        roleLabel: invitation.roleLabel || "Officer",
+        isActive: true,
+      });
+      await user.save();
+    }
+
+    res.json({
+      success: true,
+      invitation,
+      memberships: user.memberships,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/// POST /api/users/invitations/:invitationId/decline — Explicitly decline an officer invitation (L-28)
+router.post("/invitations/:invitationId/decline", authenticate, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.invitationId)) {
+      return res.status(404).json({ error: "Invitation not found" });
+    }
+    if (!req.user.email) {
+      return res.status(400).json({ error: "Account email is required to decline invitations." });
+    }
+
+    const invitation = await OrgInvitation.findOneAndUpdate(
+      {
+        _id: req.params.invitationId,
+        email: req.user.email.toLowerCase(),
+        status: "pending",
+      },
+      {
+        $set: {
+          status: "declined",
+          respondedAt: new Date(),
+        },
+      },
+      { new: true }
+    );
+
+    if (!invitation) {
+      return res.status(409).json({ error: "Invitation is no longer pending or belongs to another account." });
+    }
+
+    res.json({ success: true, invitation });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 /// GET /api/users/me — Current user profile
 router.get("/me", authenticate, async (req, res) => {
@@ -483,7 +662,8 @@ router.post("/push-token", authenticate, async (req, res) => {
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ error: "User not found" });
 
-    // Deduplicate: update existing token or push a new one
+    // Deduplicate & bound array (L-26): update existing token or push new, evicting oldest beyond cap
+    const maxTokens = User.MAX_PUSH_TOKENS || 20;
     const existingIdx = user.pushTokens?.findIndex((t) => t.token === token);
     if (existingIdx !== undefined && existingIdx >= 0) {
       user.pushTokens[existingIdx].updatedAt = new Date();
@@ -491,6 +671,10 @@ router.post("/push-token", authenticate, async (req, res) => {
     } else {
       user.pushTokens = user.pushTokens || [];
       user.pushTokens.push({ token, platform, updatedAt: new Date() });
+      if (user.pushTokens.length > maxTokens) {
+        user.pushTokens.sort((a, b) => new Date(a.updatedAt || 0) - new Date(b.updatedAt || 0));
+        user.pushTokens = user.pushTokens.slice(-maxTokens);
+      }
     }
 
     await user.save();
