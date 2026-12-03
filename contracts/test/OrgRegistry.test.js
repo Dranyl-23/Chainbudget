@@ -4,24 +4,26 @@ const { ethers } = hardhat;
 
 describe("OrgRegistry Smart Contract", function () {
   let registry;
-  let owner, newOwner, attacker;
+  let owner, relayer, newOwner, attacker;
 
   const sampleOrgId = "6650a1b2c3d4e5f601234567";
   const sampleOrgKey = ethers.keccak256(ethers.toUtf8Bytes(sampleOrgId));
   const sampleDossierHash = ethers.keccak256(
-    ethers.toUtf8Bytes("salt123|{\"id\":\"app1\",\"type\":\"student_org\"}")
+    ethers.toUtf8Bytes('salt123|{"id":"app1","type":"student_org"}')
   );
 
   beforeEach(async function () {
-    [owner, newOwner, attacker] = await ethers.getSigners();
+    [owner, relayer, newOwner, attacker] = await ethers.getSigners();
     const OrgRegistry = await ethers.getContractFactory("OrgRegistry");
-    registry = await OrgRegistry.deploy(owner.address);
+    registry = await OrgRegistry.deploy(owner.address, relayer.address);
     await registry.waitForDeployment();
   });
 
-  describe("Ownership & Pause Controls", function () {
-    it("sets the initial owner and enforces Ownable2Step transfer", async function () {
+  describe("Ownership, Relayer & Pause Controls (D-2 / M-18)", function () {
+    it("sets the initial owner and relayer and enforces Ownable2Step transfer", async function () {
       expect(await registry.owner()).to.equal(owner.address);
+      expect(await registry.relayer()).to.equal(relayer.address);
+
       await registry.transferOwnership(newOwner.address);
       expect(await registry.pendingOwner()).to.equal(newOwner.address);
 
@@ -33,13 +35,23 @@ describe("OrgRegistry Smart Contract", function () {
       expect(await registry.owner()).to.equal(newOwner.address);
     });
 
-    it("blocks attestOrganization and revokeAttestation while paused", async function () {
+    it("blocks attestOrganization while paused, but ALLOWS revokeAttestation while paused (M-18)", async function () {
+      // Attest first while unpaused (via relayer!)
+      await registry.connect(relayer).attestOrganization(sampleOrgKey, sampleDossierHash, 1);
+      expect(await registry.isVerified(sampleOrgKey)).to.equal(true);
+
       await registry.pause();
       expect(await registry.paused()).to.equal(true);
 
+      const secondKey = ethers.keccak256(ethers.toUtf8Bytes("org-2"));
       await expect(
-        registry.attestOrganization(sampleOrgKey, sampleDossierHash, 1)
+        registry.connect(relayer).attestOrganization(secondKey, sampleDossierHash, 1)
       ).to.be.revertedWithCustomError(registry, "EnforcedPause");
+
+      // M-18: Revocations remain callable during pause so fraudulent orgs can always be revoked
+      await expect(registry.connect(relayer).revokeAttestation(sampleOrgKey, "EMERGENCY_FRAUD"))
+        .to.emit(registry, "OrganizationRevoked");
+      expect(await registry.isVerified(sampleOrgKey)).to.equal(false);
 
       await registry.unpause();
       expect(await registry.paused()).to.equal(false);
@@ -51,10 +63,10 @@ describe("OrgRegistry Smart Contract", function () {
       expect(await registry.computeOrgKey(sampleOrgId)).to.equal(sampleOrgKey);
     });
 
-    it("attests a standard-tier organization and marks it verified", async function () {
+    it("attests a standard-tier organization via relayer and marks it verified", async function () {
       expect(await registry.isVerified(sampleOrgKey)).to.equal(false);
 
-      await expect(registry.attestOrganization(sampleOrgKey, sampleDossierHash, 1))
+      await expect(registry.connect(relayer).attestOrganization(sampleOrgKey, sampleDossierHash, 1))
         .to.emit(registry, "OrganizationVerified");
 
       expect(await registry.isVerified(sampleOrgKey)).to.equal(true);
@@ -71,7 +83,7 @@ describe("OrgRegistry Smart Contract", function () {
     it("rejects unauthorized callers and invalid inputs", async function () {
       await expect(
         registry.connect(attacker).attestOrganization(sampleOrgKey, sampleDossierHash, 1)
-      ).to.be.revertedWithCustomError(registry, "OwnableUnauthorizedAccount");
+      ).to.be.revertedWithCustomError(registry, "UnauthorizedRelayerOrOwner");
 
       await expect(
         registry.attestOrganization(ethers.ZeroHash, sampleDossierHash, 1)
@@ -91,10 +103,10 @@ describe("OrgRegistry Smart Contract", function () {
         registry.revokeAttestation(sampleOrgKey, "POLICY_VIOLATION")
       ).to.be.revertedWithCustomError(registry, "OrganizationNotAttested");
 
-      await registry.attestOrganization(sampleOrgKey, sampleDossierHash, 2);
+      await registry.connect(relayer).attestOrganization(sampleOrgKey, sampleDossierHash, 2);
       expect(await registry.isVerified(sampleOrgKey)).to.equal(true);
 
-      await expect(registry.revokeAttestation(sampleOrgKey, "EXPIRED_CREDENTIALS"))
+      await expect(registry.connect(relayer).revokeAttestation(sampleOrgKey, "EXPIRED_CREDENTIALS"))
         .to.emit(registry, "OrganizationRevoked");
 
       expect(await registry.isVerified(sampleOrgKey)).to.equal(false);
@@ -109,16 +121,15 @@ describe("OrgRegistry Smart Contract", function () {
     });
 
     it("reverts attestOrganization when an organization is already revoked (H-19)", async function () {
-      await registry.attestOrganization(sampleOrgKey, sampleDossierHash, 1);
-      await registry.revokeAttestation(sampleOrgKey, "POLICY_VIOLATION");
+      await registry.connect(relayer).attestOrganization(sampleOrgKey, sampleDossierHash, 1);
+      await registry.connect(relayer).revokeAttestation(sampleOrgKey, "POLICY_VIOLATION");
       expect(await registry.isVerified(sampleOrgKey)).to.equal(false);
 
       const newDossierHash = ethers.keccak256(ethers.toUtf8Bytes("renewed-dossier-v2"));
       await expect(
-        registry.attestOrganization(sampleOrgKey, newDossierHash, 1)
+        registry.connect(relayer).attestOrganization(sampleOrgKey, newDossierHash, 1)
       ).to.be.revertedWithCustomError(registry, "AttestationRevoked");
 
-      // Remains revoked after the rejected re-attestation attempt
       expect(await registry.isVerified(sampleOrgKey)).to.equal(false);
       const [dossierHash, , , revokedAt, revoked] = await registry.getAttestation(sampleOrgKey);
       expect(dossierHash).to.equal(sampleDossierHash);
@@ -126,24 +137,25 @@ describe("OrgRegistry Smart Contract", function () {
       expect(revoked).to.equal(true);
     });
 
-    it("requires explicit reinstateAttestation to un-revoke an organization (H-19)", async function () {
-      await registry.attestOrganization(sampleOrgKey, sampleDossierHash, 1);
+    it("requires explicit owner-only reinstateAttestation to un-revoke an organization (H-19 / D-2)", async function () {
+      await registry.connect(relayer).attestOrganization(sampleOrgKey, sampleDossierHash, 1);
       const newDossierHash = ethers.keccak256(ethers.toUtf8Bytes("renewed-dossier-v2"));
 
-      // Cannot reinstate an org that is not revoked
       await expect(
         registry.reinstateAttestation(sampleOrgKey, newDossierHash, 1, "RENEWED")
       ).to.be.revertedWithCustomError(registry, "AttestationNotRevoked");
 
-      await registry.revokeAttestation(sampleOrgKey, "RENEWAL_REQUIRED");
+      await registry.connect(relayer).revokeAttestation(sampleOrgKey, "RENEWAL_REQUIRED");
       expect(await registry.isVerified(sampleOrgKey)).to.equal(false);
 
-      // Non-owner cannot reinstate
+      // Neither attacker nor relayer can reinstate — strictly Multisig Safe owner only
       await expect(
         registry.connect(attacker).reinstateAttestation(sampleOrgKey, newDossierHash, 1, "RENEWED")
       ).to.be.revertedWithCustomError(registry, "OwnableUnauthorizedAccount");
+      await expect(
+        registry.connect(relayer).reinstateAttestation(sampleOrgKey, newDossierHash, 1, "RENEWED")
+      ).to.be.revertedWithCustomError(registry, "OwnableUnauthorizedAccount");
 
-      // Explicit owner reinstatement succeeds and emits audit events
       await expect(
         registry.reinstateAttestation(sampleOrgKey, newDossierHash, 1, "RENEWAL_APPROVED")
       )

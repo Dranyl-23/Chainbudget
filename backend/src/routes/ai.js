@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const multer = require("multer");
 const { authenticate, requireRole } = require("../middleware/auth");
+const { aiRateLimiter } = require("../middleware/security");
 const { GoogleGenAI } = require("@google/genai");
 const {
   generateWithFallback,
@@ -97,6 +98,9 @@ async function generateGeminiContent(contents, isJson = true) {
 router.get("/providers", authenticate, (req, res) => {
   res.json(getAiProvidersStatus());
 });
+
+// L-04: Enforce dedicated rate limit across all AI inference endpoints
+router.use(["/analyze-proposal", "/scan-receipt", "/forecast"], aiRateLimiter);
 
 // ── 1. AI Proposal Analyzer ───────────────────────────────────────────────────
 router.post("/analyze-proposal", authenticate, async (req, res) => {

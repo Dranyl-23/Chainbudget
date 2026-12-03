@@ -29,9 +29,47 @@ test("Phase 6 Gating: requireVerifiedOrg allows verified organizations", async (
   assert.equal(nextCalled, true);
 });
 
-test("Phase 6 Gating: requireVerifiedOrg allows legacy_unverified during grace period", async () => {
+test("Phase 6/7 Gating (L-30): requireVerifiedOrg blocks legacy_unverified by default when env flag is unset", async () => {
   const prevFlag = process.env.ORG_VERIFICATION_ENFORCE_LEGACY;
   delete process.env.ORG_VERIFICATION_ENFORCE_LEGACY;
+
+  const req = {
+    organization: {
+      _id: "org-legacy-default-blocked",
+      verification: { status: "legacy_unverified" },
+    },
+  };
+
+  let statusCode = null;
+  let responseBody = null;
+  const res = {
+    setHeader: () => {},
+    status: (code) => {
+      statusCode = code;
+      return res;
+    },
+    json: (body) => {
+      responseBody = body;
+      return res;
+    },
+  };
+
+  let nextCalled = false;
+  await requireVerifiedOrg(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, false);
+  assert.equal(statusCode, 403);
+  assert.equal(responseBody.error, "ORGANIZATION_VERIFICATION_REQUIRED");
+  assert.equal(responseBody.legacy, true);
+
+  if (prevFlag !== undefined) process.env.ORG_VERIFICATION_ENFORCE_LEGACY = prevFlag;
+});
+
+test("Phase 6/7 Gating (L-30): requireVerifiedOrg allows legacy_unverified only when ORG_VERIFICATION_ENFORCE_LEGACY=false", async () => {
+  const prevFlag = process.env.ORG_VERIFICATION_ENFORCE_LEGACY;
+  process.env.ORG_VERIFICATION_ENFORCE_LEGACY = "false";
 
   const req = {
     organization: {
@@ -59,6 +97,7 @@ test("Phase 6 Gating: requireVerifiedOrg allows legacy_unverified during grace p
   assert.equal(headerSet?.val, "legacy_unverified");
 
   if (prevFlag !== undefined) process.env.ORG_VERIFICATION_ENFORCE_LEGACY = prevFlag;
+  else delete process.env.ORG_VERIFICATION_ENFORCE_LEGACY;
 });
 
 test("Phase 6 Gating: requireVerifiedOrg blocks legacy_unverified when enforced", async () => {

@@ -24,16 +24,17 @@ describe("Wallet Cryptographic Engine (AES-256-GCM & Backward Compatibility)", (
     );
   });
 
-  test("encrypt produces versioned v2 format (v2:iv:authTag:ciphertext)", () => {
+  test("encrypt produces versioned v3 salted-HKDF AES-256-GCM format (v3:salt:iv:authTag:ciphertext)", () => {
     const encrypted = encrypt(samplePrivateKey);
     assert.ok(typeof encrypted === "string", "Ciphertext must be a string");
-    
+
     const parts = encrypted.split(":");
-    assert.equal(parts.length, 4, "Must contain 4 colon-separated parts");
-    assert.equal(parts[0], "v2", "Version prefix must be 'v2'");
-    assert.equal(parts[1].length, 24, "IV must be 12 bytes (24 hex characters)");
-    assert.equal(parts[2].length, 32, "Auth tag must be 16 bytes (32 hex characters)");
-    assert.ok(parts[3].length > 0, "Ciphertext payload must be non-empty");
+    assert.equal(parts.length, 5, "Must contain 5 colon-separated parts");
+    assert.equal(parts[0], "v3", "Version prefix must be 'v3'");
+    assert.equal(parts[1].length, 32, "HKDF salt must be 16 bytes (32 hex characters)");
+    assert.equal(parts[2].length, 24, "IV must be 12 bytes (24 hex characters)");
+    assert.equal(parts[3].length, 32, "Auth tag must be 16 bytes (32 hex characters)");
+    assert.ok(parts[4].length > 0, "Ciphertext payload must be non-empty");
   });
 
   test("roundtrip encryption and decryption for private keys", () => {
@@ -48,21 +49,21 @@ describe("Wallet Cryptographic Engine (AES-256-GCM & Backward Compatibility)", (
     assert.equal(decrypted, sampleMnemonic, "Decrypted mnemonic must match original exactly");
   });
 
-  test("encrypting the same plaintext twice produces different ciphertexts (random IVs)", () => {
+  test("encrypting the same plaintext twice produces different ciphertexts (random salts & IVs)", () => {
     const enc1 = encrypt(samplePrivateKey);
     const enc2 = encrypt(samplePrivateKey);
-    assert.notEqual(enc1, enc2, "Each encryption must use a unique random IV");
+    assert.notEqual(enc1, enc2, "Each encryption must use a unique random salt and IV");
     assert.equal(decrypt(enc1), decrypt(enc2), "Both ciphertexts decrypt to the same plaintext");
   });
 
   test("AEAD tampering resistance: modified ciphertext fails authentication", () => {
     const encrypted = encrypt(samplePrivateKey);
     const parts = encrypted.split(":");
-    
+
     // Tamper with the last byte of the ciphertext hex
-    const lastChar = parts[3].slice(-1);
+    const lastChar = parts[4].slice(-1);
     const tamperedChar = lastChar === "a" ? "b" : "a";
-    parts[3] = parts[3].slice(0, -1) + tamperedChar;
+    parts[4] = parts[4].slice(0, -1) + tamperedChar;
     const tampered = parts.join(":");
 
     assert.throws(
@@ -75,16 +76,39 @@ describe("Wallet Cryptographic Engine (AES-256-GCM & Backward Compatibility)", (
   test("AEAD tampering resistance: modified auth tag fails authentication", () => {
     const encrypted = encrypt(samplePrivateKey);
     const parts = encrypted.split(":");
-    
+
     // Invert the first character of auth tag
-    const firstChar = parts[2][0];
-    parts[2] = (firstChar === "0" ? "1" : "0") + parts[2].slice(1);
+    const firstChar = parts[3][0];
+    parts[3] = (firstChar === "0" ? "1" : "0") + parts[3].slice(1);
     const tampered = parts.join(":");
 
     assert.throws(
       () => decrypt(tampered),
       /Unsupported state or unable to authenticate data|authentication tag/i,
       "Tampered auth tag must fail AEAD authentication"
+    );
+  });
+
+  test("L-21: truncated GCM auth tag (< 16 bytes) is rejected on both v3 and v2", () => {
+    const encrypted = encrypt(samplePrivateKey);
+    const parts = encrypted.split(":");
+    parts[3] = parts[3].slice(0, 24); // 12-byte truncated tag
+    assert.throws(
+      () => decrypt(parts.join(":")),
+      /authentication tag must be 16 bytes/i
+    );
+
+    // Also test legacy v2 format with truncated tag
+    const v2Key = crypto.createHash("sha256").update(process.env.ENCRYPTION_SECRET).digest();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", v2Key, iv, { authTagLength: 16 });
+    let ct = cipher.update(samplePrivateKey, "utf8", "hex");
+    ct += cipher.final("hex");
+    const tag = cipher.getAuthTag().toString("hex");
+    assert.equal(decrypt(`v2:${iv.toString("hex")}:${tag}:${ct}`), samplePrivateKey);
+    assert.throws(
+      () => decrypt(`v2:${iv.toString("hex")}:${tag.slice(0, 16)}:${ct}`),
+      /authentication tag must be 16 bytes/i
     );
   });
 
@@ -97,8 +121,7 @@ describe("Wallet Cryptographic Engine (AES-256-GCM & Backward Compatibility)", (
     );
   });
 
-  test("backward compatibility: decrypts legacy v1 (CBC 3-part salt:iv:ciphertext)", () => {
-    // Generate a legacy v1 ciphertext using CBC and scrypt
+  test("L-21: legacy unauthenticated CBC v1 (3-part) is retired by default, opt-in for migration only", () => {
     const testSecret = process.env.ENCRYPTION_SECRET;
     const salt = "a1b2c3d4e5f60718";
     const key = crypto.scryptSync(testSecret, salt, 32);
@@ -108,12 +131,15 @@ describe("Wallet Cryptographic Engine (AES-256-GCM & Backward Compatibility)", (
     legacyEncrypted += cipher.final("hex");
     const legacyPayload = `${salt}:${iv.toString("hex")}:${legacyEncrypted}`;
 
-    const decrypted = decrypt(legacyPayload);
-    assert.equal(decrypted, samplePrivateKey, "Legacy v1 CBC format must decrypt successfully");
+    assert.throws(
+      () => decrypt(legacyPayload),
+      /Legacy unauthenticated AES-CBC ciphertext format is retired/i
+    );
+    const decrypted = decrypt(legacyPayload, undefined, { allowLegacyCbc: true });
+    assert.equal(decrypted, samplePrivateKey, "Legacy v1 CBC decrypts only with explicit migration opt-in");
   });
 
-  test("backward compatibility: decrypts legacy v0 (CBC 2-part iv:ciphertext)", () => {
-    // Generate a legacy v0 ciphertext using CBC and static salt
+  test("L-21: legacy unauthenticated CBC v0 (2-part) is retired by default, opt-in for migration only", () => {
     const testSecret = process.env.ENCRYPTION_SECRET;
     const key = crypto.scryptSync(testSecret, "salt", 32);
     const iv = crypto.randomBytes(16);
@@ -122,8 +148,12 @@ describe("Wallet Cryptographic Engine (AES-256-GCM & Backward Compatibility)", (
     legacyEncrypted += cipher.final("hex");
     const legacyPayload = `${iv.toString("hex")}:${legacyEncrypted}`;
 
-    const decrypted = decrypt(legacyPayload);
-    assert.equal(decrypted, sampleMnemonic, "Legacy v0 static-salt format must decrypt successfully");
+    assert.throws(
+      () => decrypt(legacyPayload),
+      /Legacy unauthenticated AES-CBC ciphertext format is retired/i
+    );
+    const decrypted = decrypt(legacyPayload, undefined, { allowLegacyCbc: true });
+    assert.equal(decrypted, sampleMnemonic, "Legacy v0 CBC decrypts only with explicit migration opt-in");
   });
 
   test("security: source file does NOT contain hardcoded candidate secrets or fallback wordlists", () => {

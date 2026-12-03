@@ -1,4 +1,5 @@
 ﻿const mongoose = require("mongoose");
+const { RETENTION_POLICY } = require("../config/retention");
 
 const feedbackSchema = new mongoose.Schema(
   {
@@ -55,5 +56,10 @@ const feedbackSchema = new mongoose.Schema(
 
 feedbackSchema.index({ user: 1, createdAt: -1 });
 feedbackSchema.index({ type: 1, status: 1 });
+// L-43: Data retention TTL index (default 365 days)
+feedbackSchema.index(
+  { createdAt: 1 },
+  { expireAfterSeconds: RETENTION_POLICY.FEEDBACK_TTL_SECONDS }
+);
 
 module.exports = mongoose.model("Feedback", feedbackSchema);

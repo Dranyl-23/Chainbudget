@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
+    "lint": "eslint src/ --max-warnings=0",
     "test": "node scripts/runTests.js"
   },
   "keywords": [],
@@ -32,10 +33,14 @@
     "mongoose": "^9.7.1",
     "morgan": "^1.11.0",
     "multer": "^2.2.0",
-    "nodemailer": "^9.0.1",
+    "nodemailer": "^10.6.3",
     "socket.io": "^4.8.3"
   },
+  "overrides": {
+    "ws": ">=8.22.3 <9.0.0"
+  },
   "devDependencies": {
+    "eslint": "^9.39.4",
     "nodemon": "^3.1.14"
   }
 }

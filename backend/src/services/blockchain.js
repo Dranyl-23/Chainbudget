@@ -212,12 +212,21 @@ const getOnChainTransaction = async (onChainTxId) => {
 };
 
 /**
- * Release escrow funds (payer admin or payee signature/evidence) via centralized signer (M-13, L-20).
+ * Release escrow funds (payer approval or cryptographic payee signature) via centralized signer (M-13, L-20, M-20).
  */
-const releaseEscrowOnChain = async (onChainTxId, { mode = "payer", payeeSig = null, evidenceURI = null } = {}) => {
+const releaseEscrowOnChain = async (onChainTxId, { mode = "payer", payeeSig = null } = {}) => {
   const contractAddress = getConfiguredContractAddress();
   if (!contractAddress || !ethers.isAddress(contractAddress) || !getRelayerWallet()) {
     return { skipped: true, reason: "Blockchain not configured" };
+  }
+
+  if (mode === "payee_evidence") {
+    throw new Error(
+      "recordOffchainPayeeConfirmation has been removed (M-20). On-chain payee release requires a cryptographic payeeSig; disputes must use Multisig Safe resolveEscrowDispute."
+    );
+  }
+  if (mode === "payee_signature" && !payeeSig) {
+    throw new Error("payeeSig is required for on-chain payee escrow release.");
   }
 
   const { receipt } = await sendManagedTransaction(
@@ -229,9 +238,6 @@ const releaseEscrowOnChain = async (onChainTxId, { mode = "payer", payeeSig = nu
       );
       if (mode === "payee_signature") {
         return contract.releaseEscrowWithPayeeSignature(onChainTxId, payeeSig, { nonce });
-      }
-      if (mode === "payee_evidence") {
-        return contract.recordOffchainPayeeConfirmation(onChainTxId, evidenceURI, { nonce });
       }
       return contract.releaseEscrow(onChainTxId, { nonce });
     },

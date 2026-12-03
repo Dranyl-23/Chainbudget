@@ -28,14 +28,27 @@ subtask(TASK_COMPILE_SOLIDITY_GET_SOLC_BUILD, async (args, _hre, runSuper) => {
   return runSuper();
 });
 
-const normalizePrivateKey = (raw) => {
-  if (!raw) return null;
-  const cleaned = raw.trim().replace(/^["']|["']$/g, "");
+/**
+ * L-39: Fail loudly when PRIVATE_KEY is configured in environment but malformed.
+ * Returns null only when PRIVATE_KEY is genuinely unset/empty (e.g. local hardhat test runs).
+ */
+export function normalizePrivateKey(raw) {
+  if (raw === undefined || raw === null) return null;
+  const cleaned = String(raw).trim().replace(/^["']|["']$/g, "");
+  if (cleaned.length === 0) return null;
   const prefixed = cleaned.startsWith("0x") ? cleaned : `0x${cleaned}`;
-  return /^0x[0-9a-fA-F]{64}$/.test(prefixed) ? prefixed : null;
-};
+  if (!/^0x[0-9a-fA-F]{64}$/.test(prefixed)) {
+    throw new Error(
+      "Invalid PRIVATE_KEY in contracts environment: expected a 64-hex-character EVM private key (with or without 0x prefix)."
+    );
+  }
+  if (/^0x0{64}$/.test(prefixed)) {
+    throw new Error("Invalid PRIVATE_KEY in contracts environment: zero key is forbidden.");
+  }
+  return prefixed;
+}
 
-const amoyPrivateKey = normalizePrivateKey(process.env.PRIVATE_KEY);
+const deployerPrivateKey = normalizePrivateKey(process.env.PRIVATE_KEY);
 
 /** @type import('hardhat/config').HardhatUserConfig */
 export default {
@@ -55,12 +68,17 @@ export default {
     },
     amoy: {
       url: process.env.AMOY_RPC_URL || "https://rpc-amoy.polygon.technology/",
-      accounts: amoyPrivateKey ? [amoyPrivateKey] : [],
+      accounts: deployerPrivateKey ? [deployerPrivateKey] : [],
       chainId: 80002,
+    },
+    polygon: {
+      url: process.env.POLYGON_RPC_URL || "https://polygon-rpc.com/",
+      accounts: deployerPrivateKey ? [deployerPrivateKey] : [],
+      chainId: 137,
     },
   },
   etherscan: {
-    // Single Etherscan API V2 key works across all supported chains (including Polygon Amoy 80002).
+    // Single Etherscan API V2 key works across all supported chains (Polygon Amoy 80002 & Polygon Mainnet 137).
     apiKey: (
       process.env.ETHERSCAN_API_KEY ||
       process.env.POLYGONSCAN_API_KEY ||

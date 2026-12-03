@@ -131,7 +131,9 @@ async function migrateKeys(options = {}) {
         backupEntry.encryptedPrivateKey = user.encryptedPrivateKey;
         let decryptedPrivKey;
         try {
-          decryptedPrivKey = cryptoApi.decrypt(user.encryptedPrivateKey, oldSecret);
+          decryptedPrivKey = cryptoApi.decrypt(user.encryptedPrivateKey, oldSecret, {
+            allowLegacyCbc: env.ALLOW_LEGACY_CBC_DECRYPT === "true",
+          });
         } catch (err) {
           throw new Error(
             `Fail-fast abort: could not decrypt encryptedPrivateKey for user ${user._id}: ${err.message}`
@@ -149,7 +151,9 @@ async function migrateKeys(options = {}) {
         backupEntry.encryptedMnemonic = user.encryptedMnemonic;
         let decryptedMnemonic;
         try {
-          decryptedMnemonic = cryptoApi.decrypt(user.encryptedMnemonic, oldSecret);
+          decryptedMnemonic = cryptoApi.decrypt(user.encryptedMnemonic, oldSecret, {
+            allowLegacyCbc: env.ALLOW_LEGACY_CBC_DECRYPT === "true",
+          });
         } catch (err) {
           throw new Error(
             `Fail-fast abort: could not decrypt encryptedMnemonic for user ${user._id}: ${err.message}`

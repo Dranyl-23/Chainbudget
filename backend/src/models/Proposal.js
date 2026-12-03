@@ -27,9 +27,10 @@ const proposalSchema = new mongoose.Schema({
     ref: "User",
     required: true,
   },
+  // M-11: Aligned lifecycle enum matching ChainBudgetDAO.sol (including cancelled)
   status: {
     type: String,
-    enum: ["active", "passed", "rejected", "executed"],
+    enum: ["active", "passed", "rejected", "executed", "cancelled"],
     default: "active",
   },
   blockchainProposalId: {
@@ -44,6 +45,43 @@ const proposalSchema = new mongoose.Schema({
   },
   endTime: {
     type: Date,
+  },
+  // D-3 / M-19 / M-10: Per-proposal locked quorum and 24h post-vote execution delay
+  quorumSnapshot: {
+    type: Number,
+    default: 2,
+    min: 1,
+  },
+  executionDelaySeconds: {
+    type: Number,
+    default: 86400, // 24 hours post-vote veto delay
+    min: 3600,
+  },
+  executableAfter: {
+    type: Date,
+  },
+  // D-3: Optional constrained on-chain executor parameters
+  executionTarget: {
+    type: String,
+    trim: true,
+    default: null,
+  },
+  executionValueWei: {
+    type: String,
+    default: "0",
+  },
+  executionCallData: {
+    type: String,
+    default: "0x",
+  },
+  executionTxHash: {
+    type: String,
+    trim: true,
+    default: null,
+  },
+  cancelledAt: {
+    type: Date,
+    default: null,
   },
   createdAt: {
     type: Date,

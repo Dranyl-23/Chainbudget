@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { RETENTION_POLICY } = require("../config/retention");
 
 // L-26: Cap unbounded readBy array growth
 const MAX_READ_BY = 500;
@@ -18,9 +19,10 @@ const notificationSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    // L-24: Include "success" and "error" to match approval workflow notifications
     type: {
       type: String,
-      enum: ["urgent", "blockchain", "system", "info"],
+      enum: ["urgent", "blockchain", "system", "info", "success", "error"],
       default: "info",
     },
     recipientUser: {
@@ -46,6 +48,11 @@ notificationSchema.index({ organization: 1, recipientUser: 1, createdAt: -1 });
 notificationSchema.index({ recipientUser: 1, createdAt: -1 });
 notificationSchema.index({ organization: 1, readBy: 1 });
 notificationSchema.index({ organization: 1, type: 1, createdAt: -1 });
+// L-43: Data retention TTL index (default 90 days)
+notificationSchema.index(
+  { createdAt: 1 },
+  { expireAfterSeconds: RETENTION_POLICY.NOTIFICATION_TTL_SECONDS }
+);
 
 notificationSchema.statics.MAX_READ_BY = MAX_READ_BY;
 

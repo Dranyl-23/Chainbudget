@@ -168,112 +168,143 @@ class NotificationService {
     }
   }
 
-  // ── High-Level Event Handlers (Queue-Backed) ────────────────────────────────
+  // ── High-Level Event Handlers (Queue-Backed & Idempotent per L-22) ──────────
 
   /**
    * Event: Transaction Created / Approval Needed
    */
   static notifyTransactionCreated({ transaction, creator, organization, approverUserIds = [], io = null }) {
-    return notificationQueue.enqueue("transaction_created", async () => {
-      const isUrgent = transaction.urgency === "urgent";
-      const title = isUrgent
-        ? `🚨 Urgent Approval Needed: ₱${transaction.amount.toLocaleString()}`
-        : `New Transaction: ₱${transaction.amount.toLocaleString()}`;
-      const body = `${creator.displayName || "A member"} recorded "${transaction.description}" in ${organization.name}.`;
+    const idempotencyKey = transaction?._id ? `tx_created:${transaction._id}` : undefined;
+    return notificationQueue.enqueue(
+      "transaction_created",
+      async (ctx) => {
+        const isUrgent = transaction.urgency === "urgent";
+        const title = isUrgent
+          ? `🚨 Urgent Approval Needed: ₱${transaction.amount.toLocaleString()}`
+          : `New Transaction: ₱${transaction.amount.toLocaleString()}`;
+        const body = `${creator.displayName || "A member"} recorded "${transaction.description}" in ${organization.name}.`;
 
-      // 1. In-App Notification
-      await NotificationService.createInAppNotification({
-        organizationId: organization._id,
-        title,
-        message: body,
-        type: isUrgent ? "urgent" : "info",
-        io,
-      });
+        // 1. In-App Notification (executed once across retries)
+        await ctx.runOnce("in_app", () =>
+          NotificationService.createInAppNotification({
+            organizationId: organization._id,
+            title,
+            message: body,
+            type: isUrgent ? "urgent" : "info",
+            io,
+          })
+        );
 
-      // 2. Push Notification to Approvers
-      if (approverUserIds.length > 0) {
-        await NotificationService.sendPush(approverUserIds, {
-          title,
-          body,
-          category: "approvals",
-          channelId: "chainbudget-approvals",
-          data: {
-            txId: transaction._id.toString(),
-            screen: "Approvals",
-            urgency: transaction.urgency,
-          },
-        });
-      }
-    });
+        // 2. Push Notification to Approvers (idempotent per recipient)
+        for (const approverId of approverUserIds) {
+          await ctx.runOnce(`push:${approverId}`, () =>
+            NotificationService.sendPush([approverId], {
+              title,
+              body,
+              category: "approvals",
+              channelId: "chainbudget-approvals",
+              data: {
+                txId: transaction._id.toString(),
+                screen: "Approvals",
+                urgency: transaction.urgency,
+              },
+            })
+          );
+        }
+      },
+      { idempotencyKey }
+    );
   }
 
   /**
    * Event: Approval Action (Approved / Completed)
    */
   static notifyApprovalAction({ transaction, approver, organization, isFinalApproval, io = null }) {
-    return notificationQueue.enqueue("approval_action", async () => {
-      const title = isFinalApproval
-        ? `Transaction Fully Approved: ₱${transaction.amount.toLocaleString()}`
-        : `Approval Recorded: ₱${transaction.amount.toLocaleString()}`;
-      const body = `${approver.displayName || "An officer"} approved "${transaction.description}".`;
+    const idempotencyKey =
+      transaction?._id && approver?._id
+        ? `approval_action:${transaction._id}:${approver._id}:${isFinalApproval ? "final" : "step"}`
+        : undefined;
+    return notificationQueue.enqueue(
+      "approval_action",
+      async (ctx) => {
+        const title = isFinalApproval
+          ? `Transaction Fully Approved: ₱${transaction.amount.toLocaleString()}`
+          : `Approval Recorded: ₱${transaction.amount.toLocaleString()}`;
+        const body = `${approver.displayName || "An officer"} approved "${transaction.description}".`;
 
-      // 1. In-App Notification (Targeted specifically to the submitter)
-      await NotificationService.createInAppNotification({
-        organizationId: organization._id,
-        recipientUserId: transaction.submittedBy ? transaction.submittedBy.toString() : null,
-        title,
-        message: body,
-        type: isFinalApproval ? "blockchain" : "info",
-        io,
-      });
+        // 1. In-App Notification (Targeted specifically to the submitter)
+        await ctx.runOnce("in_app", () =>
+          NotificationService.createInAppNotification({
+            organizationId: organization._id,
+            recipientUserId: transaction.submittedBy ? transaction.submittedBy.toString() : null,
+            title,
+            message: body,
+            type: isFinalApproval ? "blockchain" : "info",
+            io,
+          })
+        );
 
-      // 2. Push Notification to Submitter
-      if (transaction.submittedBy) {
-        await NotificationService.sendPush([transaction.submittedBy.toString()], {
-          title,
-          body,
-          category: "transactions",
-          channelId: "chainbudget-approvals",
-          data: {
-            txId: transaction._id.toString(),
-            screen: "TransactionDetail",
-          },
-        });
-      }
-    });
+        // 2. Push Notification to Submitter
+        if (transaction.submittedBy) {
+          const submitterId = transaction.submittedBy.toString();
+          await ctx.runOnce(`push:${submitterId}`, () =>
+            NotificationService.sendPush([submitterId], {
+              title,
+              body,
+              category: "transactions",
+              channelId: "chainbudget-approvals",
+              data: {
+                txId: transaction._id.toString(),
+                screen: "TransactionDetail",
+              },
+            })
+          );
+        }
+      },
+      { idempotencyKey }
+    );
   }
 
   /**
    * Event: DAO Proposal Created
    */
   static notifyDaoProposalCreated({ proposal, creator, organization, memberUserIds = [], io = null }) {
-    return notificationQueue.enqueue("dao_proposal_created", async () => {
-      const title = `New DAO Proposal: ${proposal.title}`;
-      const body = `${creator.displayName || "A member"} submitted a new budget proposal in ${organization.name}.`;
+    const idempotencyKey = proposal?._id ? `dao_proposal:${proposal._id}` : undefined;
+    return notificationQueue.enqueue(
+      "dao_proposal_created",
+      async (ctx) => {
+        const title = `New DAO Proposal: ${proposal.title}`;
+        const body = `${creator.displayName || "A member"} submitted a new budget proposal in ${organization.name}.`;
 
-      // 1. In-App Notification
-      await NotificationService.createInAppNotification({
-        organizationId: organization._id,
-        title,
-        message: body,
-        type: "system",
-        io,
-      });
+        // 1. In-App Notification
+        await ctx.runOnce("in_app", () =>
+          NotificationService.createInAppNotification({
+            organizationId: organization._id,
+            title,
+            message: body,
+            type: "system",
+            io,
+          })
+        );
 
-      // 2. Push Notification to Org Members
-      if (memberUserIds.length > 0) {
-        await NotificationService.sendPush(memberUserIds, {
-          title,
-          body,
-          category: "daoProposals",
-          channelId: "chainbudget-dao",
-          data: {
-            proposalId: proposal._id.toString(),
-            screen: "DAO",
-          },
-        });
-      }
-    });
+        // 2. Push Notification to Org Members (idempotent per member)
+        for (const memberId of memberUserIds) {
+          await ctx.runOnce(`push:${memberId}`, () =>
+            NotificationService.sendPush([memberId], {
+              title,
+              body,
+              category: "daoProposals",
+              channelId: "chainbudget-dao",
+              data: {
+                proposalId: proposal._id.toString(),
+                screen: "DAO",
+              },
+            })
+          );
+        }
+      },
+      { idempotencyKey }
+    );
   }
 
   /**
@@ -282,20 +313,24 @@ class NotificationService {
   static notifyChatMessage({ orgId, orgName, sender, content, recipientUserIds = [] }) {
     if (!recipientUserIds || recipientUserIds.length === 0) return;
 
-    return notificationQueue.enqueue("chat_message", async () => {
+    return notificationQueue.enqueue("chat_message", async (ctx) => {
       const senderName = sender?.displayName || "A member";
       const preview = content.length > 80 ? `${content.substring(0, 77)}...` : content;
 
-      await NotificationService.sendPush(recipientUserIds, {
-        title: orgName || "Organization Chat",
-        body: `${senderName}: ${preview}`,
-        category: "chatMentions",
-        channelId: "chainbudget-chat",
-        data: {
-          orgId: orgId.toString(),
-          screen: "OrgChat",
-        },
-      });
+      for (const recipientId of recipientUserIds) {
+        await ctx.runOnce(`push:${recipientId}`, () =>
+          NotificationService.sendPush([recipientId], {
+            title: orgName || "Organization Chat",
+            body: `${senderName}: ${preview}`,
+            category: "chatMentions",
+            channelId: "chainbudget-chat",
+            data: {
+              orgId: orgId.toString(),
+              screen: "OrgChat",
+            },
+          })
+        );
+      }
     });
   }
 
@@ -326,62 +361,76 @@ class NotificationService {
       });
     }
 
-    return notificationQueue.enqueue("org_application_decision", async () => {
-      let title = `Organization Update: ${orgName}`;
-      let body = applicantMessage || "Your organization application status has changed.";
+    const idempotencyKey = application?._id
+      ? `org_app_decision:${application._id}:${decision}:${application.status}`
+      : undefined;
 
-      if (decision === "approve") {
-        title = `Organization Verified: ${orgName}`;
-        body =
-          applicantMessage ||
-          `"${orgName}" has been verified and provisioned on ChainBudget.`;
-      } else if (decision === "needs_info") {
-        title = `Action Required: ${orgName}`;
-        body =
-          applicantMessage ||
-          "Please update your organization application with the requested information.";
-      } else if (decision === "reject") {
-        title = `Application Not Approved: ${orgName}`;
-      }
+    return notificationQueue.enqueue(
+      "org_application_decision",
+      async (ctx) => {
+        let title = `Organization Update: ${orgName}`;
+        let body = applicantMessage || "Your organization application status has changed.";
 
-      if (organization && organization._id) {
-        await NotificationService.createInAppNotification({
-          organizationId: organization._id,
-          recipientUserId: applicantId,
-          title,
-          message: body,
-          type: "system",
-          io,
-        });
-      }
+        if (decision === "approve") {
+          title = `Organization Verified: ${orgName}`;
+          body =
+            applicantMessage ||
+            `"${orgName}" has been verified and provisioned on ChainBudget.`;
+        } else if (decision === "needs_info") {
+          title = `Action Required: ${orgName}`;
+          body =
+            applicantMessage ||
+            "Please update your organization application with the requested information.";
+        } else if (decision === "reject") {
+          title = `Application Not Approved: ${orgName}`;
+        }
 
-      if (applicantId) {
-        await NotificationService.sendPush([applicantId], {
-          title,
-          body,
-          category: "securityAlerts",
-          channelId: "chainbudget-system",
-          data: {
-            applicationId: String(application._id),
-            organizationId: organization ? String(organization._id) : undefined,
-            screen: "CreateOrganization",
-          },
-        });
-      }
+        if (organization && organization._id) {
+          await ctx.runOnce("in_app", () =>
+            NotificationService.createInAppNotification({
+              organizationId: organization._id,
+              recipientUserId: applicantId,
+              title,
+              message: body,
+              type: "system",
+              io,
+            })
+          );
+        }
 
-      const email = application.contact && application.contact.email;
-      if (email) {
-        const html = `
-          <div style="font-family:Arial,sans-serif;max-width:520px">
-            <h2>${escapeHtml(title)}</h2>
-            <p>${escapeHtml(body)}</p>
-            <p style="font-size:12px;color:#666">Application ID: ${escapeHtml(
-              String(application._id)
-            )} · Status: ${escapeHtml(String(application.status))}</p>
-          </div>`;
-        await sendEmail(email, `ChainBudget — ${title}`, html);
-      }
-    });
+        if (applicantId) {
+          await ctx.runOnce(`push:${applicantId}`, () =>
+            NotificationService.sendPush([applicantId], {
+              title,
+              body,
+              category: "securityAlerts",
+              channelId: "chainbudget-system",
+              data: {
+                applicationId: String(application._id),
+                organizationId: organization ? String(organization._id) : undefined,
+                screen: "CreateOrganization",
+              },
+            })
+          );
+        }
+
+        const email = application.contact && application.contact.email;
+        if (email) {
+          await ctx.runOnce(`email:${email}`, () => {
+            const html = `
+              <div style="font-family:Arial,sans-serif;max-width:520px">
+                <h2>${escapeHtml(title)}</h2>
+                <p>${escapeHtml(body)}</p>
+                <p style="font-size:12px;color:#666">Application ID: ${escapeHtml(
+                  String(application._id)
+                )} · Status: ${escapeHtml(String(application.status))}</p>
+              </div>`;
+            return sendEmail(email, `ChainBudget — ${title}`, html);
+          });
+        }
+      },
+      { idempotencyKey }
+    );
   }
 }
 

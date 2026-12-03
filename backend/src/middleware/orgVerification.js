@@ -41,8 +41,10 @@ async function resolveOrganization(req) {
  * Rules:
  * - "verified": Access granted.
  * - "legacy_unverified":
- *     - If ORG_VERIFICATION_ENFORCE_LEGACY is "true", returns 403 Forbidden.
- *     - Otherwise, permits request during grace period and sets X-Org-Verification header.
+ *     - Enforced by default (L-30): returns 403 Forbidden unless
+ *       ORG_VERIFICATION_ENFORCE_LEGACY is explicitly set to "false".
+ *     - When explicitly set to "false", permits request during migration grace period
+ *       and sets X-Org-Verification header.
  * - "revoked": Returns 403 Forbidden with revocation reason.
  * - "pending" or missing: Returns 403 Forbidden.
  */
@@ -62,7 +64,8 @@ async function requireVerifiedOrg(req, res, next) {
   }
 
   if (status === "legacy_unverified") {
-    const enforceLegacy = process.env.ORG_VERIFICATION_ENFORCE_LEGACY === "true";
+    // L-30: Enforce legacy org verification by default; require explicit opt-out ("false")
+    const enforceLegacy = process.env.ORG_VERIFICATION_ENFORCE_LEGACY !== "false";
     if (enforceLegacy) {
       return res.status(403).json({
         error: "ORGANIZATION_VERIFICATION_REQUIRED",

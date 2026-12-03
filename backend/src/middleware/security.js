@@ -45,6 +45,52 @@ const keyExportRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// L-04: Dedicated rate limiters for AI, uploads, feedback, key challenge, and SBT minting
+const aiRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30,
+  keyGenerator: (req) => req.user?._id?.toString() || req.ip,
+  message: { error: "Too many AI requests. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const uploadRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  keyGenerator: (req) => req.user?._id?.toString() || req.ip,
+  message: { error: "Too many file upload requests. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const feedbackRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  keyGenerator: (req) => req.user?._id?.toString() || req.ip,
+  message: { error: "Too many feedback submissions. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const keyChallengeRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5,
+  keyGenerator: (req) => req.user?._id?.toString() || req.ip,
+  message: { error: "Too many key export challenge requests. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const mintSbtRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5,
+  keyGenerator: (req) => req.user?._id?.toString() || req.ip,
+  message: { error: "Too many SBT mint requests. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 /**
  * ── Stateless Cryptographic CSRF Protection (Horizontally Scalable) ──
  * 
@@ -224,6 +270,11 @@ module.exports = {
   verifyRateLimiter,
   generalRateLimiter,
   keyExportRateLimiter,
+  aiRateLimiter,
+  uploadRateLimiter,
+  feedbackRateLimiter,
+  keyChallengeRateLimiter,
+  mintSbtRateLimiter,
   csrfProtection,
   csrfTokenEndpoint,
   generateCSRFToken,

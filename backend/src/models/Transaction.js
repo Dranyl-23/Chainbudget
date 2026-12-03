@@ -17,7 +17,6 @@ const TransactionSchema = new mongoose.Schema(
     },
     type: { type: String, enum: ["income", "expense"], required: true },
     isHighValue: { type: Boolean, default: false },
-    isApproved: { type: Boolean, default: false }, // Level 1/2 DAO approvals
     approvalCount: { type: Number, default: 0 },
     executed: { type: Boolean, default: false },   // Transferred on-chain
     isEscrow: { type: Boolean, default: false },   // Is it a smart contract escrow?
@@ -50,10 +49,10 @@ const TransactionSchema = new mongoose.Schema(
     documentUrl: { type: String },
     documentHash: { type: String }, // Hash of uploaded document
 
-    // Approval state
+    // Approval state (L-25: dead "cancelled" status removed)
     status: {
       type: String,
-      enum: ["requested", "pending_approval", "approved", "rejected", "cancelled"],
+      enum: ["requested", "pending_approval", "approved", "rejected"],
       default: "pending_approval",
     },
     approvalDeadline: { type: Number }, // Unix timestamp (seconds) after which EIP-712 approvals expire

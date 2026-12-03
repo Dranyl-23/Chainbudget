@@ -13,6 +13,55 @@ const { sendEmail } = require("../services/email");
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const INVITE_BASE_URL = process.env.WEB_APP_URL || "https://chainbudget.vercel.app";
 
+// L-09: Strict avatar URL allow-list; explicitly rejects SVG data URIs, http://, and arbitrary external hosts
+const DEFAULT_ALLOWED_AVATAR_HOSTS = [
+  "gateway.pinata.cloud",
+  "ipfs.io",
+  "lh3.googleusercontent.com",
+  "avatars.githubusercontent.com",
+  "res.cloudinary.com",
+];
+const SAFE_RASTER_DATA_URI_RE =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const MAX_AVATAR_DATA_URI_LENGTH = 2_200_000;
+
+function getAllowedAvatarHosts() {
+  const extra = (process.env.ALLOWED_AVATAR_HOSTS || "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  return new Set([...DEFAULT_ALLOWED_AVATAR_HOSTS, ...extra]);
+}
+
+function isAllowedAvatarUrl(avatarUrl) {
+  if (typeof avatarUrl !== "string") return false;
+  const trimmed = avatarUrl.trim();
+  if (trimmed === "") return true;
+  if (trimmed.length > MAX_AVATAR_DATA_URI_LENGTH) return false;
+
+  // Reject any SVG data URI or non-raster data URI
+  if (trimmed.toLowerCase().startsWith("data:")) {
+    return SAFE_RASTER_DATA_URI_RE.test(trimmed);
+  }
+
+  // Allow relative same-origin signed /uploads/... paths without traversal
+  if (trimmed.startsWith("/uploads/")) {
+    if (trimmed.includes("..") || trimmed.includes("\\") || /\s/.test(trimmed)) return false;
+    return true;
+  }
+
+  // Only allow HTTPS on explicitly allow-listed image hosts (no http://, javascript:, or arbitrary hosts)
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    return getAllowedAvatarHosts().has(host);
+  } catch {
+    return false;
+  }
+}
+
 /// GET /api/users/invitations — List pending officer consent invitations for current user (L-28)
 router.get("/invitations", authenticate, async (req, res) => {
   try {
@@ -295,18 +344,11 @@ router.put("/me", authenticate, async (req, res) => {
 
     if (displayName !== undefined) user.displayName = displayName;
     if (avatarUrl !== undefined) {
-      const isValidAvatarUrl = typeof avatarUrl === 'string' && (
-        avatarUrl === '' ||
-        avatarUrl.startsWith('data:image/') ||
-        avatarUrl.startsWith('https://gateway.pinata.cloud/ipfs/') ||
-        avatarUrl.startsWith('https://ipfs.io/ipfs/') ||
-        avatarUrl.startsWith('https://') ||
-        avatarUrl.startsWith('http://') ||
-        avatarUrl.startsWith('/uploads/') ||
-        /^https?:\/\/[^/]+\/uploads\//.test(avatarUrl)
-      );
-      if (!isValidAvatarUrl) {
-        return res.status(400).json({ error: 'Invalid avatar URL. Must be an IPFS, HTTPS, or image data URL.' });
+      if (!isAllowedAvatarUrl(avatarUrl)) {
+        return res.status(400).json({
+          error:
+            "Invalid avatar URL. Must be empty, a signed /uploads/ path, a PNG/JPEG/WebP/GIF data URI, or an HTTPS URL on an allowed image host.",
+        });
       }
       user.avatarUrl = avatarUrl;
     }
@@ -761,4 +803,5 @@ async function sendPushNotifications(userIds, title, body, data = {}) {
 
 module.exports = router;
 module.exports.sendPushNotifications = sendPushNotifications;
+module.exports.isAllowedAvatarUrl = isAllowedAvatarUrl;
 

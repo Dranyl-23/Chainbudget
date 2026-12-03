@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const Feedback = require("../models/Feedback");
 const { authenticate } = require("../middleware/auth");
+const { feedbackRateLimiter } = require("../middleware/security");
 const { sendEmail, escapeHtml } = require("../services/email");
 
 /**
@@ -9,7 +10,7 @@ const { sendEmail, escapeHtml } = require("../services/email");
  * @desc    Submit user or tester feedback / bug report
  * @access  Private
  */
-router.post("/", authenticate, async (req, res) => {
+router.post("/", authenticate, feedbackRateLimiter, async (req, res) => {
   try {
     const {
       organizationId,

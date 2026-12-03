@@ -1,31 +1,29 @@
 # Gitleaks Configuration — ChainBudgets
+# Phase 6 (L-40): Narrowed allowlist — never blanket-ignore *.json, scripts/, 32-byte hex keys, or mongodb+srv URIs.
 title = "ChainBudgets Gitleaks Secret Detection"
 
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Ignore example template files, test fixtures, documentation, and build artifacts"
+description = "Strictly scoped non-secret templates, lockfiles, compiled ABIs, docs, and test fixtures"
 paths = [
-  '''(?i)\.env\.example$''',
-  '''(?i)tests?/.*''',
-  '''(?i)test/.*''',
-  '''(?i)package-lock\.json$''',
-  '''(?i)artifacts/.*''',
-  '''(?i).*\.md$''',
-  '''(?i)assets/.*''',
-  '''(?i)mobile/assets/.*''',
-  '''(?i)backend/scripts/.*''',
-  '''(?i)contracts/scripts/.*''',
-  '''(?i).*\.json$''',
+  '''(?i)(^|/)\.env\.example$''',
+  '''(?i)(^|/)package-lock\.json$''',
+  '''(?i)^contracts/artifacts/.*''',
+  '''(?i)^contracts/cache/.*''',
+  '''(?i)^backend/src/lib/(ChainBudget|ChainBudgetDAO|ChainBudgetTreasury|OrgRegistry)\.json$''',
+  '''(?i)^frontend/src/lib/(ChainBudget|ChainBudgetDAO|ChainBudgetTreasury)\.json$''',
+  '''(?i)^backend/tests/.*''',
+  '''(?i)^contracts/test/.*''',
+  '''(?i)^mobile/assets/.*''',
+  '''(?i)\.md$''',
 ]
 
 regexes = [
-  '''0x[a-fA-F0-9]{64}''', # Local mock private key hashes in test files
-  '''0x[a-fA-F0-9]{40}''', # Ethereum addresses
-  '''your_[a-zA-Z0-9_]+_here''', # Template placeholders
-  '''mongodb\+srv://.*''',
+  '''0x[a-fA-F0-9]{40}''', # Public EVM contract/wallet addresses (20 bytes, NOT 32-byte private keys)
+  '''your_[a-zA-Z0-9_]+_here''', # Explicit .env.example template placeholders
   '''https://api\.amoy\.polygonscan\.com/api''',
   '''https://rpc-amoy\.polygon\.technology''',
-  '''<[^>]+>''', # Documentation placeholders like <0x...your_key>
+  '''<[^>]+>''', # Documentation placeholders like <db_password>
 ]

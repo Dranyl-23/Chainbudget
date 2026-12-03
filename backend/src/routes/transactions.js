@@ -933,16 +933,13 @@ router.post("/:id/release-escrow", authenticate, async (req, res) => {
       });
     }
 
-    // SC-04: Accept mobile's `signature` field or `payeeSig` and validate evidence before mutating state
+    // SC-04 / M-20: On-chain payee confirmation ALWAYS requires the payee's cryptographic signature.
+    // recordOffchainPayeeConfirmation has been removed; disputes go through Multisig Safe resolveEscrowDispute.
     const payeeSig = req.body?.payeeSig || req.body?.signature;
-    const rawEvidenceURI = typeof req.body?.evidenceURI === "string" ? req.body.evidenceURI.trim() : "";
-    const safeEvidenceURI = /^(https:\/\/|http:\/\/|ipfs:\/\/)/i.test(rawEvidenceURI)
-      ? rawEvidenceURI
-      : (txn.documentUrl && /^(https:\/\/|http:\/\/|ipfs:\/\/|\/uploads\/)/i.test(txn.documentUrl) ? txn.documentUrl : "");
 
-    if (txn.onChainTxId && isSupplier && !payeeSig && !safeEvidenceURI) {
+    if (txn.onChainTxId && isSupplier && !payeeSig) {
       return res.status(400).json({
-        error: "Payee cryptographic signature or verified delivery proof (evidenceURI / attached receipt) is required to release on-chain escrow."
+        error: "Payee cryptographic wallet signature (payeeSig / signature) is required to release on-chain escrow."
       });
     }
 
@@ -964,25 +961,18 @@ router.post("/:id/release-escrow", authenticate, async (req, res) => {
       });
     }
 
-    // Interact with smart contract via centralized nonce-queued signer (M-13, L-20)
+    // Interact with smart contract via centralized nonce-queued signer (M-13, L-20, M-20)
     let blockchainTxHash = null;
     if (claimedTxn.onChainTxId && process.env.CONTRACT_ADDRESS && process.env.BACKEND_WALLET_PRIVATE_KEY) {
       try {
         let escrowResult = null;
         if (isOrgAdmin) {
           escrowResult = await releaseEscrowOnChain(claimedTxn.onChainTxId, { mode: "payer" });
-        } else if (isSupplier) {
-          if (payeeSig) {
-            escrowResult = await releaseEscrowOnChain(claimedTxn.onChainTxId, {
-              mode: "payee_signature",
-              payeeSig,
-            });
-          } else {
-            escrowResult = await releaseEscrowOnChain(claimedTxn.onChainTxId, {
-              mode: "payee_evidence",
-              evidenceURI: safeEvidenceURI,
-            });
-          }
+        } else if (isSupplier && payeeSig) {
+          escrowResult = await releaseEscrowOnChain(claimedTxn.onChainTxId, {
+            mode: "payee_signature",
+            payeeSig,
+          });
         }
         if (escrowResult && !escrowResult.skipped && escrowResult.blockchainTxHash) {
           blockchainTxHash = escrowResult.blockchainTxHash;

@@ -72,12 +72,18 @@ async function verifyAsgardeoJWT(token) {
   const asgardeoBase =
     process.env.ASGARDEO_BASE_URL || "https://api.asgardeo.io/t/orgs3xfu";
   const expectedIssuer = `${asgardeoBase}/oauth2/token`;
-  const clientId = process.env.ASGARDEO_CLIENT_ID;
+  const clientId = typeof process.env.ASGARDEO_CLIENT_ID === "string" ? process.env.ASGARDEO_CLIENT_ID.trim() : "";
+
+  // L-03: Always enforce audience verification; fail closed if ASGARDEO_CLIENT_ID is unset.
+  if (!clientId) {
+    console.warn("[auth] JWT rejected: ASGARDEO_CLIENT_ID is not configured for audience validation");
+    return null;
+  }
 
   const verifyOptions = {
     algorithms: ["RS256"],
     issuer: expectedIssuer,
-    ...(clientId ? { audience: clientId } : {}),
+    audience: clientId,
   };
 
   try {
@@ -333,18 +339,43 @@ const attachUser = async (req, res, next) => {
 
 const authenticate = [checkJwt, attachUser];
 
-/** Optional authentication: attaches req.user if a valid token is provided, otherwise proceeds as guest */
+/**
+ * L-02: Optional authentication — attaches req.user if a valid token is provided,
+ * otherwise silently proceeds as guest and calls next() exactly once without sending 401.
+ */
 const optionalAuthenticate = async (req, res, next) => {
-  const token = extractToken(req);
-  if (!token) {
-    return next();
+  try {
+    const token = extractToken(req);
+    if (!token) {
+      return next();
+    }
+
+    // Strategy 1: ChainBudget mobile JWT (HS256)
+    const cbPayload = verifyInternalJWT(token);
+    if (cbPayload && cbPayload.sub) {
+      const user = await User.findById(cbPayload.sub);
+      if (user && user.isActive) {
+        req.auth = { ...cbPayload, _source: "chainbudget" };
+        req.user = user;
+      }
+      return next();
+    }
+
+    // Strategy 2: Asgardeo RS256 JWT
+    if (token.includes(".")) {
+      const asgardeoPayload = await verifyAsgardeoJWT(token);
+      if (asgardeoPayload && asgardeoPayload.sub) {
+        const user = await User.findOne({ asgardeoId: asgardeoPayload.sub });
+        if (user && user.isActive) {
+          req.auth = { ...asgardeoPayload, _source: "asgardeo" };
+          req.user = user;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[auth] optionalAuthenticate ignored token error:", err.message);
   }
-  checkJwt(req, res, (jwtErr) => {
-    if (jwtErr) return next();
-    attachUser(req, res, (attachErr) => {
-      next();
-    });
-  });
+  return next();
 };
 
 const requireRole = (maxLevel) => async (req, res, next) => {

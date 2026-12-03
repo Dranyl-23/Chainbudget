@@ -8,9 +8,12 @@ import "@openzeppelin/contracts/utils/Strings.sol";
 
 /// @title ChainBudget Membership SBT
 /// @notice A Soulbound Token (non-transferable NFT) issued to verified members of organizations.
-/// @dev Supports multi-organization membership (1 SBT per organization per member wallet).
+/// @dev Phase 6 hardening (D-2 / C-05):
+///      - Admin `owner()` (Multisig Safe) controls relayer assignment and ownership transfer.
+///      - Dedicated `relayer` can mint and revoke SBTs for daily backend automation.
 contract MembershipSBT is ERC721, Ownable2Step {
     uint256 private _nextTokenId;
+    address public relayer;
 
     // Mapping from token ID to organization ID
     mapping(uint256 => string) public tokenOrgIds;
@@ -21,40 +24,70 @@ contract MembershipSBT is ERC721, Ownable2Step {
     // User's token ID per organization: user => orgId => tokenId
     mapping(address => mapping(string => uint256)) public userOrgTokenId;
 
+    event RelayerUpdated(address indexed previousRelayer, address indexed newRelayer);
     event MembershipMinted(address indexed to, uint256 indexed tokenId, string orgId);
     event MembershipRevoked(address indexed from, uint256 indexed tokenId, string orgId);
 
-    constructor(address initialOwner) 
-        ERC721("ChainBudget Member", "CB-SBT") 
-        Ownable(initialOwner) 
-    {}
+    modifier onlyRelayerOrOwner() {
+        require(
+            msg.sender == relayer || msg.sender == owner(),
+            "MembershipSBT: caller is not relayer or owner"
+        );
+        _;
+    }
+
+    constructor(address initialOwner, address initialRelayer)
+        ERC721("ChainBudget Member", "CB-SBT")
+        Ownable(initialOwner)
+    {
+        require(initialOwner != address(0), "MembershipSBT: zero initial owner");
+        require(initialRelayer != address(0), "MembershipSBT: zero initial relayer");
+        relayer = initialRelayer;
+        emit RelayerUpdated(address(0), initialRelayer);
+    }
+
+    function setRelayer(address newRelayer) external onlyOwner {
+        require(newRelayer != address(0), "MembershipSBT: zero relayer address");
+        address prev = relayer;
+        relayer = newRelayer;
+        emit RelayerUpdated(prev, newRelayer);
+    }
+
+    function clearRelayer() external onlyOwner {
+        address prev = relayer;
+        relayer = address(0);
+        emit RelayerUpdated(prev, address(0));
+    }
 
     /// @notice Mints a new Soulbound Token to the member's wallet for a specific organization
-    /// @param to The wallet address of the member
-    /// @param orgId The ID of the organization
-    /// @return tokenId The ID of the newly minted token
-    function mintMembership(address to, string memory orgId) external onlyOwner returns (uint256) {
+    function mintMembership(address to, string memory orgId)
+        external
+        onlyRelayerOrOwner
+        returns (uint256)
+    {
         require(to != address(0), "MembershipSBT: zero address");
         require(bytes(orgId).length > 0, "MembershipSBT: empty orgId");
-        require(!hasOrgMembership[to][orgId], "MembershipSBT: user already holds SBT for this organization");
-        
+        require(
+            !hasOrgMembership[to][orgId],
+            "MembershipSBT: user already holds SBT for this organization"
+        );
+
         uint256 tokenId = _nextTokenId++;
-        _safeMint(to, tokenId);
-        
         tokenOrgIds[tokenId] = orgId;
         hasOrgMembership[to][orgId] = true;
         userOrgTokenId[to][orgId] = tokenId;
-        
+
         emit MembershipMinted(to, tokenId, orgId);
-        
+        _safeMint(to, tokenId);
+
         return tokenId;
     }
 
     /// @notice Revokes a membership token (burns it)
-    function revokeMembership(uint256 tokenId) external onlyOwner {
+    function revokeMembership(uint256 tokenId) external onlyRelayerOrOwner {
         string memory orgId = tokenOrgIds[tokenId];
         address tokenOwner = ownerOf(tokenId);
-        
+
         hasOrgMembership[tokenOwner][orgId] = false;
         delete userOrgTokenId[tokenOwner][orgId];
         delete tokenOrgIds[tokenId];
@@ -70,14 +103,18 @@ contract MembershipSBT is ERC721, Ownable2Step {
     }
 
     /// @notice Override transfer function to enforce Soulbound (non-transferable) behavior
-    /// @dev Blocks transfers unless it is minting (from == address(0)) or burning (to == address(0))
-    function _update(address to, uint256 tokenId, address auth) internal virtual override returns (address) {
+    function _update(address to, uint256 tokenId, address auth)
+        internal
+        virtual
+        override
+        returns (address)
+    {
         address from = _ownerOf(tokenId);
-        
+
         if (from != address(0) && to != address(0)) {
             revert("MembershipSBT: This token is soulbound and cannot be transferred.");
         }
-        
+
         return super._update(to, tokenId, auth);
     }
 
@@ -86,25 +123,37 @@ contract MembershipSBT is ERC721, Ownable2Step {
         _requireOwned(tokenId);
         string memory orgId = tokenOrgIds[tokenId];
         string memory tokenIdStr = Strings.toString(tokenId);
-        
-        string memory svg = string(abi.encodePacked(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400" style="background: linear-gradient(135deg, #4F46E5, #06B6D4); border-radius: 20px; font-family: sans-serif; color: white;">',
-            '<rect width="100%" height="100%" rx="20" fill="none"/>',
-            '<text x="20" y="40" font-size="20" font-weight="bold" fill="white">ChainBudget</text>',
-            '<text x="20" y="70" font-size="14" fill="#E0E7FF">Verified Member SBT</text>',
-            '<text x="20" y="160" font-size="12" fill="#E0E7FF">Token ID</text>',
-            '<text x="20" y="185" font-size="20" font-weight="bold" fill="white">#', tokenIdStr, '</text>',
-            '<text x="20" y="240" font-size="12" fill="#E0E7FF">Organization</text>',
-            '<text x="20" y="265" font-size="16" font-weight="bold" fill="white">', orgId, '</text>',
-            '<text x="20" y="360" font-size="10" fill="#E0E7FF">Non-Transferable (Soulbound)</text>',
-            '</svg>'
-        ));
 
-        string memory json = string(abi.encodePacked(
-            '{"name": "ChainBudget Membership #', tokenIdStr, '",',
-            '"description": "A Soulbound Digital ID representing active membership in a ChainBudget organization.",',
-            '"image": "data:image/svg+xml;base64,', Base64.encode(bytes(svg)), '"}'
-        ));
+        string memory svg = string(
+            abi.encodePacked(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400" style="background: linear-gradient(135deg, #4F46E5, #06B6D4); border-radius: 20px; font-family: sans-serif; color: white;">',
+                '<rect width="100%" height="100%" rx="20" fill="none"/>',
+                '<text x="20" y="40" font-size="20" font-weight="bold" fill="white">ChainBudget</text>',
+                '<text x="20" y="70" font-size="14" fill="#E0E7FF">Verified Member SBT</text>',
+                '<text x="20" y="160" font-size="12" fill="#E0E7FF">Token ID</text>',
+                '<text x="20" y="185" font-size="20" font-weight="bold" fill="white">#',
+                tokenIdStr,
+                "</text>",
+                '<text x="20" y="240" font-size="12" fill="#E0E7FF">Organization</text>',
+                '<text x="20" y="265" font-size="16" font-weight="bold" fill="white">',
+                orgId,
+                "</text>",
+                '<text x="20" y="360" font-size="10" fill="#E0E7FF">Non-Transferable (Soulbound)</text>',
+                "</svg>"
+            )
+        );
+
+        string memory json = string(
+            abi.encodePacked(
+                '{"name": "ChainBudget Membership #',
+                tokenIdStr,
+                '",',
+                '"description": "A Soulbound Digital ID representing active membership in a ChainBudget organization.",',
+                '"image": "data:image/svg+xml;base64,',
+                Base64.encode(bytes(svg)),
+                '"}'
+            )
+        );
 
         return string(abi.encodePacked("data:application/json;base64,", Base64.encode(bytes(json))));
     }

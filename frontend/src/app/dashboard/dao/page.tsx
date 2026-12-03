@@ -11,6 +11,10 @@ import { createAuthenticatedSocket } from "@/lib/socket";
 import { readScopedCache, writeScopedCache } from "@/lib/cache";
 import TableSkeleton from "@/components/TableSkeleton";
 import { getErrorMessage } from "@/lib/utils";
+import { ethers } from "ethers";
+import { getProvider } from "@/lib/wallet";
+import { DAO_CONTRACT_ADDRESS } from "@/lib/config";
+import ChainBudgetDAOABI from "@/lib/ChainBudgetDAO.json";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 interface UserOrgRef {
@@ -46,8 +50,13 @@ interface Proposal {
   title: string;
   description: string;
   amount: number;
-  status: "active" | "passed" | "rejected" | "executed";
+  status: "active" | "passed" | "rejected" | "executed" | "cancelled";
   endTime: string;
+  executableAfter?: string;
+  quorumSnapshot?: number;
+  executionTarget?: string | null;
+  executionValueWei?: string;
+  executionTxHash?: string | null;
   creator: ProposalCreator;
   blockchainProposalId?: number;
   yesVotes?: number;
@@ -74,9 +83,9 @@ interface AiInsightData {
   cons?: string[];
 }
 
-function formatDeadline(endTime?: string) {
+function formatDeadline(endTime: string | undefined, nowMs: number) {
   if (!endTime) return null;
-  const diff = new Date(endTime).getTime() - Date.now();
+  const diff = new Date(endTime).getTime() - nowMs;
   if (diff <= 0) return "Voting closed";
   const days = Math.floor(diff / (1000 * 60 * 60 * 24));
   const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
@@ -89,6 +98,7 @@ function formatDeadline(endTime?: string) {
 export default function DAOGovernancePage() {
   const { user, activeOrgId, isConnected } = useAuth();
   const userId = user?.id;
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [loading, setLoading] = useState(true);
   const [votingOn, setVotingOn] = useState<string | null>(null);
@@ -97,7 +107,9 @@ export default function DAOGovernancePage() {
   const [formData, setFormData] = useState({
     title: "",
     description: "",
-    amount: ""
+    amount: "",
+    executionTarget: "",
+    executionValuePol: "",
   });
   const [activeFilter, setActiveFilter] = useState("active");
   const [searchQuery, setSearchQuery] = useState("");
@@ -113,6 +125,14 @@ export default function DAOGovernancePage() {
 
   // Treasury balance for AI analysis (fetched once per org)
   const [treasuryBalance, setTreasuryBalance] = useState<number>(0);
+
+  // Keep render-time clock pure while updating countdowns every 30 seconds
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => clearInterval(interval);
+  }, []);
 
   const handleFilterChange = (status: string) => {
     setActiveFilter(status);
@@ -155,16 +175,20 @@ export default function DAOGovernancePage() {
 
     let isCancelled = false;
 
-    const cached = readScopedCache<Proposal[]>("session", "dao", userId, activeOrgId);
-    if (cached) {
-      setProposals(cached);
-      setLoading(false);
-    } else {
-      setProposals([]);
-      setLoading(true);
-    }
+    const loadProposals = async (hydrateCache = false) => {
+      if (hydrateCache) {
+        await Promise.resolve();
+        if (isCancelled) return;
+        const cached = readScopedCache<Proposal[]>("session", "dao", userId, activeOrgId);
+        if (cached) {
+          setProposals(cached);
+          setLoading(false);
+        } else {
+          setProposals([]);
+          setLoading(true);
+        }
+      }
 
-    const loadProposals = async () => {
       try {
         const res = await api.get<ProposalsResponse>("/dao/proposals", {
           params: { orgId: activeOrgId },
@@ -186,7 +210,7 @@ export default function DAOGovernancePage() {
       }
     };
 
-    loadProposals();
+    void loadProposals(true);
 
     // H-05: Authenticate socket via short-lived single-use ticket (no session JWT in JS)
     const socket = createAuthenticatedSocket();
@@ -197,7 +221,7 @@ export default function DAOGovernancePage() {
 
     socket.on("dao_vote_updated", () => {
       if (!isCancelled) {
-        loadProposals();
+        void loadProposals(false);
       }
     });
 
@@ -293,12 +317,60 @@ export default function DAOGovernancePage() {
     const p = proposalToExecute;
     setExecutingId(p._id);
     try {
-      await api.post(`/dao/proposals/${p._id}/execute`);
-      toast.success("Proposal executed successfully! 🎉");
+      let executionTxHash: string | undefined;
+
+      // D-3: If proposal is anchored on-chain and DAO contract is configured, execute on-chain first
+      if (p.blockchainProposalId && DAO_CONTRACT_ADDRESS && ethers.isAddress(DAO_CONTRACT_ADDRESS)) {
+        const provider = getProvider();
+        if (!provider) {
+          toast.error("Please connect MetaMask to execute this on-chain DAO proposal.");
+          return;
+        }
+        const signer = await provider.getSigner();
+        const daoContract = new ethers.Contract(
+          DAO_CONTRACT_ADDRESS,
+          ChainBudgetDAOABI.abi,
+          signer
+        );
+        const tx = await daoContract.executeProposal(p.blockchainProposalId);
+        const receipt = await tx.wait();
+        executionTxHash = receipt?.hash || tx.hash;
+      }
+
+      await api.post(`/dao/proposals/${p._id}/execute`, {
+        ...(executionTxHash ? { executionTxHash } : {}),
+      });
+      toast.success("Proposal executed successfully!");
       setProposalToExecute(null);
       await refreshProposals();
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "Failed to execute proposal."));
+    } finally {
+      setExecutingId(null);
+    }
+  };
+
+  const handleCancelProposal = async (p: Proposal) => {
+    setExecutingId(p._id);
+    try {
+      if (p.blockchainProposalId && DAO_CONTRACT_ADDRESS && ethers.isAddress(DAO_CONTRACT_ADDRESS)) {
+        const provider = getProvider();
+        if (provider) {
+          const signer = await provider.getSigner();
+          const daoContract = new ethers.Contract(
+            DAO_CONTRACT_ADDRESS,
+            ChainBudgetDAOABI.abi,
+            signer
+          );
+          const tx = await daoContract.cancelProposal(p.blockchainProposalId);
+          await tx.wait();
+        }
+      }
+      await api.post(`/dao/proposals/${p._id}/cancel`);
+      toast.success("Proposal cancelled.");
+      await refreshProposals();
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, "Failed to cancel proposal."));
     } finally {
       setExecutingId(null);
     }
@@ -309,15 +381,36 @@ export default function DAOGovernancePage() {
     if (!activeOrgId) return;
     setIsSubmitting(true);
     try {
+      const targetTrimmed = formData.executionTarget.trim();
+      let executionValueWei = "0";
+      if (targetTrimmed) {
+        if (!ethers.isAddress(targetTrimmed)) {
+          toast.error("Execution target must be a valid EVM address.");
+          return;
+        }
+        if (formData.executionValuePol.trim()) {
+          executionValueWei = ethers.parseEther(formData.executionValuePol.trim()).toString();
+        }
+      }
+
       const res = await api.post<CreateProposalResponse>("/dao/proposals", {
         orgId: activeOrgId,
         title: formData.title.trim(),
         description: formData.description.trim(),
-        amount: Number(formData.amount)
+        amount: Number(formData.amount),
+        ...(targetTrimmed
+          ? { executionTarget: targetTrimmed, executionValueWei }
+          : {}),
       });
       setProposals((prev) => [res.data.proposal, ...prev]);
       setShowCreateModal(false);
-      setFormData({ title: "", description: "", amount: "" });
+      setFormData({
+        title: "",
+        description: "",
+        amount: "",
+        executionTarget: "",
+        executionValuePol: "",
+      });
       toast.success("Proposal created successfully!");
     } catch (err: unknown) {
       toast.error(getErrorMessage(err, "Failed to create proposal"));
@@ -370,7 +463,7 @@ export default function DAOGovernancePage() {
       </div>
 
       {/* ── Segmented Control & Search Bar ── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[#121215] p-2 rounded-xl border border-zinc-800">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-surface p-2 rounded-xl border border-zinc-800">
         {/* Segmented Filter Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto p-0.5 custom-scrollbar">
           {[
@@ -421,7 +514,7 @@ export default function DAOGovernancePage() {
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredProposals.length === 0 ? (
-              <div className="col-span-full py-16 text-center bg-[#121215] rounded-xl border border-zinc-800 p-8">
+              <div className="col-span-full py-16 text-center bg-surface rounded-xl border border-zinc-800 p-8">
                 <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto mb-3 text-zinc-500">
                   <Vote className="w-5 h-5" />
                 </div>
@@ -447,7 +540,7 @@ export default function DAOGovernancePage() {
                 return (
                   <div 
                     key={p._id} 
-                    className="bg-[#121215] border border-zinc-800 hover:border-zinc-700 p-4.5 rounded-xl transition-all shadow-xs flex flex-col justify-between group"
+                    className="bg-surface border border-zinc-800 hover:border-zinc-700 p-4.5 rounded-xl transition-all shadow-xs flex flex-col justify-between group"
                   >
                     <div>
                       {/* Status + On-chain pill */}
@@ -483,10 +576,10 @@ export default function DAOGovernancePage() {
                       </p>
 
                       {/* Deadline */}
-                      {formatDeadline(p.endTime) && (
+                      {formatDeadline(p.endTime, nowMs) && (
                         <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 mb-3 bg-zinc-900 border border-zinc-800 px-2.5 py-1 rounded-md w-fit">
                           <Clock className="w-3 h-3 text-zinc-500" />
-                          <span>{formatDeadline(p.endTime)}</span>
+                          <span>{formatDeadline(p.endTime, nowMs)}</span>
                         </div>
                       )}
 
@@ -539,15 +632,33 @@ export default function DAOGovernancePage() {
                         <Sparkles className="w-3.5 h-3.5 text-zinc-400" /> AI Risk Analysis
                       </button>
 
-                      {/* Execute Button for Passed proposals */}
+                      {/* Execute / Delay / Cancel Buttons for Passed or Active proposals */}
                       {p.status === "passed" && canCreate && (
+                        <>
+                          {p.executableAfter && new Date(p.executableAfter).getTime() > nowMs ? (
+                            <div className="bg-amber-500/10 border border-amber-500/20 text-amber-300 text-center py-1.5 px-2.5 rounded-lg text-[11px] font-medium">
+                              24h Safe veto delay active ({formatDeadline(p.executableAfter, nowMs)})
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => handleExecute(p)}
+                              disabled={executingId === p._id}
+                              className="w-full py-2 px-4 rounded-lg btn-primary text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                            >
+                              <Zap className="w-3.5 h-3.5" />
+                              {executingId === p._id ? "Executing..." : "Execute Proposal"}
+                            </button>
+                          )}
+                        </>
+                      )}
+
+                      {(p.status === "active" || p.status === "passed") && canCreate && (
                         <button
-                          onClick={() => handleExecute(p)}
+                          onClick={() => handleCancelProposal(p)}
                           disabled={executingId === p._id}
-                          className="w-full py-2 px-4 rounded-lg btn-primary text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                          className="w-full py-1.5 px-3 rounded-lg bg-zinc-900 hover:bg-rose-500/10 text-zinc-400 hover:text-rose-300 border border-zinc-800 hover:border-rose-500/30 text-[11px] font-medium transition-all cursor-pointer"
                         >
-                          <Zap className="w-3.5 h-3.5" />
-                          {executingId === p._id ? "Executing..." : "Execute Proposal"}
+                          Cancel Proposal
                         </button>
                       )}
 
@@ -588,7 +699,7 @@ export default function DAOGovernancePage() {
             <div className="flex justify-center mt-6 w-full">
               <button
                 onClick={() => setVisibleCount((prev) => prev + 6)}
-                className="px-5 py-2 rounded-lg border border-zinc-800 bg-[#121215] hover:bg-zinc-800 text-zinc-300 hover:text-white transition-all font-medium text-xs flex items-center gap-2 cursor-pointer"
+                className="px-5 py-2 rounded-lg border border-zinc-800 bg-surface hover:bg-zinc-800 text-zinc-300 hover:text-white transition-all font-medium text-xs flex items-center gap-2 cursor-pointer"
               >
                 Load More Proposals
               </button>
@@ -601,7 +712,7 @@ export default function DAOGovernancePage() {
       {showCreateModal && (
         <Portal>
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#121215] rounded-2xl shadow-2xl border border-zinc-800 w-full max-w-lg p-5 md:p-6 overflow-hidden flex flex-col text-white" style={{ maxHeight: "90vh" }}>
+            <div className="bg-surface rounded-2xl shadow-2xl border border-zinc-800 w-full max-w-lg p-5 md:p-6 overflow-hidden flex flex-col text-white" style={{ maxHeight: "90vh" }}>
               <div className="flex items-center justify-between mb-4 border-b border-zinc-800 pb-3">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-300">
@@ -664,6 +775,38 @@ export default function DAOGovernancePage() {
                   />
                 </div>
 
+                <div className="border-t border-zinc-800 pt-3 space-y-2.5">
+                  <p className="text-[11px] text-zinc-400 font-medium">
+                    Optional On-Chain Execution Target (Allow-Listed by Multisig Safe)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        Target Contract / Address
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.executionTarget}
+                        onChange={(e) => setFormData({ ...formData, executionTarget: e.target.value })}
+                        className="input font-mono text-xs"
+                        placeholder="0x... (optional)"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                        On-Chain Value (POL)
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.executionValuePol}
+                        onChange={(e) => setFormData({ ...formData, executionValuePol: e.target.value })}
+                        className="input font-mono text-xs"
+                        placeholder="0.0 (optional)"
+                      />
+                    </div>
+                  </div>
+                </div>
+
                 <div className="pt-3 flex justify-end gap-2 mt-auto border-t border-zinc-800">
                   <button
                     type="button"
@@ -691,7 +834,7 @@ export default function DAOGovernancePage() {
       {showAiModal && (
         <Portal>
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#121215] rounded-2xl shadow-2xl border border-zinc-800 w-full max-w-lg p-5 md:p-6 overflow-hidden flex flex-col text-white" style={{ maxHeight: "90vh" }}>
+            <div className="bg-surface rounded-2xl shadow-2xl border border-zinc-800 w-full max-w-lg p-5 md:p-6 overflow-hidden flex flex-col text-white" style={{ maxHeight: "90vh" }}>
               <div className="flex items-center justify-between mb-4 border-b border-zinc-800 pb-3">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-300">
@@ -750,7 +893,7 @@ export default function DAOGovernancePage() {
 
                     {/* Pros & Cons */}
                     <div className="grid grid-cols-2 gap-2.5">
-                      <div className="bg-emerald-500/[0.04] border border-emerald-500/20 p-3 rounded-lg">
+                      <div className="bg-emerald-500/4 border border-emerald-500/20 p-3 rounded-lg">
                         <h4 className="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" /> Pros
                         </h4>
@@ -762,7 +905,7 @@ export default function DAOGovernancePage() {
                           ))}
                         </ul>
                       </div>
-                      <div className="bg-rose-500/[0.04] border border-rose-500/20 p-3 rounded-lg">
+                      <div className="bg-rose-500/4 border border-rose-500/20 p-3 rounded-lg">
                         <h4 className="text-[11px] font-semibold text-rose-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
                           <AlertTriangle className="w-3.5 h-3.5" /> Cons
                         </h4>
@@ -789,7 +932,7 @@ export default function DAOGovernancePage() {
       {pendingVote && (
         <Portal>
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/80 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#121215] rounded-xl shadow-xl border border-zinc-800 w-full max-w-sm p-5 flex flex-col gap-3.5 text-white">
+            <div className="bg-surface rounded-xl shadow-xl border border-zinc-800 w-full max-w-sm p-5 flex flex-col gap-3.5 text-white">
               <div className="flex items-center gap-3">
                 <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border ${
                   pendingVote.support 

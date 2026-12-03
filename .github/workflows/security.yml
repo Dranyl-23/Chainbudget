@@ -74,6 +74,36 @@ jobs:
         working-directory: ./${{ matrix.project }}
         run: npm ci --ignore-scripts || npm install --ignore-scripts
 
-      - name: Run npm audit
+      - name: Run npm audit (blocking on high/critical)
         working-directory: ./${{ matrix.project }}
-        run: npm audit --audit-level=high || true
+        run: npm audit --audit-level=high --omit=dev
+
+  solidity-static-analysis:
+    name: Solidity Static Analysis (Slither + Solhint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./contracts
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+      - run: npm ci
+      - name: Solidity lint (solhint)
+        run: npx --yes solhint 'contracts/*.sol'
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Slither & solc-select
+        run: |
+          pip install --quiet slither-analyzer solc-select
+          solc-select install 0.8.26
+          solc-select use 0.8.26
+      - name: Run Slither (fail on high/medium)
+        run: slither . --filter-paths "node_modules|mocks" --fail-medium --solc-args "--evm-version cancun"

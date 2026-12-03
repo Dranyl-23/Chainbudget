@@ -8,6 +8,8 @@
     "test": "hardhat test",
     "deploy:local": "hardhat run scripts/deploy.js --network hardhat",
     "deploy:amoy": "hardhat run scripts/deploy.js --network amoy",
+    "deploy:amoy-multisig": "hardhat run scripts/deploy-testnet-multisig.js --network amoy",
+    "deploy:polygon": "hardhat run scripts/deploy.js --network polygon",
     "node": "hardhat node",
     "clean": "hardhat clean"
   },

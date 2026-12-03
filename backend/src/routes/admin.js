@@ -552,27 +552,38 @@ router.post("/org-applications/:id/review", async (req, res) => {
           await founder.save();
         }
 
-        // Non-blocking Founder SBT minting
+        // Non-blocking Founder SBT minting with L-23 failure persistence for retry
         if (founder.walletAddress) {
           setImmediate(async () => {
             try {
-              const tokenId = await mintSBT(
-                founder.walletAddress,
-                createdOrg._id.toString()
-              );
-              if (tokenId) {
-                await User.updateOne(
-                  {
-                    _id: founder._id,
-                    "memberships.organization": createdOrg._id,
-                  },
-                  {
-                    $set: {
-                      "memberships.$.hasSBT": true,
-                      "memberships.$.sbtTokenId": tokenId,
-                    },
-                  }
+              const sbtModule = require("../utils/sbtMinter");
+              if (typeof sbtModule.mintSBTWithPersistence === "function") {
+                await sbtModule.mintSBTWithPersistence({
+                  userId: founder._id,
+                  walletAddress: founder.walletAddress,
+                  orgId: createdOrg._id,
+                  UserModel: User,
+                });
+              } else {
+                const tokenId = await mintSBT(
+                  founder.walletAddress,
+                  createdOrg._id.toString()
                 );
+                if (tokenId) {
+                  await User.updateOne(
+                    {
+                      _id: founder._id,
+                      "memberships.organization": createdOrg._id,
+                    },
+                    {
+                      $set: {
+                        "memberships.$.hasSBT": true,
+                        "memberships.$.sbtTokenId": tokenId,
+                        "memberships.$.sbtStatus": "minted",
+                      },
+                    }
+                  );
+                }
               }
             } catch (sbtErr) {
               console.warn("[admin:approve] Founder SBT mint failed:", sbtErr.message);

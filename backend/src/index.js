@@ -174,55 +174,24 @@ async function broadcastOrgOnline(orgId) {
 app.set("getOrgOnlineUsers", (orgId) => redisService.getOrgOnlineUsersSync(orgId));
 app.set("getOrgOnlineUsersAsync", (orgId) => redisService.getOrgOnlineUsers(orgId));
 
+const { createSocketSession } = require("./utils/socketRoomManager");
+
 io.on("connection", async (socket) => {
   console.log("Client connected via WebSocket:", socket.id, "user:", socket.userId, "source:", socket.authSource);
 
-  let mongoUserId = null;
-  const userOrgIds = new Set();
-
-  async function bindUserToSocket(userId, authSource) {
-    if (!userId) return;
-    socket.userId = userId;
-    socket.authSource = authSource;
-    socket.join(`user:${userId}`);
-
-    // Load org memberships from DB using the correct identifier per auth source
-    try {
-      const User = require("./models/User");
-      let user;
-      if (authSource === "chainbudget" || authSource === "ticket") {
-        // Mobile JWT or short-lived browser ticket: userId is a MongoDB _id
-        user = await User.findById(userId).select("_id memberships").lean();
-      } else {
-        // Browser cookie/Asgardeo JWT: userId is an Asgardeo sub
-        user = await User.findOne({ asgardeoId: userId }).select("_id memberships").lean();
-      }
-      if (user) {
-        mongoUserId = user._id.toString();
-        socket.mongoUserId = mongoUserId;
-        socket.join(`user:${mongoUserId}`);
-
-        // Track socket connection for this user
-        if (!userActiveSockets.has(mongoUserId)) {
-          userActiveSockets.set(mongoUserId, new Set());
-        }
-        userActiveSockets.get(mongoUserId).add(socket.id);
-
-        if (user.memberships) {
-          for (const m of user.memberships.filter((m) => m.isActive)) {
-            const orgId = (m.organization?._id || m.organization).toString();
-            userOrgIds.add(orgId);
-            socket.join(`org:${orgId}`);
-            await redisService.addOrgOnlineUser(orgId, mongoUserId);
-            void broadcastOrgOnline(orgId);
-          }
-        }
-        socket.emit("authenticated", { userId: mongoUserId });
-      }
-    } catch (err) {
-      console.error("[socket:bindUserToSocket]", err);
-    }
-  }
+  const User = require("./models/User");
+  const {
+    bindUserToSocket,
+    leaveCurrentRoomsAndPresence,
+    getMongoUserId,
+    userOrgIds,
+  } = createSocketSession({
+    socket,
+    User,
+    redisService,
+    userActiveSockets,
+    broadcastOrgOnline,
+  });
 
   if (socket.userId) {
     void bindUserToSocket(socket.userId, socket.authSource);
@@ -252,6 +221,7 @@ io.on("connection", async (socket) => {
   socket.on("join_org", async (orgId) => {
     if (orgId) {
       const strOrgId = orgId.toString();
+      const mongoUserId = getMongoUserId();
       let isAuthorized = userOrgIds.has(strOrgId);
 
       if (!isAuthorized && mongoUserId) {
@@ -307,6 +277,7 @@ io.on("connection", async (socket) => {
       const strOrgId = orgId.toString();
       socket.leave(`org:${strOrgId}`);
       userOrgIds.delete(strOrgId);
+      const mongoUserId = getMongoUserId();
       if (mongoUserId) {
         await redisService.removeOrgOnlineUser(strOrgId, mongoUserId);
         await broadcastOrgOnline(strOrgId);
@@ -316,20 +287,7 @@ io.on("connection", async (socket) => {
 
   socket.on("disconnect", async () => {
     console.log("Client disconnected:", socket.id);
-    if (mongoUserId) {
-      const userSockets = userActiveSockets.get(mongoUserId);
-      if (userSockets) {
-        userSockets.delete(socket.id);
-        if (userSockets.size === 0) {
-          userActiveSockets.delete(mongoUserId);
-          // User is offline across all tabs / devices
-          for (const orgId of userOrgIds) {
-            await redisService.removeOrgOnlineUser(orgId, mongoUserId);
-            await broadcastOrgOnline(orgId);
-          }
-        }
-      }
-    }
+    await leaveCurrentRoomsAndPresence();
   });
 });
 
@@ -363,33 +321,12 @@ app.use(cors({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
-// GAP-18: Safe MongoDB operator ($ and .) sanitizer that does not reassign req.query getter
-function sanitizeMongoObject(obj) {
-  if (!obj || typeof obj !== "object") return;
-  for (const key of Object.keys(obj)) {
-    if (key.startsWith("$") || key.includes(".")) {
-      delete obj[key];
-    } else if (typeof obj[key] === "object") {
-      sanitizeMongoObject(obj[key]);
-    }
-  }
-}
+// L-11: Express 5-compatible MongoDB operator ($ and .) sanitizer (shadows req.query getter)
+const { mongoSanitizeMiddleware } = require("./middleware/sanitize");
+app.use(mongoSanitizeMiddleware);
 
-app.use((req, res, next) => {
-  if (req.body && typeof req.body === "object") sanitizeMongoObject(req.body);
-  if (req.params && typeof req.params === "object") sanitizeMongoObject(req.params);
-  if (req.query && typeof req.query === "object") {
-    try {
-      sanitizeMongoObject(req.query);
-    } catch (_) {}
-  }
-  next();
-});
-
-// ── Static file serving for uploaded receipts & avatars ─────────────────────
-const os = require("os");
-app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
-app.use("/uploads", express.static(path.join(os.tmpdir(), "uploads")));
+// M-05: Signed URL handler for private local fallback uploads (no unauthenticated static directory)
+app.use("/uploads", uploadRoutes.createSignedUploadsHandler());
 
 // ── Security Middleware ───────────────────────────────────────────────────────
 // Apply general rate limiting to all API routes

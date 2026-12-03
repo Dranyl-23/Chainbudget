@@ -8,48 +8,45 @@ import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 /// @title ChainBudgetTreasury
-/// @notice A gasless multi-signature treasury for organizations.
-/// @dev Verifies EIP-712 off-chain signatures to execute on-chain transfers with emergency pause controls.
+/// @notice Gasless EIP-712 multi-signature treasury for organizations.
+/// @dev Phase 6 hardening (D-2 / C-05):
+///      - Initial owner (Multisig Safe) is explicitly configured in the constructor.
+///      - `executeWithSignatures` is permissionless for any relayer carrying >= requiredApprovals
+///        valid unique EIP-712 signatures from active approvers (strictly zero relayer custody risk).
+///      - OpenZeppelin `ECDSA.recover` rejects malleable high-s signatures and zero-address recoveries.
 contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard {
     using ECDSA for bytes32;
 
-    // ────────────────────────────────────────────────────────────────────────
-    // State
-    // ────────────────────────────────────────────────────────────────────────
-    
+    uint256 public constant MAX_APPROVERS = 50;
+
     uint256 public requiredApprovals;
-    
+
     mapping(address => bool) public isApprover;
     address[] public approvers;
-    
-    // To prevent double-spending, we record which transactions have been executed
+
+    // Replay protection per off-chain transaction ID
     mapping(string => bool) public executedTransactions;
 
     bytes32 private constant APPROVAL_TYPEHASH = keccak256(
         "Approval(string action,string txId,string amount,string description,address to,uint256 amountWei,uint256 deadline)"
     );
 
-    // ────────────────────────────────────────────────────────────────────────
-    // Events
-    // ────────────────────────────────────────────────────────────────────────
-    
     event VaultDeposited(address indexed sender, uint256 amount);
     event TransactionExecuted(string indexed txId, address indexed to, uint256 amount);
     event ApproverAdded(address indexed approver);
     event ApproverRemoved(address indexed approver);
     event RequiredApprovalsUpdated(uint256 newRequired);
 
-    // ────────────────────────────────────────────────────────────────────────
-    // Constructor
-    // ────────────────────────────────────────────────────────────────────────
-    
-    constructor(address[] memory _initialApprovers, uint256 _requiredApprovals) 
-        Ownable(msg.sender)
-        EIP712("ChainBudget", "1") 
-    {
+    constructor(
+        address[] memory _initialApprovers,
+        uint256 _requiredApprovals,
+        address _initialOwner
+    ) Ownable(_initialOwner) EIP712("ChainBudget", "1") {
+        require(_initialOwner != address(0), "Treasury: zero initial owner");
         require(_requiredApprovals > 0, "Treasury: required approvals must be > 0");
         require(_initialApprovers.length >= _requiredApprovals, "Treasury: not enough approvers");
-        
+        require(_initialApprovers.length <= MAX_APPROVERS, "Treasury: too many approvers");
+
         requiredApprovals = _requiredApprovals;
 
         for (uint256 i = 0; i < _initialApprovers.length; i++) {
@@ -57,7 +54,6 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
         }
     }
 
-    // Accept deposits
     receive() external payable whenNotPaused {
         emit VaultDeposited(msg.sender, msg.value);
     }
@@ -65,10 +61,6 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
     function getVaultBalance() external view returns (uint256) {
         return address(this).balance;
     }
-
-    // ────────────────────────────────────────────────────────────────────────
-    // Emergency Controls (Pausable)
-    // ────────────────────────────────────────────────────────────────────────
 
     function pause() external onlyOwner {
         _pause();
@@ -78,26 +70,24 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
         _unpause();
     }
 
-    // ────────────────────────────────────────────────────────────────────────
-    // Gasless Multi-Sig Execution
-    // ────────────────────────────────────────────────────────────────────────
-    
-    /// @notice Executes a transaction by verifying multiple EIP-712 signatures off-chain.
-    /// @dev Called by the backend (relayer) paying the gas.
+    /// @notice Executes a transfer after verifying >= requiredApprovals unique EIP-712 approver signatures.
     function executeWithSignatures(
         string memory action,
         string memory txId,
         string memory amountStr,
-        uint256 amountWei, // Actual uint256 amount to transfer
+        uint256 amountWei,
         string memory description,
         address payable to,
         uint256 deadline,
         bytes[] calldata signatures
     ) external nonReentrant whenNotPaused {
+        require(bytes(txId).length > 0, "Treasury: empty txId");
+        require(amountWei > 0, "Treasury: amount must be > 0");
         require(block.timestamp <= deadline, "Treasury: signature expired");
         require(!executedTransactions[txId], "Treasury: Transaction already executed");
         require(to != address(0), "Treasury: zero address recipient");
         require(signatures.length >= requiredApprovals, "Treasury: Not enough signatures provided");
+        require(signatures.length <= MAX_APPROVERS, "Treasury: too many signatures");
         require(address(this).balance >= amountWei, "Treasury: Insufficient vault balance");
 
         bytes32 digest = _buildApprovalDigest(
@@ -113,13 +103,12 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
         );
         _verifyApproverSignatures(digest, signatures);
 
-        // Execute the transfer
+        // Checks-Effects-Interactions: mark executed and emit before transferring funds
         executedTransactions[txId] = true;
-        
+        emit TransactionExecuted(txId, to, amountWei);
+
         (bool success, ) = to.call{value: amountWei}("");
         require(success, "Treasury: MATIC transfer failed");
-
-        emit TransactionExecuted(txId, to, amountWei);
     }
 
     function _buildApprovalDigest(
@@ -149,6 +138,7 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
         uint256 validSignatureCount = 0;
 
         for (uint256 i = 0; i < signatures.length; i++) {
+            // ECDSA.recover strictly enforces low-s (anti-malleability) and valid v
             address recovered = ECDSA.recover(hash, signatures[i]);
 
             if (isApprover[recovered]) {
@@ -167,22 +157,24 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
             }
         }
 
-        require(validSignatureCount >= requiredApprovals, "Treasury: Not enough valid unique signatures from approvers");
+        require(
+            validSignatureCount >= requiredApprovals,
+            "Treasury: Not enough valid unique signatures from approvers"
+        );
     }
 
-    // ────────────────────────────────────────────────────────────────────────
-    // Management
-    // ────────────────────────────────────────────────────────────────────────
-    
     function addApprover(address approver) external onlyOwner {
         _addApprover(approver);
     }
 
     function removeApprover(address approver) external onlyOwner {
         require(isApprover[approver], "Treasury: not an approver");
-        require(approvers.length - 1 >= requiredApprovals, "Treasury: cannot remove, would drop below required approvals");
+        require(
+            approvers.length - 1 >= requiredApprovals,
+            "Treasury: cannot remove, would drop below required approvals"
+        );
         isApprover[approver] = false;
-        
+
         for (uint256 i = 0; i < approvers.length; i++) {
             if (approvers[i] == approver) {
                 approvers[i] = approvers[approvers.length - 1];
@@ -207,6 +199,7 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
     function _addApprover(address approver) internal {
         require(approver != address(0), "Treasury: zero address");
         require(!isApprover[approver], "Treasury: already an approver");
+        require(approvers.length < MAX_APPROVERS, "Treasury: too many approvers");
         isApprover[approver] = true;
         approvers.push(approver);
         emit ApproverAdded(approver);

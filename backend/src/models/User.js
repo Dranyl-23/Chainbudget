@@ -63,6 +63,15 @@ const UserSchema = new mongoose.Schema(
         joinedAt: { type: Date, default: Date.now },
         hasSBT: { type: Boolean, default: false },
         sbtTokenId: { type: String },
+        // L-23: Persisted SBT mint status and retry metadata
+        sbtStatus: {
+          type: String,
+          enum: ["none", "pending", "minted", "failed"],
+          default: "none",
+        },
+        sbtAttempts: { type: Number, default: 0 },
+        sbtLastError: { type: String, maxlength: 500 },
+        sbtLastAttemptAt: { type: Date },
       },
     ],
 

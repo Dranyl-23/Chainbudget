@@ -1,10 +1,9 @@
 /**
- * Tests: Escrow Dual-Release & Relayer Verification
+ * Tests: Escrow Two-Party Release & Cryptographic Payee Signature Verification (M-20 / H-14)
  *
- * Verifies that the escrow release routes correctly call:
- *  - releaseEscrow (for payer/admin approval)
- *  - releaseEscrowWithPayeeSignature or recordOffchainPayeeConfirmation (for payee confirmation)
- *  - Properly coordinates tx1 and tx2 and returns valid blockchain transaction hashes.
+ * Verifies that escrow release routes strictly enforce maker-checker separation
+ * and require cryptographic payee signatures (`releaseEscrowWithPayeeSignature`)
+ * rather than forged off-chain owner confirmations (`recordOffchainPayeeConfirmation` removed).
  *
  * Run: node --test tests/escrow.route.test.js
  */
@@ -13,120 +12,80 @@
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
+const ChainBudgetABI = require("../src/lib/ChainBudget.json");
+const { releaseEscrowOnChain } = require("../src/services/blockchain");
 
-describe("Escrow Two-Party Route & Dual-Release Relayer", () => {
-
-  /**
-   * Simulates the escrow release logic in transactions.js.
-   */
-  async function simulateRelease({ isOrgAdmin, isSupplier, contract, onChainTxId, payeeSig, evidenceURI }) {
-    let blockchainTxHash = null;
-
-    if (isOrgAdmin && !isSupplier) {
-      const tx = await contract.releaseEscrow(onChainTxId);
-      const receipt = await tx.wait();
-      blockchainTxHash = receipt.hash;
-    } else if (isSupplier && !isOrgAdmin) {
-      let tx;
-      if (payeeSig) {
-        tx = await contract.releaseEscrowWithPayeeSignature(onChainTxId, payeeSig);
-      } else {
-        const uri = evidenceURI || `chainbudget://escrow/release/${onChainTxId}`;
-        tx = await contract.recordOffchainPayeeConfirmation(onChainTxId, uri);
-      }
-      const receipt = await tx.wait();
-      blockchainTxHash = receipt.hash;
-    } else {
-      // Admin is acting as both payer and payee
-      const tx1 = await contract.releaseEscrow(onChainTxId);
-      await tx1.wait();
-      let tx2;
-      if (payeeSig) {
-        tx2 = await contract.releaseEscrowWithPayeeSignature(onChainTxId, payeeSig);
-      } else {
-        const uri = evidenceURI || `chainbudget://escrow/release/${onChainTxId}`;
-        tx2 = await contract.recordOffchainPayeeConfirmation(onChainTxId, uri);
-      }
-      const receipt = await tx2.wait();
-      blockchainTxHash = receipt.hash;
+describe("Escrow Two-Party Route & M-20 Cryptographic Payee Enforcement", () => {
+  async function simulateRelease({ isOrgAdmin, isSupplier, contract, onChainTxId, payeeSig }) {
+    if (isOrgAdmin && isSupplier) {
+      throw new Error("Maker-checker violation: submitter cannot hold both payer and payee roles");
     }
 
-    return blockchainTxHash;
+    if (isOrgAdmin) {
+      const tx = await contract.releaseEscrow(onChainTxId);
+      const receipt = await tx.wait();
+      return receipt.hash;
+    }
+
+    if (isSupplier) {
+      if (!payeeSig) {
+        throw new Error("Payee cryptographic wallet signature is required");
+      }
+      const tx = await contract.releaseEscrowWithPayeeSignature(onChainTxId, payeeSig);
+      const receipt = await tx.wait();
+      return receipt.hash;
+    }
+
+    throw new Error("Unauthorized");
   }
 
-  it("admin dual-release executes with signature without ReferenceError and returns tx2 hash", async () => {
-    let releaseEscrowCalled = false;
-    let payeeSigCalled = false;
-
-    const mockContract = {
-      async releaseEscrow(txId) {
-        releaseEscrowCalled = true;
-        return {
-          async wait() {
-            return { hash: "0xtx1-release-hash" };
-          },
-        };
-      },
-      async releaseEscrowWithPayeeSignature(txId, sig) {
-        payeeSigCalled = true;
-        return {
-          async wait() {
-            return { hash: "0xtx2-payee-sig-hash" };
-          },
-        };
-      },
-    };
-
-    let hash;
-    await assert.doesNotReject(async () => {
-      hash = await simulateRelease({
-        isOrgAdmin: true,
-        isSupplier: true,
-        contract: mockContract,
-        onChainTxId: 42,
-        payeeSig: "0xdeadbeef12345678",
-      });
-    });
-
-    assert.equal(releaseEscrowCalled, true, "releaseEscrow must be called");
-    assert.equal(payeeSigCalled, true, "releaseEscrowWithPayeeSignature must be called");
-    assert.equal(hash, "0xtx2-payee-sig-hash", "blockchainTxHash must be from tx2.wait()");
+  it("M-20: ChainBudget ABI removes recordOffchainPayeeConfirmation and exposes timeout refund + Safe dispute resolution", () => {
+    const fnNames = ChainBudgetABI.abi
+      .filter((item) => item.type === "function")
+      .map((item) => item.name);
+    assert.ok(
+      !fnNames.includes("recordOffchainPayeeConfirmation"),
+      "recordOffchainPayeeConfirmation must be removed from ChainBudget ABI"
+    );
+    assert.ok(fnNames.includes("releaseEscrowWithPayeeSignature"));
+    assert.ok(fnNames.includes("refundExpiredEscrow"));
+    assert.ok(fnNames.includes("resolveEscrowDispute"));
   });
 
-  it("admin dual-release executes with offchain evidence without ReferenceError and returns tx2 hash", async () => {
-    let releaseEscrowCalled = false;
-    let evidenceCalled = false;
+  it("M-20: releaseEscrowOnChain rejects deprecated payee_evidence mode", async () => {
+    const origAddr = process.env.CONTRACT_ADDRESS;
+    const origKey = process.env.BACKEND_WALLET_PRIVATE_KEY;
+    process.env.CONTRACT_ADDRESS = "0x1111111111111111111111111111111111111111";
+    process.env.BACKEND_WALLET_PRIVATE_KEY = "0x" + "1".repeat(64);
+    try {
+      await assert.rejects(
+        () => releaseEscrowOnChain(1, { mode: "payee_evidence", evidenceURI: "ipfs://QmTest" }),
+        /recordOffchainPayeeConfirmation has been removed/i
+      );
+      await assert.rejects(
+        () => releaseEscrowOnChain(1, { mode: "payee_signature", payeeSig: null }),
+        /payeeSig is required/i
+      );
+    } finally {
+      if (origAddr === undefined) delete process.env.CONTRACT_ADDRESS;
+      else process.env.CONTRACT_ADDRESS = origAddr;
+      if (origKey === undefined) delete process.env.BACKEND_WALLET_PRIVATE_KEY;
+      else process.env.BACKEND_WALLET_PRIVATE_KEY = origKey;
+    }
+  });
 
-    const mockContract = {
-      async releaseEscrow(txId) {
-        releaseEscrowCalled = true;
-        return {
-          async wait() {
-            return { hash: "0xtx1-release-hash" };
-          },
-        };
-      },
-      async recordOffchainPayeeConfirmation(txId, uri) {
-        evidenceCalled = true;
-        return {
-          async wait() {
-            return { hash: "0xtx2-evidence-hash" };
-          },
-        };
-      },
-    };
-
-    const hash = await simulateRelease({
-      isOrgAdmin: true,
-      isSupplier: true,
-      contract: mockContract,
-      onChainTxId: 42,
-      evidenceURI: "ipfs://QmDelivery123",
-    });
-
-    assert.equal(releaseEscrowCalled, true);
-    assert.equal(evidenceCalled, true);
-    assert.equal(hash, "0xtx2-evidence-hash");
+  it("H-14: blocks same actor acting as both payer and payee", async () => {
+    await assert.rejects(
+      () =>
+        simulateRelease({
+          isOrgAdmin: true,
+          isSupplier: true,
+          contract: {},
+          onChainTxId: 42,
+          payeeSig: "0xdeadbeef",
+        }),
+      /Maker-checker violation/
+    );
   });
 
   it("admin-only path (isOrgAdmin && !isSupplier) calls releaseEscrow only", async () => {
@@ -155,7 +114,7 @@ describe("Escrow Two-Party Route & Dual-Release Relayer", () => {
     assert.equal(hash, "0xadmin-only");
   });
 
-  it("supplier-only path calls releaseEscrowWithPayeeSignature and not releaseEscrow", async () => {
+  it("supplier-only path calls releaseEscrowWithPayeeSignature and rejects missing signature", async () => {
     let releaseEscrowCalled = false;
     let payeeSigCalled = false;
 
@@ -170,6 +129,18 @@ describe("Escrow Two-Party Route & Dual-Release Relayer", () => {
       },
     };
 
+    await assert.rejects(
+      () =>
+        simulateRelease({
+          isOrgAdmin: false,
+          isSupplier: true,
+          contract: mockContract,
+          onChainTxId: 10,
+          payeeSig: null,
+        }),
+      /cryptographic wallet signature is required/i
+    );
+
     const hash = await simulateRelease({
       isOrgAdmin: false,
       isSupplier: true,
@@ -177,34 +148,8 @@ describe("Escrow Two-Party Route & Dual-Release Relayer", () => {
       onChainTxId: 10,
       payeeSig: "0xsig123",
     });
-    assert.equal(releaseEscrowCalled, false, "releaseEscrow must NOT be called in supplier-only path");
+    assert.equal(releaseEscrowCalled, false);
     assert.equal(payeeSigCalled, true);
     assert.equal(hash, "0xpayee-sig");
   });
-
-  it("dual-release handles contract error and propagates it correctly", async () => {
-    const failingContract = {
-      async releaseEscrow() {
-        return {
-          async wait() { throw new Error("On-chain call reverted: already released"); },
-        };
-      },
-      async releaseEscrowWithPayeeSignature() {
-        return { async wait() { return { hash: "0xpayee" }; } };
-      },
-    };
-
-    await assert.rejects(
-      () => simulateRelease({
-        isOrgAdmin: true,
-        isSupplier: true,
-        contract: failingContract,
-        onChainTxId: 99,
-        payeeSig: "0xsig",
-      }),
-      { message: "On-chain call reverted: already released" },
-      "Contract errors must propagate so the caller can handle them"
-    );
-  });
 });
-

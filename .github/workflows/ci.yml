@@ -22,8 +22,8 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      - name: Lint (if configured)
-        run: npx eslint src/ --ext .js --max-warnings=0 || true
+      - name: Lint (ESLint flat config, blocking)
+        run: npm run lint
       - name: Run unit tests
         run: npm test
 
@@ -70,6 +70,19 @@ jobs:
         run: npx hardhat compile
       - name: Run tests
         run: npx hardhat test
+      - name: Solidity lint (solhint)
+        run: npx --yes solhint 'contracts/*.sol'
+      - name: Setup Python for Slither
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Slither & solc-select
+        run: |
+          pip install --quiet slither-analyzer solc-select
+          solc-select install 0.8.26
+          solc-select use 0.8.26
+      - name: Run Slither static analysis (fail on high/medium)
+        run: slither . --filter-paths "node_modules|mocks" --fail-medium --solc-args "--evm-version cancun"
 
   # ─── Mobile ─────────────────────────────────────────────────────────
   mobile:
@@ -86,8 +99,8 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
-      - name: TypeScript type-check
-        run: npx tsc --noEmit || true
+      - name: TypeScript type-check (blocking)
+        run: npx tsc --noEmit
 
   # ─── Static Application Security Testing (SAST) ─────────────────────
   sast:

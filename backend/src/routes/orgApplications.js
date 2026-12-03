@@ -315,12 +315,10 @@ router.post("/:id/contact/email/send", authenticate, writeLimiter, async (req, r
     const sent = await sendEmail(email, "ChainBudget — verify your organization email", html);
 
     if (!sent) {
-      if (process.env.NODE_ENV !== "production") {
-        // Local development without SMTP: surface the code in the server log only
-        console.warn(`[orgApplications] DEV ONLY — email code for application ${app._id}: ${code}`);
-      } else {
-        return res.status(502).json({ error: "We could not send the verification email. Please try again shortly." });
-      }
+      // L-08: Never log raw OTP codes to stdout/stderr, and fail closed regardless of NODE_ENV.
+      return res.status(502).json({
+        error: "We could not send the verification email. Please try again shortly.",
+      });
     }
 
     const now = new Date();

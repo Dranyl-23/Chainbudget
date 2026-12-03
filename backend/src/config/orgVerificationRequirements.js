@@ -71,9 +71,6 @@ const DOCUMENT_KINDS = {
   // ── Pillar 3: Signatory Identity (KYC) ──────────────────────────────────────
   rep_id_front: { label: "Valid Government or School ID (front)", mimes: IMAGE_MIMES, maxPerKind: 1, sensitive: true },
   rep_selfie_with_id: { label: "Selfie holding your ID", mimes: IMAGE_MIMES, maxPerKind: 1, sensitive: true },
-  treasurer_id: { label: "Treasurer Government / Institutional ID", mimes: IMAGE_MIMES, maxPerKind: 1, sensitive: true },
-  coach_id: { label: "Head Coach Valid ID", mimes: IMAGE_MIMES, maxPerKind: 1, sensitive: true },
-  lead_organizer_second_id: { label: "Lead Organizer Secondary Government ID", mimes: IMAGE_MIMES, maxPerKind: 1, sensitive: true },
 
   // ── Pillar 2: Signatory Authority / Resolutions ─────────────────────────────
   authorization_letter: { label: "Authorization letter / officer resolution", mimes: IMAGE_OR_PDF_MIMES, maxPerKind: 2 },

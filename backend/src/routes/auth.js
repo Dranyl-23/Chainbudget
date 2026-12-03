@@ -11,6 +11,8 @@ const {
   nonceRateLimiter,
   verifyRateLimiter,
   keyExportRateLimiter,
+  keyChallengeRateLimiter,
+  mintSbtRateLimiter,
   generateCSRFToken,
 } = require("../middleware/security");
 
@@ -382,8 +384,8 @@ router.get("/me", authenticate, async (req, res) => {
 /// This two-step flow ensures that anyone who obtains a stolen JWT alone cannot export keys —
 /// they would also need the user's private key to produce a valid signature.
 ///
-/// Rate limit: Protected by authenticate middleware.
-router.post("/keys/challenge", authenticate, async (req, res) => {
+/// Rate limit: Protected by authenticate middleware + keyChallengeRateLimiter (L-04).
+router.post("/keys/challenge", authenticate, keyChallengeRateLimiter, async (req, res) => {
   try {
     const user = await User.findById(req.user._id);
     if (!user) return res.status(404).json({ error: "User not found" });
@@ -696,19 +698,26 @@ router.post("/link-wallet", authenticate, verifyRateLimiter, async (req, res) =>
     authUser.lastLogin = new Date();
     await authUser.save();
 
-    // Auto-mint SBT for any active memberships
+    // Auto-mint SBT for any active memberships (L-23: persist failure state for retry)
     if (authUser.memberships && authUser.memberships.length > 0) {
-      const { mintSBT } = require("../utils/sbtMinter");
+      const { mintSBTWithPersistence } = require("../utils/sbtMinter");
       for (const membership of authUser.memberships) {
         if (membership.isActive && !membership.hasSBT) {
-          const txHash = await mintSBT(wallet, membership.organization.toString());
-          if (txHash) {
+          const result = await mintSBTWithPersistence({
+            userId: authUser._id,
+            walletAddress: wallet,
+            orgId: membership.organization,
+          });
+          if (result.ok) {
             membership.hasSBT = true;
-            membership.sbtTokenId = txHash; // We just store txHash for reference
+            membership.sbtTokenId = result.tokenId;
+            membership.sbtStatus = "minted";
+          } else {
+            membership.sbtStatus = "failed";
+            membership.sbtLastError = result.error;
           }
         }
       }
-      await authUser.save();
     }
 
     res.json({
@@ -742,34 +751,47 @@ router.post("/socket-ticket", authenticate, async (req, res) => {
 });
 
 /// POST /api/auth/mint-sbt
-/// Allows an existing user with a wallet to mint their SBT if they haven't already
-router.post("/mint-sbt", authenticate, async (req, res) => {
+/// Allows an existing user with a wallet to mint/retry their SBT if they haven't already.
+/// L-04: Protected by mintSbtRateLimiter. L-23: Persists failed attempts for retry.
+router.post("/mint-sbt", authenticate, mintSbtRateLimiter, async (req, res) => {
   try {
     if (!req.user.walletAddress) {
       return res.status(400).json({ error: "No primary wallet linked." });
     }
 
     let updated = false;
+    const failures = [];
     if (req.user.memberships && req.user.memberships.length > 0) {
-      const { mintSBT } = require("../utils/sbtMinter");
+      const { mintSBTWithPersistence } = require("../utils/sbtMinter");
       for (const membership of req.user.memberships) {
         if (membership.isActive && !membership.hasSBT) {
-          const txHash = await mintSBT(req.user.walletAddress, membership.organization.toString());
-          if (txHash) {
+          const result = await mintSBTWithPersistence({
+            userId: req.user._id,
+            walletAddress: req.user.walletAddress,
+            orgId: membership.organization,
+          });
+          if (result.ok) {
             membership.hasSBT = true;
-            membership.sbtTokenId = txHash;
+            membership.sbtTokenId = result.tokenId;
+            membership.sbtStatus = "minted";
+            membership.sbtLastError = "";
             updated = true;
+          } else {
+            membership.sbtStatus = "failed";
+            membership.sbtLastError = result.error;
+            failures.push({
+              organization: membership.organization.toString(),
+              error: result.error,
+            });
           }
         }
-      }
-      if (updated) {
-        await req.user.save();
       }
     }
 
     res.json({
       success: updated,
-      memberships: req.user.memberships
+      memberships: req.user.memberships,
+      ...(failures.length > 0 ? { failures } : {}),
     });
   } catch (err) {
     res.status(500).json({ error: process.env.NODE_ENV === "production" ? "Internal Server Error" : err.message });

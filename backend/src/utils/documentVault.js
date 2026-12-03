@@ -19,11 +19,14 @@ const crypto = require("crypto");
 const { getMasterKey } = require("./crypto");
 
 const ALGORITHM = "aes-256-gcm";
+const GCM_IV_BYTES = 12;
+const GCM_AUTH_TAG_BYTES = 16;
+const HKDF_SALT = Buffer.from("chainbudget:org-verification-docs:salt:v1", "utf8");
 const HKDF_INFO = "chainbudget:org-verification-docs:v1";
 
 function deriveDocumentKey(customSecret) {
   const master = getMasterKey(customSecret);
-  return Buffer.from(crypto.hkdfSync("sha256", master, Buffer.alloc(0), HKDF_INFO, 32));
+  return Buffer.from(crypto.hkdfSync("sha256", master, HKDF_SALT, HKDF_INFO, 32));
 }
 
 /**
@@ -35,11 +38,17 @@ function deriveDocumentKey(customSecret) {
 function encryptBuffer(plain, aad, customSecret) {
   if (!Buffer.isBuffer(plain)) throw new TypeError("encryptBuffer expects a Buffer");
   const key = deriveDocumentKey(customSecret);
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
+  const iv = crypto.randomBytes(GCM_IV_BYTES);
+  const cipher = crypto.createCipheriv(ALGORITHM, key, iv, {
+    authTagLength: GCM_AUTH_TAG_BYTES,
+  });
   cipher.setAAD(Buffer.from(String(aad), "utf8"));
   const data = Buffer.concat([cipher.update(plain), cipher.final()]);
-  return { iv: iv.toString("hex"), authTag: cipher.getAuthTag().toString("hex"), data };
+  const authTag = cipher.getAuthTag();
+  if (authTag.length !== GCM_AUTH_TAG_BYTES) {
+    throw new Error("Unexpected GCM authentication tag length");
+  }
+  return { iv: iv.toString("hex"), authTag: authTag.toString("hex"), data };
 }
 
 /**
@@ -49,10 +58,24 @@ function encryptBuffer(plain, aad, customSecret) {
  * @returns {Buffer}
  */
 function decryptBuffer(blob, aad, customSecret) {
+  if (!blob || typeof blob.iv !== "string" || typeof blob.authTag !== "string" || !Buffer.isBuffer(blob.data)) {
+    throw new Error("Invalid encrypted document blob");
+  }
+  const iv = Buffer.from(blob.iv, "hex");
+  const authTag = Buffer.from(blob.authTag, "hex");
+  if (iv.length !== GCM_IV_BYTES) {
+    throw new Error("Invalid document ciphertext: GCM IV must be 12 bytes");
+  }
+  if (authTag.length !== GCM_AUTH_TAG_BYTES) {
+    throw new Error("Invalid document ciphertext: GCM authentication tag must be 16 bytes");
+  }
+
   const key = deriveDocumentKey(customSecret);
-  const decipher = crypto.createDecipheriv(ALGORITHM, key, Buffer.from(blob.iv, "hex"));
+  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv, {
+    authTagLength: GCM_AUTH_TAG_BYTES,
+  });
   decipher.setAAD(Buffer.from(String(aad), "utf8"));
-  decipher.setAuthTag(Buffer.from(blob.authTag, "hex"));
+  decipher.setAuthTag(authTag);
   return Buffer.concat([decipher.update(blob.data), decipher.final()]);
 }
 

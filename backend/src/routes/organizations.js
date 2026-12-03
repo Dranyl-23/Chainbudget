@@ -6,18 +6,36 @@ const Budget = require("../models/Budget");
 const { authenticate, requireRole } = require("../middleware/auth");
 const multer = require("multer");
 const { uploadToPinata } = require("../utils/pinata");
+const { sniffMime } = require("../utils/documentVault");
 
+const ALLOWED_LOGO_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const storage = multer.memoryStorage();
+
+// M-06: Enforce MIME filter on organization logo uploads (reject SVG, HTML, executables)
+const logoFileFilter = (req, file, cb) => {
+  const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
+  if (allowed.includes(file.mimetype)) {
+    cb(null, true);
+  } else {
+    cb(new Error("Only JPEG, PNG, and WebP images are allowed for organization logos"), false);
+  }
+};
 
 const upload = multer({
   storage,
+  fileFilter: logoFileFilter,
   limits: { fileSize: 2 * 1024 * 1024 }, // 2 MB limit for logos
 });
 
-/// POST /api/organizations — Create organization (any authenticated user)
+/// POST /api/organizations — Create organization (legacy path, disabled by default per L-10)
 router.post("/", authenticate, upload.single("logo"), async (req, res) => {
   try {
-    if (process.env.DISABLE_LEGACY_ORG_CREATE === "true") {
+    // L-10: Disabled by default; only permitted when ALLOW_LEGACY_ORG_CREATE === "true"
+    // and DISABLE_LEGACY_ORG_CREATE !== "true".
+    if (
+      process.env.ALLOW_LEGACY_ORG_CREATE !== "true" ||
+      process.env.DISABLE_LEGACY_ORG_CREATE === "true"
+    ) {
       return res.status(410).json({
         error: "LEGACY_ORG_CREATE_DISABLED",
         message: "Direct organization creation is disabled. Please use the multi-step verification flow.",
@@ -37,6 +55,13 @@ router.post("/", authenticate, upload.single("logo"), async (req, res) => {
 
     let logoUrl = directLogoUrl || "";
     if (req.file) {
+      // M-06: Magic-byte sniffing prevents spoofed MIME uploads from being pinned publicly
+      const detectedMime = sniffMime(req.file.buffer);
+      if (!detectedMime || !ALLOWED_LOGO_MIMES.has(detectedMime)) {
+        return res.status(400).json({
+          error: "Invalid logo file contents. Only JPEG, PNG, and WebP raster images are allowed.",
+        });
+      }
       try {
         const { url } = await uploadToPinata(req.file.buffer, req.file.originalname);
         logoUrl = url;

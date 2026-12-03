@@ -11,27 +11,36 @@ const {
 
 describe("ChainBudget System Suite", function () {
   let chainBudget, dao, sbt;
-  let owner, approver1, approver2, approver3, nonApprover, supplier;
+  let owner, relayer, approver1, approver2, approver3, nonApprover, supplier;
+
+  async function approveAndExecute(txId) {
+    await chainBudget.connect(approver1).submitApproval(txId);
+    await chainBudget.connect(approver2).submitApproval(txId);
+    await chainBudget.connect(relayer).executeTransaction(txId);
+  }
 
   beforeEach(async function () {
-    [owner, approver1, approver2, approver3, nonApprover, supplier] = await ethers.getSigners();
+    [owner, relayer, approver1, approver2, approver3, nonApprover, supplier] =
+      await ethers.getSigners();
 
-    // 1. Deploy ChainBudget Vault
+    // 1. Deploy ChainBudget Vault (Safe = owner, backend automation = relayer)
     const ChainBudget = await ethers.getContractFactory("ChainBudget");
     chainBudget = await ChainBudget.deploy(
       [approver1.address, approver2.address, approver3.address],
-      2 // 2-of-3 threshold
+      2, // 2-of-3 threshold
+      owner.address,
+      relayer.address
     );
     await chainBudget.waitForDeployment();
 
-    // 2. Deploy DAO
+    // 2. Deploy DAO (quorum = 2, Safe = owner, maxExecutionValue = 5 ETH)
     const ChainBudgetDAO = await ethers.getContractFactory("ChainBudgetDAO");
-    dao = await ChainBudgetDAO.deploy(2); // Min quorum = 2
+    dao = await ChainBudgetDAO.deploy(2, owner.address, ethers.parseEther("5.0"));
     await dao.waitForDeployment();
 
-    // 3. Deploy MembershipSBT
+    // 3. Deploy MembershipSBT (Safe = owner, backend automation = relayer)
     const MembershipSBT = await ethers.getContractFactory("MembershipSBT");
-    sbt = await MembershipSBT.deploy(owner.address);
+    sbt = await MembershipSBT.deploy(owner.address, relayer.address);
     await sbt.waitForDeployment();
   });
 
@@ -39,21 +48,20 @@ describe("ChainBudget System Suite", function () {
   // 1. Ownership & Two-Step Transfer
   // ──────────────────────────────────────────────────────────────────────────
   describe("Two-Step Ownership Transfer (Ownable2Step)", function () {
-    it("Should set the deployer as initial owner", async function () {
+    it("Should set the initial owner and relayer", async function () {
       expect(await chainBudget.owner()).to.equal(owner.address);
+      expect(await chainBudget.relayer()).to.equal(relayer.address);
     });
 
     it("Should require pending owner to accept ownership", async function () {
       await chainBudget.transferOwnership(approver1.address);
       expect(await chainBudget.pendingOwner()).to.equal(approver1.address);
-      expect(await chainBudget.owner()).to.equal(owner.address); // Still owner until accepted
+      expect(await chainBudget.owner()).to.equal(owner.address);
 
-      // Non-pending owner cannot accept
       await expect(
         chainBudget.connect(nonApprover).acceptOwnership()
       ).to.be.revertedWithCustomError(chainBudget, "OwnableUnauthorizedAccount");
 
-      // Approver1 accepts ownership
       await chainBudget.connect(approver1).acceptOwnership();
       expect(await chainBudget.owner()).to.equal(approver1.address);
     });
@@ -63,7 +71,7 @@ describe("ChainBudget System Suite", function () {
   // 2. Emergency Pause & Controls (Pausable)
   // ──────────────────────────────────────────────────────────────────────────
   describe("Emergency Pause (Pausable)", function () {
-    it("Should allow owner to pause and unpause", async function () {
+    it("Should allow owner to pause and unpause new recordings", async function () {
       expect(await chainBudget.paused()).to.be.false;
 
       await chainBudget.pause();
@@ -71,37 +79,50 @@ describe("ChainBudget System Suite", function () {
 
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("test-payload-paused"));
       await expect(
-        chainBudget.recordTransaction(dataHash, 1000, supplier.address, false, false)
+        chainBudget.connect(relayer).recordTransaction(dataHash, 1000, supplier.address, false, false)
       ).to.be.revertedWithCustomError(chainBudget, "EnforcedPause");
 
       await chainBudget.unpause();
       expect(await chainBudget.paused()).to.be.false;
     });
 
-    it("Should reject non-owner pause attempts", async function () {
+    it("Should reject non-owner (including relayer) pause attempts", async function () {
       await expect(
         chainBudget.connect(nonApprover).pause()
+      ).to.be.revertedWithCustomError(chainBudget, "OwnableUnauthorizedAccount");
+      await expect(
+        chainBudget.connect(relayer).pause()
       ).to.be.revertedWithCustomError(chainBudget, "OwnableUnauthorizedAccount");
     });
   });
 
   // ──────────────────────────────────────────────────────────────────────────
-  // 3. Transactions & 2-of-N Approval
+  // 3. Transactions & 2-of-N Approval (C-05 / D-2)
   // ──────────────────────────────────────────────────────────────────────────
-  describe("Multi-Sig & Transaction Recording", function () {
-    it("Should record low-value transaction as auto-approved", async function () {
+  describe("Multi-Sig & Transaction Recording (D-2 / C-05)", function () {
+    it("Should NEVER auto-approve any transaction recorded by relayer — requires approver threshold", async function () {
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("low-val"));
-      await chainBudget.recordTransaction(dataHash, 1000, supplier.address, false, false);
+      await chainBudget.connect(relayer).recordTransaction(dataHash, 1000, supplier.address, false, false);
 
-      const txn = await chainBudget.getTransaction(1);
-      expect(txn.isApproved).to.be.true;
-      expect(txn.isHighValue).to.be.false;
+      let txn = await chainBudget.getTransaction(1);
+      expect(txn.isApproved).to.be.false;
+      expect(txn.requiredApprovalsSnapshot).to.equal(2n);
       expect(txn.to).to.equal(supplier.address);
+
+      // Relayer cannot execute before approvers sign off
+      await expect(
+        chainBudget.connect(relayer).executeTransaction(1)
+      ).to.be.revertedWith("ChainBudget: transaction not approved yet");
+
+      await chainBudget.connect(approver1).submitApproval(1);
+      await chainBudget.connect(approver2).submitApproval(1);
+      txn = await chainBudget.getTransaction(1);
+      expect(txn.isApproved).to.be.true;
     });
 
     it("Should require 2 approvals for high-value transaction", async function () {
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("high-val"));
-      await chainBudget.recordTransaction(dataHash, 50000, supplier.address, true, false);
+      await chainBudget.connect(relayer).recordTransaction(dataHash, 50000, supplier.address, true, false);
 
       let txn = await chainBudget.getTransaction(1);
       expect(txn.isApproved).to.be.false;
@@ -117,7 +138,7 @@ describe("ChainBudget System Suite", function () {
 
     it("Should prevent duplicate voting by the same approver", async function () {
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("double-vote"));
-      await chainBudget.recordTransaction(dataHash, 50000, supplier.address, true, false);
+      await chainBudget.connect(relayer).recordTransaction(dataHash, 50000, supplier.address, true, false);
 
       await chainBudget.connect(approver1).submitApproval(1);
       await expect(
@@ -130,75 +151,76 @@ describe("ChainBudget System Suite", function () {
   // 4. Soulbound Token (Multi-Organization Support)
   // ──────────────────────────────────────────────────────────────────────────
   describe("Multi-Organization Soulbound Tokens (MembershipSBT)", function () {
-    it("Should allow a user to hold SBTs for multiple different organizations", async function () {
-      // Mint Org A membership
-      await sbt.mintMembership(approver1.address, "org-alpha");
+    it("Should allow relayer to mint SBTs for multiple different organizations", async function () {
+      await sbt.connect(relayer).mintMembership(approver1.address, "org-alpha");
       expect(await sbt.isMemberOf(approver1.address, "org-alpha")).to.be.true;
 
-      // Mint Org B membership for the same user
-      await sbt.mintMembership(approver1.address, "org-beta");
+      await sbt.connect(relayer).mintMembership(approver1.address, "org-beta");
       expect(await sbt.isMemberOf(approver1.address, "org-beta")).to.be.true;
 
-      // Balance of user is now 2
       expect(await sbt.balanceOf(approver1.address)).to.equal(2);
     });
 
     it("Should prevent duplicate SBT minting for the same organization", async function () {
-      await sbt.mintMembership(approver1.address, "org-alpha");
+      await sbt.connect(relayer).mintMembership(approver1.address, "org-alpha");
       await expect(
-        sbt.mintMembership(approver1.address, "org-alpha")
+        sbt.connect(relayer).mintMembership(approver1.address, "org-alpha")
       ).to.be.revertedWith("MembershipSBT: user already holds SBT for this organization");
     });
 
     it("Should block transfers between users (Soulbound)", async function () {
-      await sbt.mintMembership(approver1.address, "org-alpha");
+      await sbt.connect(relayer).mintMembership(approver1.address, "org-alpha");
       await expect(
         sbt.connect(approver1).transferFrom(approver1.address, approver2.address, 0)
       ).to.be.revertedWith("MembershipSBT: This token is soulbound and cannot be transferred.");
     });
 
     it("Should return valid Base64-encoded JSON metadata and SVG in tokenURI (SC-02)", async function () {
-      await sbt.mintMembership(approver1.address, "org-alpha");
+      await sbt.connect(relayer).mintMembership(approver1.address, "org-alpha");
       const uri = await sbt.tokenURI(0);
       expect(uri).to.match(/^data:application\/json;base64,/);
       const b64Json = uri.replace("data:application/json;base64,", "");
       const parsed = JSON.parse(Buffer.from(b64Json, "base64").toString("utf8"));
       expect(parsed.name).to.equal("ChainBudget Membership #0");
       expect(parsed.image).to.match(/^data:image\/svg\+xml;base64,/);
-      const svg = Buffer.from(parsed.image.replace("data:image/svg+xml;base64,", ""), "base64").toString("utf8");
+      const svg = Buffer.from(
+        parsed.image.replace("data:image/svg+xml;base64,", ""),
+        "base64"
+      ).toString("utf8");
       expect(svg).to.include("<svg");
       expect(svg).to.include("org-alpha");
     });
   });
 
   // ──────────────────────────────────────────────────────────────────────────
-  // 5. DAO Proposal Lifecycle & Quorum
+  // 5. DAO Proposal Lifecycle, Quorum & 24h Execution Delay (D-3 / M-19)
   // ──────────────────────────────────────────────────────────────────────────
-  describe("DAO Proposal Governance & Quorum", function () {
+  describe("DAO Proposal Governance & Quorum (D-3 / M-19)", function () {
     beforeEach(async function () {
       await dao.addMember(approver1.address);
       await dao.addMember(approver2.address);
       await dao.addMember(approver3.address);
     });
 
-    it("Should create a proposal and enforce voting period and quorum", async function () {
+    it("Should create a proposal and enforce voting period, quorum, and 24h execution delay", async function () {
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("dao-proposal-1"));
       await dao.connect(approver1).createProposal("Buy Equipment", dataHash, 3600);
 
-      // Cast 2 Yes votes
       await dao.connect(approver1).castVote(1, true);
       await dao.connect(approver2).castVote(1, true);
 
-      // Attempt to execute before voting period ends should revert
-      await expect(
-        dao.executeProposal(1)
-      ).to.be.revertedWith("DAO: voting still active");
+      // Before voting ends
+      await expect(dao.executeProposal(1)).to.be.revertedWith("DAO: voting still active");
 
-      // Advance time by 3601 seconds
+      // After voting ends, still within 24h execution delay
       await ethers.provider.send("evm_increaseTime", [3601]);
       await ethers.provider.send("evm_mine");
+      await expect(dao.executeProposal(1)).to.be.revertedWith("DAO: execution delay active");
 
-      // Execute proposal
+      // After 24h execution delay passes
+      await ethers.provider.send("evm_increaseTime", [24 * 3600]);
+      await ethers.provider.send("evm_mine");
+
       await dao.executeProposal(1);
       const prop = await dao.getProposal(1);
       expect(prop.executed).to.be.true;
@@ -209,33 +231,26 @@ describe("ChainBudget System Suite", function () {
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("dao-proposal-quorum-fail"));
       await dao.connect(approver1).createProposal("Failed Quorum", dataHash, 3600);
 
-      // Only 1 vote cast (minQuorum = 2)
       await dao.connect(approver1).castVote(1, true);
 
       await ethers.provider.send("evm_increaseTime", [3601]);
       await ethers.provider.send("evm_mine");
 
-      await expect(
-        dao.executeProposal(1)
-      ).to.be.revertedWith("DAO: minimum quorum not reached");
+      await expect(dao.executeProposal(1)).to.be.revertedWith("DAO: minimum quorum not reached");
     });
 
     it("Should block sybil members added after proposal snapshot and prevent creator cancellation after votes (SC-03)", async function () {
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("dao-snapshot-test"));
       await dao.connect(approver1).createProposal("Snapshot Guard", dataHash, 3600);
 
-      // Add a new member after proposal creation
       await dao.addMember(nonApprover.address);
 
-      // Post-snapshot member cannot vote on the existing proposal
       await expect(
         dao.connect(nonApprover).castVote(1, true)
       ).to.be.revertedWith("DAO: membership postdates proposal snapshot");
 
-      // Existing snapshot member casts vote
       await dao.connect(approver2).castVote(1, false);
 
-      // Creator cannot cancel after voting has started
       await expect(
         dao.connect(approver1).cancelProposal(1)
       ).to.be.revertedWith("DAO: cannot cancel after voting has started");
@@ -243,26 +258,25 @@ describe("ChainBudget System Suite", function () {
   });
 
   // ──────────────────────────────────────────────────────────────────────────
-  // 6. Escrow Two-Party Authorization & Signatures
+  // 6. Escrow Two-Party Authorization & Signatures (D-4 / M-20)
   // ──────────────────────────────────────────────────────────────────────────
   describe("Escrow Two-Party Authorization & Signatures", function () {
     let escrowTxId;
     const escrowAmount = ethers.parseEther("1.0");
 
     beforeEach(async function () {
-      // 1. Fund the vault with MATIC
       await owner.sendTransaction({
         to: await chainBudget.getAddress(),
         value: ethers.parseEther("5.0"),
       });
 
-      // 2. Record an escrow transaction (isEscrow = true, isHighValue = false for auto-approved recording)
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("escrow-service-contract-1"));
-      await chainBudget.recordTransaction(dataHash, escrowAmount, supplier.address, false, true);
+      await chainBudget
+        .connect(relayer)
+        .recordTransaction(dataHash, escrowAmount, supplier.address, false, true);
       escrowTxId = 1;
 
-      // 3. Execute transaction to fund the escrow
-      await chainBudget.executeTransaction(escrowTxId);
+      await approveAndExecute(escrowTxId);
       const esc = await chainBudget.escrows(escrowTxId);
       expect(esc.isFunded).to.be.true;
       expect(esc.isReleased).to.be.false;
@@ -271,8 +285,8 @@ describe("ChainBudget System Suite", function () {
     it("Direct 2-party release: requires both payee (supplier) and payer (approver/owner)", async function () {
       const initialSupplierBalance = await ethers.provider.getBalance(supplier.address);
 
-      // Payer approves
-      await chainBudget.connect(owner).releaseEscrow(escrowTxId);
+      // Payer (approver) approves
+      await chainBudget.connect(approver1).releaseEscrow(escrowTxId);
       let esc = await chainBudget.escrows(escrowTxId);
       expect(esc.payerApproved).to.be.true;
       expect(esc.payeeApproved).to.be.false;
@@ -297,18 +311,16 @@ describe("ChainBudget System Suite", function () {
       const network = await ethers.provider.getNetwork();
       const chainId = network.chainId;
 
-      // Payer approves
       await chainBudget.connect(approver1).releaseEscrow(escrowTxId);
 
-      // Payee signs authorization message
       const messageHash = ethers.solidityPackedKeccak256(
         ["address", "uint256", "uint256", "uint256", "address", "string"],
         [contractAddress, chainId, escrowTxId, escrowAmount, supplier.address, "ESCROW_RELEASE"]
       );
       const payeeSig = await supplier.signMessage(ethers.getBytes(messageHash));
 
-      // Relayer (owner or backend) submits the transaction with payee's signature
-      await chainBudget.connect(owner).releaseEscrowWithPayeeSignature(escrowTxId, payeeSig);
+      // Relayer submits payee's cryptographic signature
+      await chainBudget.connect(relayer).releaseEscrowWithPayeeSignature(escrowTxId, payeeSig);
 
       const esc = await chainBudget.escrows(escrowTxId);
       expect(esc.payeeApproved).to.be.true;
@@ -323,7 +335,6 @@ describe("ChainBudget System Suite", function () {
       const network = await ethers.provider.getNetwork();
       const chainId = network.chainId;
 
-      // Non-payee (nonApprover) signs instead of supplier
       const messageHash = ethers.solidityPackedKeccak256(
         ["address", "uint256", "uint256", "uint256", "address", "string"],
         [contractAddress, chainId, escrowTxId, escrowAmount, supplier.address, "ESCROW_RELEASE"]
@@ -331,11 +342,16 @@ describe("ChainBudget System Suite", function () {
       const forgedSig = await nonApprover.signMessage(ethers.getBytes(messageHash));
 
       await expect(
-        chainBudget.connect(owner).releaseEscrowWithPayeeSignature(escrowTxId, forgedSig)
+        chainBudget.connect(relayer).releaseEscrowWithPayeeSignature(escrowTxId, forgedSig)
       ).to.be.revertedWith("ChainBudget: invalid payee signature");
     });
 
-    it("Prevents single-party unilateral release by owner without payee consent", async function () {
+    it("Prevents single-party unilateral release by owner or relayer without payee consent", async function () {
+      // Relayer cannot approve payer side directly
+      await expect(
+        chainBudget.connect(relayer).releaseEscrow(escrowTxId)
+      ).to.be.revertedWith("ChainBudget: not authorized to release this escrow");
+
       // Owner calls releaseEscrow — only sets payerApproved, does NOT set payeeApproved
       await chainBudget.connect(owner).releaseEscrow(escrowTxId);
 
@@ -344,41 +360,26 @@ describe("ChainBudget System Suite", function () {
       expect(esc.payeeApproved).to.be.false;
       expect(esc.isReleased).to.be.false;
 
-      // Non-authorized user cannot release
       await expect(
         chainBudget.connect(nonApprover).releaseEscrow(escrowTxId)
       ).to.be.revertedWith("ChainBudget: not authorized to release this escrow");
     });
 
-    it("Auditable override: recordOffchainPayeeConfirmation requires payer approval first and evidence URI", async function () {
-      // Cannot record offchain payee confirmation prior to formal payer approval (SC-04)
-      await expect(
-        chainBudget.connect(owner).recordOffchainPayeeConfirmation(escrowTxId, "ipfs://QmEarlyProof")
-      ).to.be.revertedWith("ChainBudget: payer approval required before offchain confirmation");
+    it("M-20: recordOffchainPayeeConfirmation has been removed; Safe uses resolveEscrowDispute for disputes", async function () {
+      expect(chainBudget.interface.getFunction("recordOffchainPayeeConfirmation")).to.equal(null);
 
-      // Payer approves
-      await chainBudget.connect(owner).releaseEscrow(escrowTxId);
-
-      // Attempt with empty evidence URI must revert
+      const reasonHash = ethers.keccak256(ethers.toUtf8Bytes("DISPUTE-CASE-001:ipfs://QmProof"));
       await expect(
-        chainBudget.connect(owner).recordOffchainPayeeConfirmation(escrowTxId, "")
-      ).to.be.revertedWith("ChainBudget: evidence URI required");
-
-      // Non-owner cannot use operational override
-      await expect(
-        chainBudget.connect(nonApprover).recordOffchainPayeeConfirmation(escrowTxId, "ipfs://QmProof123")
+        chainBudget.connect(relayer).resolveEscrowDispute(escrowTxId, true, reasonHash)
       ).to.be.revertedWithCustomError(chainBudget, "OwnableUnauthorizedAccount");
 
-      // Owner calls with valid IPFS evidence URI
-      const evidenceURI = "ipfs://QmDeliveryConfirmationHash123456789";
       await expect(
-        chainBudget.connect(owner).recordOffchainPayeeConfirmation(escrowTxId, evidenceURI)
+        chainBudget.connect(owner).resolveEscrowDispute(escrowTxId, true, reasonHash)
       )
-        .to.emit(chainBudget, "PayeeConfirmationRecordedOffchain")
-        .withArgs(escrowTxId, owner.address, evidenceURI);
+        .to.emit(chainBudget, "EscrowDisputeResolved")
+        .withArgs(escrowTxId, true, reasonHash, owner.address);
 
       const esc = await chainBudget.escrows(escrowTxId);
-      expect(esc.payeeApproved).to.be.true;
       expect(esc.isReleased).to.be.true;
     });
   });
@@ -395,8 +396,8 @@ describe("ChainBudget System Suite", function () {
       });
 
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("escrow-segregation-test"));
-      await chainBudget.recordTransaction(dataHash, escrowAmount, supplier.address, false, true);
-      await chainBudget.executeTransaction(1);
+      await chainBudget.connect(relayer).recordTransaction(dataHash, escrowAmount, supplier.address, false, true);
+      await approveAndExecute(1);
 
       expect(await chainBudget.totalLockedEscrow()).to.equal(escrowAmount);
       expect(await chainBudget.getAvailableBalance()).to.equal(ethers.parseEther("3.0"));
@@ -408,16 +409,20 @@ describe("ChainBudget System Suite", function () {
         value: ethers.parseEther("3.0"),
       });
 
-      // Lock 2 ETH in escrow
       const dataHash1 = ethers.keccak256(ethers.toUtf8Bytes("escrow-lock"));
-      await chainBudget.recordTransaction(dataHash1, ethers.parseEther("2.0"), supplier.address, false, true);
-      await chainBudget.executeTransaction(1);
+      await chainBudget
+        .connect(relayer)
+        .recordTransaction(dataHash1, ethers.parseEther("2.0"), supplier.address, false, true);
+      await approveAndExecute(1);
 
-      // Try to spend 2 ETH (only 1 ETH is available)
       const dataHash2 = ethers.keccak256(ethers.toUtf8Bytes("regular-spend"));
-      await chainBudget.recordTransaction(dataHash2, ethers.parseEther("2.0"), nonApprover.address, false, false);
+      await chainBudget
+        .connect(relayer)
+        .recordTransaction(dataHash2, ethers.parseEther("2.0"), nonApprover.address, false, false);
+      await chainBudget.connect(approver1).submitApproval(2);
+      await chainBudget.connect(approver2).submitApproval(2);
       await expect(
-        chainBudget.executeTransaction(2)
+        chainBudget.connect(relayer).executeTransaction(2)
       ).to.be.revertedWith("ChainBudget: insufficient available balance (escrow funds reserved)");
     });
 
@@ -429,13 +434,12 @@ describe("ChainBudget System Suite", function () {
       });
 
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("escrow-release-lock"));
-      await chainBudget.recordTransaction(dataHash, escrowAmount, supplier.address, false, true);
-      await chainBudget.executeTransaction(1);
+      await chainBudget.connect(relayer).recordTransaction(dataHash, escrowAmount, supplier.address, false, true);
+      await approveAndExecute(1);
 
       expect(await chainBudget.totalLockedEscrow()).to.equal(escrowAmount);
 
-      // Two-party release
-      await chainBudget.connect(owner).releaseEscrow(1);
+      await chainBudget.connect(approver1).releaseEscrow(1);
       await chainBudget.connect(supplier).releaseEscrow(1);
 
       expect(await chainBudget.totalLockedEscrow()).to.equal(0);
@@ -448,13 +452,19 @@ describe("ChainBudget System Suite", function () {
       });
 
       const h1 = ethers.keccak256(ethers.toUtf8Bytes("escrow-double-1"));
-      await chainBudget.recordTransaction(h1, ethers.parseEther("4.0"), supplier.address, false, true);
-      await chainBudget.executeTransaction(1);
+      await chainBudget
+        .connect(relayer)
+        .recordTransaction(h1, ethers.parseEther("4.0"), supplier.address, false, true);
+      await approveAndExecute(1);
 
       const h2 = ethers.keccak256(ethers.toUtf8Bytes("escrow-double-2"));
-      await chainBudget.recordTransaction(h2, ethers.parseEther("3.0"), supplier.address, false, true);
+      await chainBudget
+        .connect(relayer)
+        .recordTransaction(h2, ethers.parseEther("3.0"), supplier.address, false, true);
+      await chainBudget.connect(approver1).submitApproval(2);
+      await chainBudget.connect(approver2).submitApproval(2);
       await expect(
-        chainBudget.executeTransaction(2)
+        chainBudget.connect(relayer).executeTransaction(2)
       ).to.be.revertedWith("ChainBudget: insufficient available balance (escrow funds reserved)");
 
       expect(await chainBudget.getAvailableBalance()).to.equal(ethers.parseEther("1.0"));
@@ -466,13 +476,10 @@ describe("ChainBudget System Suite", function () {
   // ──────────────────────────────────────────────────────────────────────────
   describe("Approver Removal Threshold Guard", function () {
     it("Should prevent removing approver if it would drop below requiredApprovals", async function () {
-      // We have 3 approvers, requiredApprovals = 2
-      // Removing one leaves 2, which is still >= 2 → should succeed
       await chainBudget.removeApprover(approver3.address);
       const remaining = await chainBudget.getApprovers();
       expect(remaining.length).to.equal(2);
 
-      // Removing another would leave 1 < 2 → should revert
       await expect(
         chainBudget.removeApprover(approver2.address)
       ).to.be.revertedWith("ChainBudget: cannot remove, would drop below required approvals");
@@ -486,14 +493,14 @@ describe("ChainBudget System Suite", function () {
     it("should reject recordTransaction with zero address recipient", async function () {
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("zero-addr-test"));
       await expect(
-        chainBudget.recordTransaction(dataHash, 1000, ethers.ZeroAddress, false, false)
+        chainBudget.connect(relayer).recordTransaction(dataHash, 1000, ethers.ZeroAddress, false, false)
       ).to.be.revertedWith("ChainBudget: zero address recipient");
     });
 
     it("should reject recordTransaction with zero amount", async function () {
       const dataHash = ethers.keccak256(ethers.toUtf8Bytes("zero-amount-test"));
       await expect(
-        chainBudget.recordTransaction(dataHash, 0, supplier.address, false, false)
+        chainBudget.connect(relayer).recordTransaction(dataHash, 0, supplier.address, false, false)
       ).to.be.revertedWith("ChainBudget: amount must be > 0");
     });
   });
@@ -520,11 +527,11 @@ describe("ChainBudget System Suite", function () {
       const TreasuryFactory = await ethers.getContractFactory("ChainBudgetTreasury");
       treasury = await TreasuryFactory.deploy(
         [approver1.address, approver2.address],
-        2
+        2,
+        owner.address
       );
       await treasury.waitForDeployment();
 
-      // Fund treasury vault with 2 ETH
       await owner.sendTransaction({
         to: await treasury.getAddress(),
         value: ethers.parseEther("2.0"),
@@ -561,7 +568,7 @@ describe("ChainBudget System Suite", function () {
       const sig2 = await approver2.signTypedData(domain, types, value);
 
       await expect(
-        treasury.executeWithSignatures(
+        treasury.connect(relayer).executeWithSignatures(
           "APPROVED",
           txId,
           amountStr,
@@ -575,9 +582,8 @@ describe("ChainBudget System Suite", function () {
 
       expect(await treasury.executedTransactions(txId)).to.be.true;
 
-      // Replay with same txId must revert
       await expect(
-        treasury.executeWithSignatures(
+        treasury.connect(relayer).executeWithSignatures(
           "APPROVED",
           txId,
           amountStr,
@@ -663,7 +669,6 @@ describe("ChainBudget System Suite", function () {
       const treasuryAddr = await treasury.getAddress();
       const network = await ethers.provider.getNetwork();
 
-      // 1. Verify shared helper domain matches on-chain eip712Domain() field-for-field
       const onChainDomain = await treasury.eip712Domain();
       const helperDomain = buildApprovalDomain({
         chainId: Number(network.chainId),
@@ -689,13 +694,12 @@ describe("ChainBudget System Suite", function () {
         amount,
         amountWei,
         description,
-        to: supplier.address.toLowerCase(), // helper must checksum-normalize (M-15)
+        to: supplier.address.toLowerCase(),
         deadline,
       });
 
       expect(typedData.message.to).to.equal(ethers.getAddress(supplier.address));
 
-      // 2. Signatures signed with legacy domainless `{ name, version }` must FAIL on-chain
       const legacyDomain = { name: "ChainBudget", version: "1" };
       const legacySig1 = await approver1.signTypedData(legacyDomain, APPROVAL_TYPES, typedData.message);
       const legacySig2 = await approver2.signTypedData(legacyDomain, APPROVAL_TYPES, typedData.message);
@@ -712,11 +716,11 @@ describe("ChainBudget System Suite", function () {
         )
       ).to.be.revertedWith("Treasury: Not enough valid unique signatures from approvers");
 
-      // 3. Signatures bound to a DIFFERENT org's treasury contract must FAIL on this treasury
       const ChainBudgetTreasury = await ethers.getContractFactory("ChainBudgetTreasury");
       const otherTreasury = await ChainBudgetTreasury.deploy(
         [approver1.address, approver2.address],
-        2
+        2,
+        owner.address
       );
       await otherTreasury.waitForDeployment();
       const wrongOrgTypedData = buildApprovalTypedData({
@@ -753,7 +757,6 @@ describe("ChainBudget System Suite", function () {
         )
       ).to.be.revertedWith("Treasury: Not enough valid unique signatures from approvers");
 
-      // 4. Signatures built with canonical helper succeed on-chain and match backend verifyTypedData
       const sig1 = await approver1.signTypedData(typedData.domain, typedData.types, typedData.message);
       const sig2 = await approver2.signTypedData(typedData.domain, typedData.types, typedData.message);
       expect(ethers.verifyTypedData(typedData.domain, typedData.types, typedData.message, sig1)).to.equal(
@@ -782,7 +785,6 @@ describe("ChainBudget System Suite", function () {
       const supplierBalAfter = await ethers.provider.getBalance(supplier.address);
       expect(supplierBalAfter - supplierBalBefore).to.equal(BigInt(amountWei));
 
-      // 5. Replay with identical txId must revert
       await expect(
         treasury.executeWithSignatures(
           typedData.message.action,

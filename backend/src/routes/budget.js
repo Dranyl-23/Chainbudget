@@ -28,7 +28,7 @@ router.get("/", authenticate, async (req, res) => {
           organization: new mongoose.Types.ObjectId(orgId),
           type: "expense",
           status: { $in: ["approved", "pending_approval"] },
-          category: { $exists: true, $ne: null, $ne: "" }
+          category: { $exists: true, $nin: [null, ""] }
         }
       },
       {

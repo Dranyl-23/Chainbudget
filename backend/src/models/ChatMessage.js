@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { RETENTION_POLICY } = require("../config/retention");
 
 // L-26: Bounded array limits to prevent unbounded document growth
 const MAX_REACTION_GROUPS = 25;
@@ -111,6 +112,11 @@ chatMessageSchema.index({ organization: 1, createdAt: -1 });
 chatMessageSchema.index({ organization: 1, isPinned: 1, pinnedAt: -1 });
 // Compound index for idempotency duplicate prevention
 chatMessageSchema.index({ organization: 1, clientMessageId: 1 }, { unique: true, sparse: true });
+// L-43: Data retention TTL index (default 365 days)
+chatMessageSchema.index(
+  { createdAt: 1 },
+  { expireAfterSeconds: RETENTION_POLICY.CHAT_MESSAGE_TTL_SECONDS }
+);
 
 chatMessageSchema.statics.MAX_REACTION_GROUPS = MAX_REACTION_GROUPS;
 chatMessageSchema.statics.MAX_REACTION_USERS = MAX_REACTION_USERS;

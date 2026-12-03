@@ -66,6 +66,10 @@ export const PRIMARY_RPC_URL = RPC_ENDPOINTS[0] || "https://rpc-amoy.polygon.tec
 export const MASTER_CONTRACT_ADDRESS =
   process.env.NEXT_PUBLIC_CONTRACT_ADDRESS?.trim() || "";
 
+/** ChainBudgetDAO Smart Contract Address (configured via `NEXT_PUBLIC_DAO_CONTRACT_ADDRESS`). */
+export const DAO_CONTRACT_ADDRESS =
+  process.env.NEXT_PUBLIC_DAO_CONTRACT_ADDRESS?.trim() || "";
+
 /**
  * Generates an explorer link for any smart contract or wallet address.
  */

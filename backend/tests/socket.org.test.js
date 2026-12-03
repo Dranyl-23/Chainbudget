@@ -21,6 +21,7 @@ const path = require("node:path");
 
 const ROUTES_DIR = path.resolve(__dirname, "../src/routes");
 const INDEX_PATH = path.resolve(__dirname, "../src/index.js");
+const ROOM_MGR_PATH = path.resolve(__dirname, "../src/utils/socketRoomManager.js");
 
 /**
  * Check a source file for remaining global io.emit() calls that carry an orgId.
@@ -74,16 +75,22 @@ describe("Socket.IO Organization-Scoped Broadcasting — Fix 5", () => {
   });
 
   it("index.js joins users into org: rooms based on membership", () => {
-    const content = require("fs").readFileSync(INDEX_PATH, "utf8");
+    const content =
+      require("fs").readFileSync(INDEX_PATH, "utf8") +
+      "\n" +
+      require("fs").readFileSync(ROOM_MGR_PATH, "utf8");
     assert.ok(
       content.includes('socket.join(`org:${orgId}`)') ||
       content.includes("socket.join(`org:${orgId}`)"),
-      "index.js must join org-scoped rooms using socket.join(`org:${orgId}`)"
+      "index.js / socketRoomManager.js must join org-scoped rooms using socket.join(`org:${orgId}`)"
     );
   });
 
   it("org room membership is derived from server-side DB data, not client input", () => {
-    const content = require("fs").readFileSync(INDEX_PATH, "utf8");
+    const content =
+      require("fs").readFileSync(INDEX_PATH, "utf8") +
+      "\n" +
+      require("fs").readFileSync(ROOM_MGR_PATH, "utf8");
     // The room assignment must use User.findOne with socket.userId (server-side),
     // NOT socket.handshake.query or socket.data or any client-supplied parameter.
     assert.ok(
