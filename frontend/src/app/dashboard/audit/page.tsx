@@ -6,6 +6,8 @@ import { ShieldAlert, Activity, User, FileText, CheckCircle, XCircle, Download, 
 import api from "@/lib/api";
 import { exportToCSV } from "@/lib/exportUtils";
 import { getExplorerTxUrl } from "@/lib/config";
+import { getSafeHref } from "@/lib/urlValidation";
+import { readScopedCache, writeScopedCache } from "@/lib/cache";
 import Portal from "@/components/Portal";
 import TableSkeleton from "@/components/TableSkeleton";
 import CustomSelect from "@/components/CustomSelect";
@@ -48,27 +50,27 @@ interface MembershipItem {
 
 export default function AuditPage() {
   const { user, activeOrgId } = useAuth();
-  const [logs, setLogs] = useState<AuditLog[]>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_audit");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as AuditLog[];
-        } catch {
-          return [];
-        }
-      }
-    }
-    return [];
-  });
+  const userId = user?.id;
+  const [logs, setLogs] = useState<AuditLog[]>([]);
   const [actionFilter, setActionFilter] = useState<string>("all");
   const [rangeFilter, setRangeFilter] = useState<string>("all");
-  const [loading, setLoading] = useState(logs.length === 0);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isPrintMode, setIsPrintMode] = useState(false);
 
   useEffect(() => {
     let isCancelled = false;
+
+    if (activeOrgId && actionFilter === "all" && rangeFilter === "all") {
+      const cached = readScopedCache<AuditLog[]>("session", "audit", userId, activeOrgId);
+      if (cached) {
+        setLogs(cached);
+        setLoading(false);
+      } else {
+        setLogs([]);
+        setLoading(true);
+      }
+    }
 
     const fetchLogs = async () => {
       try {
@@ -90,7 +92,7 @@ export default function AuditPage() {
         if (!isCancelled) {
           setLogs(data);
           if (actionFilter === "all" && rangeFilter === "all") {
-            sessionStorage.setItem("cb_cache_audit", JSON.stringify(data));
+            writeScopedCache("session", "audit", userId, activeOrgId, data);
           }
         }
       } catch (err: unknown) {
@@ -116,7 +118,7 @@ export default function AuditPage() {
     return () => {
       isCancelled = true;
     };
-  }, [activeOrgId, actionFilter, rangeFilter]);
+  }, [activeOrgId, userId, actionFilter, rangeFilter]);
 
   const getActionIcon = (action: string) => {
     if (action.includes("approve")) return <CheckCircle className="w-3 h-3 text-emerald-400" />;
@@ -195,21 +197,21 @@ export default function AuditPage() {
               formattedValue = value ? "Yes" : "No";
             }
 
-            const isUrl = formattedValue.startsWith("http");
-            const isHash = formattedValue.length > 20 && !isUrl;
+            const safeUrl = formattedValue.startsWith("http") ? getSafeHref(formattedValue) : null;
+            const isHash = formattedValue.length > 20 && !safeUrl;
 
             return (
               <span key={key} className="inline-flex items-center gap-1 bg-zinc-900 border border-zinc-800/80 px-2 py-0.5 rounded text-[10px] text-zinc-400">
                 <span className="font-medium text-zinc-400">{formattedKey}:</span>
-                {isUrl ? (
+                {safeUrl ? (
                   <a 
-                    href={formattedValue} 
+                    href={safeUrl} 
                     target="_blank" 
-                    rel="noreferrer" 
+                    rel="noopener noreferrer" 
                     className="text-zinc-200 hover:text-white underline inline-flex items-center gap-1 font-mono font-medium max-w-44 truncate"
-                    title={formattedValue}
+                    title={safeUrl}
                   >
-                    <span>{formattedValue.split("/").pop() || "View Link"}</span>
+                    <span>{safeUrl.split("/").pop() || "View Link"}</span>
                     <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                   </a>
                 ) : isHash ? (

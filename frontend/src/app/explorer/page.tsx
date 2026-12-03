@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Search, Globe, ShieldCheck, ArrowRight, ArrowUpRight, Activity, Lock, CheckCircle2 } from "lucide-react";
 import api from "@/lib/api";
-import { BACKEND_URL } from "@/lib/config";
+import { BACKEND_URL, getExplorerTxUrl } from "@/lib/config";
 
 interface Organization {
   _id: string;
@@ -197,7 +197,7 @@ export default function ExplorerPage() {
                 <span className="text-zinc-500 truncate max-w-44">{tx.description}</span>
                 <span className="text-zinc-700">•</span>
                 <a 
-                  href={`https://amoy.polygonscan.com/tx/${tx.blockchainTxHash}`} 
+                  href={getExplorerTxUrl(tx.blockchainTxHash)} 
                   target="_blank" 
                   rel="noopener noreferrer"
                   className="text-zinc-400 hover:text-white underline underline-offset-2 flex items-center gap-0.5 text-[11px] transition-colors"

@@ -1,8 +1,13 @@
 import { ethers } from "ethers";
 import api from "./api";
 import type { User } from "@/context/AuthContext";
-
-const CHAIN_ID = Number(process.env.NEXT_PUBLIC_CHAIN_ID || 80002);
+import {
+  EXPLORER_BASE_URL,
+  PRIMARY_RPC_URL,
+  TARGET_CHAIN_ID_HEX,
+  TARGET_CHAIN_NAME,
+} from "./config";
+import { clearAllCbStorage } from "./cache";
 
 export interface WalletState {
   address: string;
@@ -69,7 +74,7 @@ export async function switchToAmoy(): Promise<void> {
   try {
     await ethereumProvider.request({
       method: "wallet_switchEthereumChain",
-      params: [{ chainId: `0x${CHAIN_ID.toString(16)}` }],
+      params: [{ chainId: TARGET_CHAIN_ID_HEX }],
     });
   } catch (switchError: unknown) {
     const rpcError = switchError as Eip1193RpcError;
@@ -78,11 +83,11 @@ export async function switchToAmoy(): Promise<void> {
         method: "wallet_addEthereumChain",
         params: [
           {
-            chainId: `0x${CHAIN_ID.toString(16)}`,
-            chainName: "Polygon Amoy Testnet",
-            nativeCurrency: { name: "MATIC", symbol: "MATIC", decimals: 18 },
-            rpcUrls: ["https://rpc-amoy.polygon.technology/"],
-            blockExplorerUrls: ["https://amoy.polygonscan.com/"],
+            chainId: TARGET_CHAIN_ID_HEX,
+            chainName: TARGET_CHAIN_NAME,
+            nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
+            rpcUrls: [PRIMARY_RPC_URL],
+            blockExplorerUrls: [`${EXPLORER_BASE_URL}/`],
           },
         ],
       });
@@ -134,7 +139,6 @@ export async function linkWallet(): Promise<{ user: User }> {
     }
 
     const walletAddress = confirmedAccounts[0].toLowerCase();
-    console.log("Connected wallet:", walletAddress);
 
     // ── Step 2: Switch to Polygon Amoy ───────────────────────────────────────
     try {
@@ -149,9 +153,8 @@ export async function linkWallet(): Promise<{ user: User }> {
     // ── Step 3: Get nonce from backend ───────────────────────────────────────
     let nonce: string;
     try {
-      const nonceRes = await api.get<{ nonce: string }>(`/auth/nonce/${walletAddress}`);
+      const nonceRes = await api.get<{ nonce: string }>(`/auth/nonce/${encodeURIComponent(walletAddress)}`);
       nonce = nonceRes.data.nonce;
-      console.log("Got nonce:", nonce);
     } catch (nonceError: unknown) {
       const apiErr = nonceError as ApiErrorResponse;
       throw new Error(
@@ -168,7 +171,6 @@ export async function linkWallet(): Promise<{ user: User }> {
         method: "personal_sign",
         params: [messageHex, walletAddress],
       })) as string;
-      console.log("Signature obtained:", signature);
     } catch (signError: unknown) {
       const rpcErr = signError as Eip1193RpcError;
       if (rpcErr?.code === 4001) {
@@ -219,12 +221,7 @@ export function getStoredUser(): null {
  * DELETE /api/auth/session from AuthContext.logout().
  */
 export function clearSession(): void {
-  // No-op: no sensitive data is stored in localStorage anymore.
-  // The session cookie is managed server-side via DELETE /api/auth/session.
-  if (typeof window !== "undefined") {
-    // Clear any legacy keys that may exist from a previous app version
-    localStorage.removeItem("cb_token");
-    localStorage.removeItem("cb_user");
-    localStorage.removeItem("cb_active_org");
-  }
+  // M-29: Sweep every cb_* key from both localStorage and sessionStorage.
+  // The HttpOnly session cookie is cleared server-side via DELETE /api/auth/session.
+  clearAllCbStorage();
 }

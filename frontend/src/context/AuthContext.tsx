@@ -1,7 +1,8 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { linkWallet, clearSession, isMetaMaskInstalled } from "@/lib/wallet";
+import { linkWallet, isMetaMaskInstalled } from "@/lib/wallet";
+import { clearAllCbStorage, clearLegacyAuthTokens } from "@/lib/cache";
 import api from "@/lib/api";
 
 export interface UserOrgRef {
@@ -44,12 +45,10 @@ export interface AsgardeoAuthContext {
 
 interface SessionResult {
   user: User | null;
-  token: string | null;
 }
 
 interface AuthContextType {
   user: User | null;
-  token: string | null;
   walletAddress: string | null;
   isLoading: boolean;
   isConnected: boolean;
@@ -62,49 +61,54 @@ interface AuthContextType {
   isAsgardeoAuthenticated: boolean;
   linkMetaMask: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  /** Fetches a fresh Asgardeo access token and re-establishes the HttpOnly cookie session. */
-  refreshToken: () => Promise<string | null>;
+  /**
+   * M-30 & H-05 FIX: Re-authenticates with Asgardeo, re-establishes the HttpOnly
+   * cookie session, updates AuthContext user state, and returns the verified `User`
+   * (or `null` if refresh or cookie session establishment fails). Never exposes raw JWTs.
+   */
+  refreshToken: () => Promise<User | null>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
 /**
- * CRIT-2 FIX: Restore session by calling the Next.js HttpOnly cookie proxy.
- * No localStorage access. Returns user and in-memory token for WebSocket auth.
+ * H-05 FIX: Restore session by calling the Next.js HttpOnly cookie proxy.
+ * No localStorage access; never returns or stores raw session tokens in JS.
  */
 async function restoreSessionFromCookie(): Promise<SessionResult | null> {
   try {
     const res = await fetch("/api/auth/session", { credentials: "include", cache: "no-store" });
     if (!res.ok) return null;
-    const data = await res.json() as { user?: User; token?: string };
-    return { user: data.user ?? null, token: data.token ?? null };
+    const data = (await res.json()) as { user?: User | null };
+    return { user: data.user ?? null };
   } catch {
     return null;
   }
 }
 
 /**
- * CRIT-2 FIX: Establish session by posting the Asgardeo token to the proxy.
- * The proxy validates the token and sets the HttpOnly cookie.
+ * H-05 FIX: Establish session by posting the Asgardeo token to the same-origin proxy.
+ * The proxy validates the token, stores it exclusively in an HttpOnly cookie, and
+ * returns only the user profile.
  */
-async function establishCookieSession(token: string): Promise<SessionResult | null> {
+async function establishCookieSession(accessToken: string): Promise<SessionResult | null> {
   try {
     const res = await fetch("/api/auth/session", {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token: accessToken }),
     });
     if (!res.ok) return null;
-    const data = await res.json() as { user?: User; token?: string };
-    return { user: data.user ?? null, token: data.token ?? token };
+    const data = (await res.json()) as { user?: User | null };
+    return data.user ? { user: data.user } : null;
   } catch {
     return null;
   }
 }
 
 /**
- * CRIT-2 FIX: Destroy session by calling DELETE on the proxy — clears the HttpOnly cookie.
+ * Destroy session by calling DELETE on the proxy — clears the HttpOnly cookie.
  */
 async function destroyCookieSession(): Promise<void> {
   try {
@@ -128,23 +132,40 @@ function getValidOrgId(user: User, preferredOrgId?: string | null): string | nul
     if (match) return preferredOrgId;
   }
 
-  // Fallback to first active membership
   const firstOrg = activeMemberships[0].organization;
   return typeof firstOrg === "string" ? firstOrg : firstOrg?._id || firstOrg?.id || null;
 }
 
-export function ChainBudgetAuthProvider({ children, asgardeoAuth }: { children: React.ReactNode; asgardeoAuth?: AsgardeoAuthContext | null }) {
+export function ChainBudgetAuthProvider({
+  children,
+  asgardeoAuth,
+}: {
+  children: React.ReactNode;
+  asgardeoAuth?: AsgardeoAuthContext | null;
+}) {
   const { state: asgardeoState, signIn, signOut, getAccessToken } = asgardeoAuth || {};
 
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeOrgId, setActiveOrgIdState] = useState<string | null>(null);
 
-  // activeOrgId: only the org ID is stored — no sensitive data
+  const applyAuthenticatedUser = useCallback((sessionUser: User) => {
+    setUser(sessionUser);
+    setWalletAddress(sessionUser.walletAddress);
+    setIsConnected(Boolean(sessionUser.walletAddress));
+
+    const savedOrg = typeof window !== "undefined" ? localStorage.getItem("cb_active_org") : null;
+    const validOrgId = getValidOrgId(sessionUser, savedOrg);
+    setActiveOrgIdState(validOrgId);
+    if (typeof window !== "undefined" && validOrgId) {
+      localStorage.setItem("cb_active_org", validOrgId);
+    }
+  }, []);
+
+  // activeOrgId: non-sensitive UI selection persisted locally and cleared on logout
   const setActiveOrgId = useCallback((id: string) => {
     setActiveOrgIdState(id);
     if (typeof window !== "undefined") {
@@ -153,34 +174,20 @@ export function ChainBudgetAuthProvider({ children, asgardeoAuth }: { children: 
   }, []);
 
   /**
-   * CRIT-2 FIX: Session restoration reads exclusively from the HttpOnly cookie via the
-   * Next.js proxy route. No localStorage.getItem("cb_token") calls.
+   * Session restoration reads exclusively from the HttpOnly cookie via `/api/auth/session`.
    */
   useEffect(() => {
     let isCancelled = false;
 
     const restoreSession = async () => {
       try {
-        // Clear any legacy localStorage tokens from previous app versions
-        clearSession();
+        // Remove any legacy token keys from pre-cookie versions without clearing cb_active_org
+        clearLegacyAuthTokens();
 
-        // Restore session from the server-side HttpOnly cookie
         const sessionResult = await restoreSessionFromCookie();
 
         if (sessionResult && sessionResult.user && !isCancelled) {
-          const restoredUser = sessionResult.user;
-          setUser(restoredUser);
-          setToken(sessionResult.token);
-          setWalletAddress(restoredUser.walletAddress);
-          setIsConnected(Boolean(restoredUser.walletAddress));
-
-          // F-8 FIX: Validate active org against user memberships
-          const savedOrg = typeof window !== "undefined" ? localStorage.getItem("cb_active_org") : null;
-          const validOrgId = getValidOrgId(restoredUser, savedOrg);
-          setActiveOrgIdState(validOrgId);
-          if (typeof window !== "undefined" && validOrgId) {
-            localStorage.setItem("cb_active_org", validOrgId);
-          }
+          applyAuthenticatedUser(sessionResult.user);
         }
       } catch (err: unknown) {
         console.error("Session restoration error:", err);
@@ -190,13 +197,14 @@ export function ChainBudgetAuthProvider({ children, asgardeoAuth }: { children: 
     };
 
     void restoreSession();
-    return () => { isCancelled = true; };
-  }, []);
+    return () => {
+      isCancelled = true;
+    };
+  }, [applyAuthenticatedUser]);
 
   /**
-   * CRIT-2 FIX: When Asgardeo authenticates, we immediately POST the Asgardeo token to
-   * the server-side session proxy. The proxy validates it, stores it in an HttpOnly cookie,
-   * and returns the user profile. No localStorage involvement.
+   * When Asgardeo authenticates, immediately exchange the access token at
+   * `/api/auth/session` to set the HttpOnly cookie and hydrate user state.
    */
   useEffect(() => {
     let isCancelled = false;
@@ -210,23 +218,10 @@ export function ChainBudgetAuthProvider({ children, asgardeoAuth }: { children: 
             return;
           }
 
-          // Establish server-side HttpOnly cookie session
           const sessionResult = await establishCookieSession(asgardeoToken);
 
           if (!isCancelled && sessionResult && sessionResult.user) {
-            const sessionUser = sessionResult.user;
-            setUser(sessionUser);
-            setToken(sessionResult.token || asgardeoToken);
-            setWalletAddress(sessionUser.walletAddress);
-            setIsConnected(Boolean(sessionUser.walletAddress));
-
-            // F-8 FIX: Validate active org against user memberships
-            const savedOrg = typeof window !== "undefined" ? localStorage.getItem("cb_active_org") : null;
-            const validOrgId = getValidOrgId(sessionUser, savedOrg);
-            setActiveOrgIdState(validOrgId);
-            if (typeof window !== "undefined" && validOrgId) {
-              localStorage.setItem("cb_active_org", validOrgId);
-            }
+            applyAuthenticatedUser(sessionResult.user);
           }
         } catch (err: unknown) {
           console.error("Backend sync failed:", err);
@@ -242,30 +237,32 @@ export function ChainBudgetAuthProvider({ children, asgardeoAuth }: { children: 
       void handleAuth();
     }
 
-    return () => { isCancelled = true; };
-  }, [asgardeoState?.isAuthenticated, asgardeoState?.isLoading, getAccessToken]);
+    return () => {
+      isCancelled = true;
+    };
+  }, [
+    asgardeoState?.isAuthenticated,
+    asgardeoState?.isLoading,
+    getAccessToken,
+    applyAuthenticatedUser,
+  ]);
 
   const performLogout = useCallback(async () => {
-    // CRIT-2: DELETE the server-side HttpOnly cookie via the proxy route
     await destroyCookieSession();
-    // Clear legacy localStorage keys (safety net for old sessions)
-    clearSession();
+    // M-29 FIX: Clear every `cb_*` key (including dashboard/chat caches & outboxes)
+    // and `session_expired_alert` from both localStorage and sessionStorage.
+    clearAllCbStorage();
     if (signOut) void signOut();
     setUser(null);
-    setToken(null);
     setWalletAddress(null);
     setIsConnected(false);
     setActiveOrgIdState(null);
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("cb_active_org");
-    }
   }, [signOut]);
 
   // Session expired handler: listen for the event dispatched by api.ts interceptor
   useEffect(() => {
     const handler = async () => {
       await performLogout();
-      sessionStorage.removeItem("session_expired_alert");
     };
     window.addEventListener("cb_session_expired", handler);
     return () => window.removeEventListener("cb_session_expired", handler);
@@ -321,31 +318,46 @@ export function ChainBudgetAuthProvider({ children, asgardeoAuth }: { children: 
   }, []);
 
   /**
-   * CRIT-2 FIX: Re-authenticate with Asgardeo to get a fresh token, then
-   * re-establish the HttpOnly cookie session via the proxy route.
+   * M-30 & H-05 FIX: Re-authenticate with Asgardeo, verify the result of
+   * `establishCookieSession`, update AuthContext state on success, and return
+   * `null` on failure (never returning or exposing raw tokens).
    */
-  const refreshToken = useCallback(async (): Promise<string | null> => {
+  const refreshToken = useCallback(async (): Promise<User | null> => {
     try {
       if (!getAccessToken) return null;
       const freshToken = await getAccessToken();
-      if (freshToken) {
-        await establishCookieSession(freshToken);
-        return freshToken;
+      if (!freshToken) return null;
+
+      const sessionResult = await establishCookieSession(freshToken);
+      if (!sessionResult || !sessionResult.user) {
+        return null;
       }
-      return null;
+
+      applyAuthenticatedUser(sessionResult.user);
+      return sessionResult.user;
     } catch (err: unknown) {
-      console.warn("Failed to refresh Asgardeo token:", err);
+      console.warn("Failed to refresh session:", err);
       return null;
     }
-  }, [getAccessToken]);
+  }, [getAccessToken, applyAuthenticatedUser]);
 
   return (
     <AuthContext.Provider
       value={{
-        user, token, walletAddress, isLoading: isLoading || (asgardeoState?.isLoading ?? true),
-        isConnected, login, register, logout, error, activeOrgId, setActiveOrgId,
-        isAsgardeoAuthenticated: asgardeoState?.isAuthenticated || false, linkMetaMask, refreshUser,
-        refreshToken
+        user,
+        walletAddress,
+        isLoading: isLoading || (asgardeoState?.isLoading ?? true),
+        isConnected,
+        login,
+        register,
+        logout,
+        error,
+        activeOrgId,
+        setActiveOrgId,
+        isAsgardeoAuthenticated: asgardeoState?.isAuthenticated || false,
+        linkMetaMask,
+        refreshUser,
+        refreshToken,
       }}
     >
       {children}

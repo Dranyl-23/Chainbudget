@@ -61,7 +61,7 @@ export default function VerifyPage() {
     setLoading(true);
     setResult(null);
     try {
-      const res = await api.get(`/transactions/public/${q}`);
+      const res = await api.get(`/transactions/public/${encodeURIComponent(q)}`);
       setResult(res.data);
     } catch (err: unknown) {
       if (axios.isAxiosError(err) && err.response?.status === 404) {

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { LogOut, AlertTriangle } from "lucide-react";
 import Portal from "@/components/Portal";
+import { clearAllCbStorage } from "@/lib/cache";
 
 export default function SessionExpiredModal() {
   const [show, setShow] = useState(false);
@@ -19,9 +20,7 @@ export default function SessionExpiredModal() {
   if (!show) return null;
 
   const handleLogin = () => {
-    localStorage.removeItem("cb_token");
-    localStorage.removeItem("cb_user");
-    sessionStorage.removeItem("session_expired_alert");
+    clearAllCbStorage();
     window.location.href = "/";
   };
 

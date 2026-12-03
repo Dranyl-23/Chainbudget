@@ -20,6 +20,7 @@
 import { ethers } from 'ethers';
 import {
   buildApprovalTypedData,
+  normalizeChecksumAddress,
   resolveVerifyingContract,
 } from './eip712';
 import {
@@ -29,7 +30,9 @@ import {
   getPrivateKey,
   getMnemonic,
   getWalletAddress,
+  hasWallet,
 } from './secureStorage';
+import { PINNED_CHAIN_ID, PROTOCOL_CONFIG } from '../config/contracts';
 
 // BIP-44 derivation path for Ethereum / Polygon
 const DERIVATION_PATH = "m/44'/60'/0'/0/0";
@@ -86,10 +89,13 @@ export async function generateAndStoreWallet(): Promise<GeneratedWallet> {
  * restoreWalletFromPhrase
  *
  * Derives a wallet from an existing 12-word mnemonic (device restore flow).
- * Re-stores the derived keys in SecureStore.
- * Returns the public wallet address for backend verification.
+ * M-23: Refuses to silently overwrite an existing wallet unless `overwriteExisting` is true.
+ * Re-stores the derived keys in SecureStore sequentially.
  */
-export async function restoreWalletFromPhrase(phrase: string): Promise<GeneratedWallet> {
+export async function restoreWalletFromPhrase(
+  phrase: string,
+  options: { overwriteExisting?: boolean } = {}
+): Promise<GeneratedWallet> {
   // Validate mnemonic before deriving
   if (!ethers.Mnemonic.isValidMnemonic(phrase.trim())) {
     throw new Error('Invalid recovery phrase. Please check all 12 words and try again.');
@@ -97,10 +103,23 @@ export async function restoreWalletFromPhrase(phrase: string): Promise<Generated
 
   const hdWallet = ethers.HDNodeWallet.fromPhrase(phrase.trim(), undefined, DERIVATION_PATH);
 
+  const existingAddr = await getWalletAddress();
+  const walletExists = await hasWallet();
+  if (
+    walletExists &&
+    existingAddr &&
+    existingAddr.toLowerCase() !== hdWallet.address.toLowerCase() &&
+    !options.overwriteExisting
+  ) {
+    throw new Error(
+      'An existing wallet is already stored on this device. Confirm overwrite before replacing it.'
+    );
+  }
+
   // Store sequentially to prevent concurrent BiometricPrompt rejection on Android
   await storeWalletAddress(hdWallet.address); // non-gated
-  await storePrivateKey(hdWallet.privateKey);  // biometric prompt #1
-  await storeMnemonic(phrase.trim());         // biometric prompt #2
+  await storePrivateKey(hdWallet.privateKey);  // auth-gated
+  await storeMnemonic(phrase.trim());         // auth-gated
 
   return {
     address: hdWallet.address,
@@ -174,43 +193,92 @@ export async function signApprovalAction(
 }
 
 /**
+ * computeEscrowReleaseDigest
+ *
+ * H-21: Computes the exact EIP-191 digest verified by ChainBudget.sol's
+ * `releaseEscrowWithPayeeSignature` using build-pinned contract address and chainId.
+ */
+export function computeEscrowReleaseDigest(
+  onChainTxId: number | string | bigint,
+  amountWei: bigint | string | number,
+  supplierAddress: string,
+  contractAddress: string = PROTOCOL_CONFIG.contracts.masterTreasury,
+  chainId: number | bigint = PINNED_CHAIN_ID
+): {
+  digest: string;
+  contractAddress: string;
+  chainId: number;
+  onChainTxId: string;
+  amountWei: string;
+  supplierAddress: string;
+} {
+  const normalizedContract = normalizeChecksumAddress(contractAddress, 'contractAddress');
+  const normalizedSupplier = normalizeChecksumAddress(supplierAddress, 'supplierAddress');
+  const parsedChainId = Number(chainId);
+  if (!Number.isSafeInteger(parsedChainId) || parsedChainId <= 0) {
+    throw new Error('Valid positive integer chainId is required for escrow release.');
+  }
+
+  const parsedTxId = BigInt(onChainTxId);
+  if (parsedTxId <= BigInt(0)) {
+    throw new Error('Valid positive onChainTxId is required for escrow release.');
+  }
+
+  const parsedAmount = BigInt(amountWei);
+  if (parsedAmount <= BigInt(0)) {
+    throw new Error('Valid positive amount is required for escrow release.');
+  }
+
+  const digest = ethers.solidityPackedKeccak256(
+    ['address', 'uint256', 'uint256', 'uint256', 'address', 'string'],
+    [
+      normalizedContract,
+      BigInt(parsedChainId),
+      parsedTxId,
+      parsedAmount,
+      normalizedSupplier,
+      'ESCROW_RELEASE',
+    ]
+  );
+
+  return {
+    digest,
+    contractAddress: normalizedContract,
+    chainId: parsedChainId,
+    onChainTxId: parsedTxId.toString(),
+    amountWei: parsedAmount.toString(),
+    supplierAddress: normalizedSupplier,
+  };
+}
+
+/**
  * signEscrowRelease
  *
  * Cryptographically signs an EIP-191 escrow release authorization message
- * using the payee's device-stored private key.
- *
- * Contract Verification Digest:
- *   keccak256(abi.encodePacked(contractAddress, chainId, onChainTxId, amountWei, supplierAddress, "ESCROW_RELEASE"))
- *
- * The resulting signature can be submitted gaslessly via the backend relayer.
+ * using build-pinned contract address & chainId (H-21) and device SecureStore key.
  */
 export async function signEscrowRelease(
-  contractAddress: string,
-  chainId: number | bigint,
-  onChainTxId: number | string,
-  amountWei: bigint | string,
-  supplierAddress: string
+  contractAddress: string = PROTOCOL_CONFIG.contracts.masterTreasury,
+  chainId: number | bigint = PINNED_CHAIN_ID,
+  onChainTxId: number | string | bigint = 0,
+  amountWei: bigint | string | number = 0,
+  supplierAddress: string = ''
 ): Promise<string> {
+  const { digest } = computeEscrowReleaseDigest(
+    onChainTxId,
+    amountWei,
+    supplierAddress,
+    contractAddress,
+    chainId
+  );
+
   const privateKey = await getPrivateKey();
   if (!privateKey) {
     throw new Error('No wallet found on this device. Please restore your wallet.');
   }
 
   const wallet = new ethers.Wallet(privateKey);
-
-  const messageHash = ethers.solidityPackedKeccak256(
-    ['address', 'uint256', 'uint256', 'uint256', 'address', 'string'],
-    [
-      ethers.getAddress(contractAddress),
-      BigInt(chainId),
-      BigInt(onChainTxId),
-      BigInt(amountWei),
-      ethers.getAddress(supplierAddress),
-      'ESCROW_RELEASE'
-    ]
-  );
-
-  const signature = await wallet.signMessage(ethers.getBytes(messageHash));
+  const signature = await wallet.signMessage(ethers.getBytes(digest));
   return signature;
 }
 

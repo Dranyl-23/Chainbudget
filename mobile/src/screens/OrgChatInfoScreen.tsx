@@ -28,30 +28,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
-import api from '../lib/api';
+import api, { resolveBackendAssetUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useOrg } from '../context/OrgContext';
 import { useSocket } from '../context/SocketContext';
 import { useTheme } from '../context/ThemeContext';
 import { triggerLightHaptic, triggerSuccessHaptic } from '../lib/biometrics';
 
-const BACKEND_BASE = 'https://chainbudget-api.fly.dev';
-
 function formatAvatarUrl(uri?: string) {
-  if (!uri || typeof uri !== 'string') return undefined;
-  if (uri.startsWith('data:image/') || uri.startsWith('blob:')) {
-    return uri;
-  }
-  if (uri.startsWith('/uploads')) {
-    return `${BACKEND_BASE}${uri}`;
-  }
-  if (uri.includes('localhost:5001') || uri.includes('127.0.0.1:5001')) {
-    return uri.replace(/http:\/\/(localhost|127\.0\.0\.1):5001/, BACKEND_BASE);
-  }
-  if (uri.startsWith('http://') || uri.startsWith('https://')) {
-    return uri;
-  }
-  return undefined;
+  return resolveBackendAssetUrl(uri);
 }
 
 export default function OrgChatInfoScreen() {

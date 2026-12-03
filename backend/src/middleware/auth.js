@@ -1,6 +1,4 @@
 const User = require("../models/User");
-const { ethers } = require("ethers");
-const { encrypt } = require("../utils/crypto");
 const jwt = require("jsonwebtoken");
 const jwksClient = require("jwks-rsa");
 const { securityEvent } = require("./securityLogger");
@@ -144,7 +142,7 @@ const checkJwt = async (req, res, next) => {
     if (!token) {
       return res
         .status(401)
-        .json({ error: "Missing or invalid authorization header or session cookie" });
+        .json({ code: "AUTH_MISSING_TOKEN", error: "Missing or invalid authorization header or session cookie" });
     }
 
     // ── Strategy 1: ChainBudget mobile JWT (HS256) ──────────────────────────
@@ -183,11 +181,11 @@ const checkJwt = async (req, res, next) => {
 
     console.warn("[auth] All token strategies failed — rejecting");
     securityEvent("AUTH_FAILURE", req, { reason: "all_strategies_failed" });
-    return res.status(401).json({ error: "Invalid or unverifiable token" });
+    return res.status(401).json({ code: "AUTH_TOKEN_INVALID", error: "Invalid or unverifiable token" });
   } catch (err) {
     console.error("[auth] Unexpected token validation error:", err.message);
     securityEvent("AUTH_FAILURE", req, { reason: "unexpected_error" });
-    return res.status(401).json({ error: "Token validation error" });
+    return res.status(401).json({ code: "AUTH_TOKEN_INVALID", error: "Token validation error" });
   }
 };
 
@@ -195,14 +193,14 @@ const checkJwt = async (req, res, next) => {
 const attachUser = async (req, res, next) => {
   try {
     if (!req.auth || !req.auth.sub) {
-      return res.status(401).json({ error: "Invalid token structure" });
+      return res.status(401).json({ code: "AUTH_TOKEN_INVALID", error: "Invalid token structure" });
     }
 
     // ── Path A: ChainBudget mobile JWT — look up by MongoDB _id ─────────────
     if (req.auth._source === "chainbudget") {
       const user = await User.findById(req.auth.sub);
-      if (!user) return res.status(401).json({ error: "User not found" });
-      if (!user.isActive) return res.status(401).json({ error: "User is inactive" });
+      if (!user) return res.status(401).json({ code: "AUTH_USER_NOT_FOUND", error: "User not found" });
+      if (!user.isActive) return res.status(401).json({ code: "AUTH_USER_INACTIVE", error: "User is inactive" });
       req.user = user;
       return next();
     }
@@ -277,30 +275,19 @@ const attachUser = async (req, res, next) => {
           user.avatarUrl = pictureFromToken;
         }
 
-        if (!user.walletAddress) {
-          const wallet = ethers.Wallet.createRandom();
-          user.walletAddress = wallet.address;
-          user.encryptedPrivateKey = encrypt(wallet.privateKey);
-          user.encryptedMnemonic = encrypt(wallet.mnemonic.phrase);
-        }
-
+        // C-04 (D-1 Non-Custodial): Never generate or store custodial private keys or mnemonics
+        // on the server. Users link their own non-custodial wallet via POST /api/auth/link-wallet.
         await user.save();
       }
     }
 
     if (!user) {
-      const wallet = ethers.Wallet.createRandom();
-      const encryptedPrivateKey = encrypt(wallet.privateKey);
-      const encryptedMnemonic = encrypt(wallet.mnemonic.phrase);
-
+      // C-04 (D-1 Non-Custodial): Provision account without custodial server-generated wallet keys.
       user = new User({
         asgardeoId,
         email,
         displayName: nameFromToken,
         avatarUrl: pictureFromToken,
-        walletAddress: wallet.address,
-        encryptedPrivateKey,
-        encryptedMnemonic,
       });
       try {
         await user.save();
@@ -333,7 +320,7 @@ const attachUser = async (req, res, next) => {
     }
 
     if (!user.isActive) {
-      return res.status(401).json({ error: "User is inactive" });
+      return res.status(401).json({ code: "AUTH_USER_INACTIVE", error: "User is inactive" });
     }
 
     req.user = user;

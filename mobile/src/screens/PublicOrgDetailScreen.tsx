@@ -22,7 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import api from '../lib/api';
+import api, { resolveBackendAssetUrl } from '../lib/api';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { triggerLightHaptic, triggerSuccessHaptic } from '../lib/biometrics';
@@ -45,23 +45,8 @@ function getOrgTypeInfo(type?: string) {
   return ORG_TYPE_MAP[type] || { label: type.replace('_', ' '), icon: 'business-outline' as const, color: '#A855F7' };
 }
 
-const BACKEND_BASE = 'https://chainbudget-api.fly.dev';
-
 function formatMobileAvatarUrl(uri?: string) {
-  if (!uri || typeof uri !== 'string') return undefined;
-  if (uri.startsWith('data:image/') || uri.startsWith('blob:')) {
-    return uri;
-  }
-  if (uri.startsWith('/uploads')) {
-    return `${BACKEND_BASE}${uri}`;
-  }
-  if (uri.includes('localhost:5001') || uri.includes('127.0.0.1:5001')) {
-    return uri.replace(/http:\/\/(localhost|127\.0\.0\.1):5001/, BACKEND_BASE);
-  }
-  if (uri.startsWith('http://') || uri.startsWith('https://')) {
-    return uri;
-  }
-  return undefined;
+  return resolveBackendAssetUrl(uri);
 }
 
 function timeAgo(dateString: string) {

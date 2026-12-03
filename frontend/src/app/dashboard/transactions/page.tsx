@@ -36,7 +36,9 @@ import TxExplorerModal from "@/components/TxExplorerModal";
 import TransactionFilterBar from "@/components/TransactionFilterBar";
 import CustomSelect from "@/components/CustomSelect";
 import { exportToCSV, exportToPDF } from "@/lib/exportUtils";
-import { BACKEND_URL } from "@/lib/config";
+import { BACKEND_URL, MASTER_CONTRACT_ADDRESS } from "@/lib/config";
+import { getSafeHref } from "@/lib/urlValidation";
+import { readScopedCache, writeScopedCache } from "@/lib/cache";
 import { getErrorMessage } from "@/lib/utils";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -137,23 +139,9 @@ function getOrgId(org?: string | UserOrgRef): string | undefined {
 
 export default function TransactionsPage() {
   const { user, activeOrgId } = useAuth();
-  const [transactions, setTransactions] = useState<Transaction[]>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_transactions");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as Transaction[];
-        } catch {
-          return [];
-        }
-      }
-    }
-    return [];
-  });
-  const [loading, setLoading] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return !sessionStorage.getItem("cb_cache_transactions");
-  });
+  const userId = user?.id;
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [loading, setLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -204,7 +192,7 @@ export default function TransactionsPage() {
   } | null>(null);
   const [receiptLoadError, setReceiptLoadError] = useState(false);
 
-  // ── RBAC Calculations ─────────────────────────────────────────────────────
+  // ── RBAC Calculations (UI-only; enforced server-side by /api/transactions & /api/reports) ──
   const memberships = (user?.memberships || []) as UserMembership[];
   const userMembership = memberships.find((m) => getOrgId(m.organization) === activeOrgId);
   const userRoleLevel = user?.isSuperAdmin ? 1 : (userMembership?.roleLevel || 4);
@@ -218,6 +206,17 @@ export default function TransactionsPage() {
 
     let isCancelled = false;
     const orgId = activeOrgId;
+
+    if (filters.range === "all") {
+      const cached = readScopedCache<Transaction[]>("session", "transactions", userId, orgId);
+      if (cached) {
+        setTransactions(cached);
+        setLoading(false);
+      } else {
+        setTransactions([]);
+        setLoading(true);
+      }
+    }
 
     const fetchTransactions = async () => {
       try {
@@ -235,7 +234,9 @@ export default function TransactionsPage() {
         if (!isCancelled) {
           const data = txRes.data.transactions || [];
           setTransactions(data);
-          sessionStorage.setItem("cb_cache_transactions", JSON.stringify(data));
+          if (filters.range === "all") {
+            writeScopedCache("session", "transactions", userId, orgId, data);
+          }
           setBudgets(budgetRes.data || []);
         }
       } catch (err: unknown) {
@@ -255,7 +256,7 @@ export default function TransactionsPage() {
     return () => {
       isCancelled = true;
     };
-  }, [activeOrgId, filters.range]);
+  }, [activeOrgId, userId, filters.range]);
 
   // ── Derived Filtered Transactions (Pure useMemo Computation) ──────────────
   const filteredTxs = useMemo(() => {
@@ -657,7 +658,10 @@ export default function TransactionsPage() {
                                 if (typeof window === "undefined" || !window.ethereum) return toast.error("MetaMask not installed");
                                 const provider = new ethers.BrowserProvider(window.ethereum as ethers.Eip1193Provider);
                                 const signer = await provider.getSigner();
-                                const contractAddress = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "";
+                                const contractAddress = MASTER_CONTRACT_ADDRESS;
+                                if (!contractAddress || !ethers.isAddress(contractAddress)) {
+                                  throw new Error("Master smart contract address is not configured. Cannot execute on-chain transfer.");
+                                }
                                 const contract = new ethers.Contract(contractAddress, ChainBudgetABI.abi, signer);
                                 toast.loading("Executing transfer on-chain...", { id: "execToast" });
                                 const execTx = await contract.executeTransaction(tx.onChainTxId);
@@ -1274,17 +1278,20 @@ export default function TransactionsPage() {
                     Replace
                   </button>
                   
-                  {!receiptLoadError && (
-                    <a
-                      href={previewReceipt.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-md transition-colors"
-                      title="Open in new tab"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
-                  )}
+                  {!receiptLoadError && (() => {
+                    const safeReceiptHref = getSafeHref(previewReceipt.url);
+                    return safeReceiptHref ? (
+                      <a
+                        href={safeReceiptHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-md transition-colors"
+                        title="Open in new tab"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                      </a>
+                    ) : null;
+                  })()}
 
                   <button
                     onClick={() => {

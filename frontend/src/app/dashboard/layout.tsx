@@ -20,6 +20,7 @@ import OrgSelector from "@/components/OrgSelector";
 import Onboarding from "@/components/Onboarding";
 import Portal from "@/components/Portal";
 import api from "@/lib/api";
+import { resolveMediaUrl } from "@/lib/config";
 import OnboardingTour from "@/components/OnboardingTour";
 import SessionExpiredModal from "@/components/SessionExpiredModal";
 import NotificationsCenter from "@/components/NotificationsCenter";
@@ -83,18 +84,7 @@ function getShortNetworkName(chainId?: string): string {
 function UserAvatar({ src, name, size = 32, className = "" }: { src?: string; name?: string; size?: number; className?: string }) {
   const [hasError, setHasError] = useState(false);
 
-  const formattedSrc = useMemo(() => {
-    if (!src) return null;
-    if (src.startsWith("/uploads")) {
-      const backendBase = process.env.NEXT_PUBLIC_BACKEND_URL || "https://chainbudget-api.fly.dev";
-      return `${backendBase}${src}`;
-    }
-    if (src.includes("localhost:5001") || src.includes("127.0.0.1:5001")) {
-      const backendBase = process.env.NEXT_PUBLIC_BACKEND_URL || "https://chainbudget-api.fly.dev";
-      return src.replace(/http:\/\/(localhost|127\.0\.0\.1):5001/, backendBase);
-    }
-    return src;
-  }, [src]);
+  const formattedSrc = useMemo(() => resolveMediaUrl(src), [src]);
 
   if (!formattedSrc || hasError) {
     return (

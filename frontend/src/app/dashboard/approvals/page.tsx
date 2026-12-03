@@ -14,7 +14,13 @@ import toast from "react-hot-toast";
 import TableSkeleton from "@/components/TableSkeleton";
 import WalletMismatchGuideModal from "@/components/WalletMismatchGuideModal";
 import confetti from "canvas-confetti";
-import { BACKEND_URL, TARGET_CHAIN_ID_HEX } from "@/lib/config";
+import {
+  PRIMARY_RPC_URL,
+  TARGET_CHAIN_ID_HEX,
+  TARGET_CHAIN_NAME,
+} from "@/lib/config";
+import { getSafeHref } from "@/lib/urlValidation";
+import { clearAllCbStorage, readScopedCache, writeScopedCache } from "@/lib/cache";
 import {
   buildApprovalTypedData,
   normalizeChecksumAddress,
@@ -109,22 +115,47 @@ function getRpcErrorCode(err: unknown): number | undefined {
   return undefined;
 }
 
-export default function ApprovalsPage() {
-  const { activeOrgId, refreshToken, user } = useAuth();
-  
-  const [pendingApprovals, setPendingApprovals] = useState<Approval[]>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_approvals");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as Approval[];
-        } catch {
-          return [];
-        }
-      }
+async function ensureConfiguredChain(): Promise<void> {
+  if (typeof window === "undefined" || !window.ethereum) return;
+  try {
+    await window.ethereum.request({
+      method: "wallet_switchEthereumChain",
+      params: [{ chainId: TARGET_CHAIN_ID_HEX }],
+    });
+  } catch (switchError: unknown) {
+    if (getRpcErrorCode(switchError) === 4902) {
+      await window.ethereum.request({
+        method: "wallet_addEthereumChain",
+        params: [
+          {
+            chainId: TARGET_CHAIN_ID_HEX,
+            chainName: TARGET_CHAIN_NAME,
+            rpcUrls: [PRIMARY_RPC_URL],
+            nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
+          },
+        ],
+      });
     }
-    return [];
-  });
+  }
+}
+
+export default function ApprovalsPage() {
+  const { activeOrgId, refreshToken, user, isAsgardeoAuthenticated } = useAuth();
+
+  const [pendingApprovals, setPendingApprovals] = useState<Approval[]>([]);
+
+  // M-29: Hydrate from user+org scoped session cache whenever context is available
+  useEffect(() => {
+    if (!user?.id || !activeOrgId) return;
+    const cached = readScopedCache<Approval[]>("session", "approvals", user.id, activeOrgId);
+    if (cached && cached.length > 0) {
+      setPendingApprovals(cached);
+      setLoading(false);
+    } else {
+      setPendingApprovals([]);
+      setLoading(true);
+    }
+  }, [user?.id, activeOrgId]);
 
   const [loading, setLoading] = useState(pendingApprovals.length === 0);
   const [error, setError] = useState<string | null>(null);
@@ -215,7 +246,7 @@ export default function ApprovalsPage() {
 
         if (!isCancelled) {
           setPendingApprovals(approvals);
-          sessionStorage.setItem("cb_cache_approvals", JSON.stringify(approvals));
+          writeScopedCache("session", "approvals", user?.id, orgId, approvals);
         }
 
         // Fetch budget data for overspend detection
@@ -264,7 +295,7 @@ export default function ApprovalsPage() {
       const txList: TransactionApiItem[] = Array.from(txMap.values());
       const approvals: Approval[] = mapTxListToApprovals(txList);
       setPendingApprovals(approvals);
-      sessionStorage.setItem("cb_cache_approvals", JSON.stringify(approvals));
+      writeScopedCache("session", "approvals", user?.id, activeOrgId, approvals);
     } catch (err: unknown) {
       console.error("Failed to refresh approvals:", err);
     }
@@ -312,30 +343,68 @@ export default function ApprovalsPage() {
     });
 
     // Ensure MetaMask is on the EIP-712 domain chain before signing
-    try {
-      await window.ethereum.request({
-        method: "wallet_switchEthereumChain",
-        params: [{ chainId: TARGET_CHAIN_ID_HEX }],
-      });
-    } catch (switchError: unknown) {
-      if (getRpcErrorCode(switchError) === 4902) {
-        await window.ethereum.request({
-          method: "wallet_addEthereumChain",
-          params: [
-            {
-              chainId: TARGET_CHAIN_ID_HEX,
-              chainName: "Polygon Amoy Testnet",
-              rpcUrls: ["https://polygon-amoy.drpc.org"],
-              nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
-            },
-          ],
-        });
-      }
-    }
+    // Ensure user is on configured target network before EIP-712 signing
+    await ensureConfiguredChain();
 
     toast.loading(`Please sign the ${action} action in MetaMask...`, { id: "txToast" });
     const signature = await signer.signTypedData(domain, types, message);
     return signature;
+  };
+
+  const postApprovalVoteWithRetry = async (
+    reqId: string,
+    payload: {
+      action: "approved" | "rejected";
+      comment: string;
+      organizationId: string;
+      signature: string;
+      to: string;
+      amountWei: string;
+    }
+  ): Promise<{ ok: boolean; executed?: boolean; txHash?: string }> => {
+    // M-26: Deterministic per-vote idempotency key so retries (e.g. after 401 refresh) never double-apply
+    const idempotencyKey = `cb-approval-${reqId}-${user?.id || "anon"}-${payload.action}`;
+    const requestConfig = { headers: { "X-Idempotency-Key": idempotencyKey } };
+    try {
+      const res = await api.post<{ executed?: boolean; txHash?: string; transaction?: { executed?: boolean } }>(
+        `/approvals/${reqId}`,
+        payload,
+        requestConfig
+      );
+      return {
+        ok: true,
+        executed: Boolean(res.data?.executed || res.data?.transaction?.executed),
+        txHash: res.data?.txHash,
+      };
+    } catch (postErr: unknown) {
+      if (
+        postErr &&
+        typeof postErr === "object" &&
+        "response" in postErr &&
+        (postErr as { response?: { status?: number } }).response?.status === 401
+      ) {
+        console.warn("[Approvals] 401 on vote submission — refreshing session and retrying...");
+        const refreshedUser = await refreshToken();
+        if (!refreshedUser) {
+          sessionStorage.removeItem("cb_action_in_progress");
+          clearAllCbStorage();
+          sessionStorage.setItem("session_expired_alert", "true");
+          window.dispatchEvent(new CustomEvent("cb_session_expired"));
+          return { ok: false };
+        }
+        const retryRes = await api.post<{ executed?: boolean; txHash?: string; transaction?: { executed?: boolean } }>(
+          `/approvals/${reqId}`,
+          payload,
+          requestConfig
+        );
+        return {
+          ok: true,
+          executed: Boolean(retryRes.data?.executed || retryRes.data?.transaction?.executed),
+          txHash: retryRes.data?.txHash,
+        };
+      }
+      throw postErr;
+    }
   };
 
   const handleApprove = async (req: Approval) => {
@@ -347,12 +416,15 @@ export default function ApprovalsPage() {
       // ── Level 3 Member Request Review ──
       if (req.status === "requested") {
         toast.loading("Processing Member Request...", { id: "txToast" });
-        await api.patch(
+        const procRes = await api.patch<{ transaction?: { status?: string; isHighValue?: boolean } }>(
           `/transactions/${req._id}/process-request`,
           { action: "approve", organizationId: activeOrgId },
           { params: { orgId: activeOrgId } }
         );
-        const isHighValue = req.amount >= (req.organization?.highValueThreshold || 10000);
+        // M-27: Trust server-computed high-value promotion status instead of client threshold fallback
+        const isHighValue =
+          procRes.data?.transaction?.status === "pending_approval" ||
+          Boolean(procRes.data?.transaction?.isHighValue);
         toast.success(
           isHighValue
             ? "Request approved! Promoted to 2-of-N Multi-Sig on Polygon Amoy."
@@ -370,69 +442,27 @@ export default function ApprovalsPage() {
         return;
       }
 
-      await refreshToken();
-      const signature = await requestSignature("approved", req);
-
-      // On-chain smart-contract approval (when tx has an onChainTxId)
-      if (req.onChainTxId && typeof window !== "undefined" && window.ethereum) {
-        toast.loading("Connecting to Network...", { id: "txToast" });
-
-        try {
-          await window.ethereum.request({
-            method: "wallet_switchEthereumChain",
-            params: [{ chainId: "0x13882" }],
-          });
-        } catch (switchError: unknown) {
-          if (getRpcErrorCode(switchError) === 4902) {
-            try {
-              await window.ethereum.request({
-                method: "wallet_addEthereumChain",
-                params: [
-                  {
-                    chainId: "0x13882",
-                    chainName: "Polygon Amoy Testnet",
-                    rpcUrls: ["https://polygon-amoy.drpc.org"],
-                    nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
-                  },
-                ],
-              });
-            } catch (addError: unknown) {
-              console.error("Add network error:", addError);
-              toast.error("Failed to add Polygon Amoy network", { id: "txToast" });
-            }
-          }
-        }
-
-        try {
-          toast.loading("Please approve the blockchain transaction in MetaMask...", { id: "txToast" });
-          const provider = new ethers.BrowserProvider(window.ethereum as ethers.Eip1193Provider);
-          const signer = await provider.getSigner();
-          const contractAddress = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "";
-
-          if (contractAddress) {
-            const contract = new ethers.Contract(contractAddress, ChainBudgetABI.abi, signer);
-            const tx = await contract.submitApproval(req.onChainTxId);
-            toast.loading("Waiting for blockchain confirmation...", { id: "txToast" });
-            await tx.wait();
-            toast.success("Blockchain verified!", { id: "txToast" });
-          }
-        } catch (chainErr: unknown) {
-          const errMsg = chainErr instanceof Error ? chainErr.message : "On-chain approval failed";
-          console.error("On-chain approval failed:", errMsg);
-          toast.error("MetaMask approval failed or was cancelled.", { id: "txToast" });
-          setActionLoading(null);
+      if (isAsgardeoAuthenticated) {
+        const refreshedUser = await refreshToken();
+        if (!refreshedUser) {
+          toast.error("Your session could not be refreshed. Please sign in again.", { id: "txToast" });
           return;
         }
       }
 
-      await refreshToken();
+      // M-26: Fail loudly upfront if on-chain approval is expected without a configured contract address
+      const configuredContractAddress = req.onChainTxId
+        ? resolveVerifyingContract(req.organization?.contractAddress)
+        : null;
+
+      const signature = await requestSignature("approved", req);
 
       const canonicalTo = normalizeChecksumAddress(
         req.to || req.submittedBy?.walletAddress,
         "recipient wallet"
       );
       const approvalPayload = {
-        action: "approved",
+        action: "approved" as const,
         comment: "Approved via dashboard",
         organizationId: activeOrgId,
         signature,
@@ -440,31 +470,38 @@ export default function ApprovalsPage() {
         amountWei: req.amountWei ?? req.amount.toString(),
       };
 
+      // M-26: Record authoritative backend EIP-712 approval BEFORE submitting optional on-chain tx
       toast.loading("Recording approval...", { id: "txToast" });
-      try {
-        await api.post(`/approvals/${req._id}`, approvalPayload);
-      } catch (postErr: unknown) {
-        if (
-          postErr &&
-          typeof postErr === "object" &&
-          "response" in postErr &&
-          (postErr as { response?: { status?: number } }).response?.status === 401
-        ) {
-          console.warn("[Approvals] 401 on first attempt — refreshing token and retrying...");
-          const newToken = await refreshToken();
-          if (!newToken) {
-            sessionStorage.removeItem("cb_action_in_progress");
-            if (!sessionStorage.getItem("session_expired_alert")) {
-              sessionStorage.setItem("session_expired_alert", "true");
-              localStorage.removeItem("cb_token");
-              localStorage.removeItem("cb_user");
-              window.dispatchEvent(new CustomEvent("cb_session_expired"));
-            }
-            return;
-          }
-          await api.post(`/approvals/${req._id}`, approvalPayload);
-        } else {
-          throw postErr;
+      const voteResult = await postApprovalVoteWithRetry(req._id, approvalPayload);
+      if (!voteResult.ok) return;
+
+      // Optional on-chain smart-contract approval (only when tx has an onChainTxId and wasn't already relayed)
+      if (
+        req.onChainTxId &&
+        configuredContractAddress &&
+        !voteResult.executed &&
+        !voteResult.txHash &&
+        typeof window !== "undefined" &&
+        window.ethereum
+      ) {
+        toast.loading("Submitting on-chain confirmation in MetaMask...", { id: "txToast" });
+
+        try {
+          await ensureConfiguredChain();
+          const provider = new ethers.BrowserProvider(window.ethereum as ethers.Eip1193Provider);
+          const signer = await provider.getSigner();
+          const contract = new ethers.Contract(configuredContractAddress, ChainBudgetABI.abi, signer);
+          const tx = await contract.submitApproval(req.onChainTxId);
+          toast.loading("Waiting for blockchain confirmation...", { id: "txToast" });
+          await tx.wait();
+          toast.success("Blockchain verified!", { id: "txToast" });
+        } catch (chainErr: unknown) {
+          const errMsg = chainErr instanceof Error ? chainErr.message : "On-chain approval failed";
+          console.error("On-chain approval failed after DB vote:", errMsg);
+          toast.error("Approval saved, but on-chain MetaMask transaction failed or was cancelled.", { id: "txToast" });
+          await refreshApprovals();
+          window.dispatchEvent(new CustomEvent("cb_approvals_updated"));
+          return;
         }
       }
 
@@ -506,16 +543,22 @@ export default function ApprovalsPage() {
         return;
       }
 
-      await refreshToken();
+      if (isAsgardeoAuthenticated) {
+        const refreshedUser = await refreshToken();
+        if (!refreshedUser) {
+          toast.error("Your session could not be refreshed. Please sign in again.", { id: "txToast" });
+          return;
+        }
+      }
+
       const signature = await requestSignature("rejected", req);
-      await refreshToken();
 
       const canonicalTo = normalizeChecksumAddress(
         req.to || req.submittedBy?.walletAddress,
         "recipient wallet"
       );
       const rejectionPayload = {
-        action: "rejected",
+        action: "rejected" as const,
         comment: "Rejected via dashboard",
         organizationId: activeOrgId,
         signature,
@@ -524,32 +567,8 @@ export default function ApprovalsPage() {
       };
 
       toast.loading("Recording rejection...", { id: "txToast" });
-      try {
-        await api.post(`/approvals/${req._id}`, rejectionPayload);
-      } catch (postErr: unknown) {
-        if (
-          postErr &&
-          typeof postErr === "object" &&
-          "response" in postErr &&
-          (postErr as { response?: { status?: number } }).response?.status === 401
-        ) {
-          console.warn("[Approvals] 401 on reject — refreshing token and retrying...");
-          const newToken = await refreshToken();
-          if (!newToken) {
-            sessionStorage.removeItem("cb_action_in_progress");
-            if (!sessionStorage.getItem("session_expired_alert")) {
-              sessionStorage.setItem("session_expired_alert", "true");
-              localStorage.removeItem("cb_token");
-              localStorage.removeItem("cb_user");
-              window.dispatchEvent(new CustomEvent("cb_session_expired"));
-            }
-            return;
-          }
-          await api.post(`/approvals/${req._id}`, rejectionPayload);
-        } else {
-          throw postErr;
-        }
-      }
+      const voteResult = await postApprovalVoteWithRetry(req._id, rejectionPayload);
+      if (!voteResult.ok) return;
 
       await refreshApprovals();
       window.dispatchEvent(new CustomEvent("cb_approvals_updated"));
@@ -775,16 +794,20 @@ export default function ApprovalsPage() {
                       <span>I have verified the receipt and vendor legitimacy</span>
                     </label>
 
-                    {req.documentUrl && (
-                      <a
-                        href={req.documentUrl.startsWith("http") ? req.documentUrl : `${BACKEND_URL}${req.documentUrl}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs text-zinc-400 hover:text-white flex items-center gap-1 underline"
-                      >
-                        <FileText className="w-3.5 h-3.5" /> View Receipt
-                      </a>
-                    )}
+                    {(() => {
+                      const safeDocHref = getSafeHref(req.documentUrl);
+                      if (!safeDocHref) return null;
+                      return (
+                        <a
+                          href={safeDocHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-zinc-400 hover:text-white flex items-center gap-1 underline"
+                        >
+                          <FileText className="w-3.5 h-3.5" /> View Receipt
+                        </a>
+                      );
+                    })()}
                   </div>
                 </div>
 

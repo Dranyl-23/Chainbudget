@@ -1,21 +1,20 @@
-import axios from "axios";
+import axios, { AxiosRequestConfig } from "axios";
 
 /**
- * api.ts — CRIT-2 FIX
+ * api.ts — H-05 & M-25 FIX
  *
- * The Asgardeo access token is no longer stored in localStorage.
- * Instead, it lives in an HttpOnly, Secure, SameSite=Strict cookie set by the
- * Next.js API route at /api/auth/session. The browser sends the cookie
- * automatically on every same-origin request — no manual Authorization header
- * injection is needed or safe here.
+ * The Asgardeo access token is NEVER stored in localStorage or React state.
+ * Instead, it lives exclusively in an HttpOnly, Secure, SameSite=Lax cookie
+ * (`cb_session`) set by `/api/auth/session`.
  *
- * The Next.js rewrite in next.config.ts proxies /api/* → backend, forwarding
- * the cookie as an Authorization header server-side (invisible to the browser).
+ * Every request goes to the same-origin Next.js catch-all Route Handler
+ * (`src/app/api/[...path]/route.ts`), which reads the HttpOnly `cb_session`
+ * cookie server-side and attaches `Authorization: Bearer <token>` when
+ * forwarding to the backend API.
  */
 const api = axios.create({
   baseURL: "/api",
   headers: { "Content-Type": "application/json" },
-  // Required so cookies are sent on requests that go through Next.js rewrites
   withCredentials: true,
 });
 
@@ -23,27 +22,29 @@ const api = axios.create({
 let csrfToken: string | null = null;
 
 // Fetch CSRF token on app initialization
-async function fetchCSRFToken() {
+async function fetchCSRFToken(): Promise<string | null> {
   try {
-    const response = await axios.get("/api/auth/csrf-token", {
+    const response = await axios.get<{ csrfToken?: string }>("/api/auth/csrf-token", {
       withCredentials: true,
     });
-    csrfToken = response.data.csrfToken;
+    csrfToken = response.data?.csrfToken || null;
+    return csrfToken;
   } catch (error) {
     console.warn("Failed to fetch CSRF token:", error);
+    return null;
   }
 }
 
 // Initialize CSRF token on app start
 if (typeof window !== "undefined") {
-  fetchCSRFToken();
+  void fetchCSRFToken();
 }
 
 // Attach CSRF + Idempotency Key for mutating requests.
-// NOTE: No Authorization header injection — the HttpOnly session cookie handles auth.
+// NOTE: No Authorization header injection — the HttpOnly session cookie is
+// forwarded server-side by `/api/[...path]/route.ts`.
 api.interceptors.request.use((config) => {
   if (typeof window !== "undefined") {
-    // Attach CSRF token & Idempotency Key for mutating requests
     if (["post", "put", "patch", "delete"].includes(config.method?.toLowerCase() || "")) {
       if (csrfToken) {
         config.headers["X-CSRF-Token"] = csrfToken;
@@ -56,8 +57,10 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Handle 401 globally — the session cookie expired; dispatch event to trigger logout.
-// Handle 403 CSRF expiry — re-fetch token and retry the request.
+type RetryableConfig = AxiosRequestConfig & { _csrfRetried?: boolean };
+
+// Handle 401 globally — session cookie expired; dispatch event to trigger logout.
+// Handle 403 CSRF expiry — re-fetch token and retry the request once.
 api.interceptors.response.use(
   (res) => res,
   (err) => {
@@ -69,19 +72,28 @@ api.interceptors.response.use(
         if (!sessionStorage.getItem("session_expired_alert")) {
           sessionStorage.setItem("session_expired_alert", "true");
           setTimeout(() => {
-            // Dispatch event; AuthContext listener will call DELETE /api/auth/session
             window.dispatchEvent(new CustomEvent("cb_session_expired"));
           }, 100);
         }
       }
     }
 
-    // Re-fetch CSRF token if it expired (403)
-    if (err.response?.status === 403 && err.response?.data?.error?.includes("CSRF")) {
-      return fetchCSRFToken().then(() => {
-        if (err.config && csrfToken) {
-          err.config.headers["X-CSRF-Token"] = csrfToken;
-          return axios(err.config);
+    const originalConfig = err.config as RetryableConfig | undefined;
+    if (
+      err.response?.status === 403 &&
+      typeof err.response?.data?.error === "string" &&
+      err.response.data.error.includes("CSRF") &&
+      originalConfig &&
+      !originalConfig._csrfRetried
+    ) {
+      originalConfig._csrfRetried = true;
+      return fetchCSRFToken().then((freshCsrf) => {
+        if (freshCsrf) {
+          originalConfig.headers = {
+            ...(originalConfig.headers || {}),
+            "X-CSRF-Token": freshCsrf,
+          };
+          return api(originalConfig);
         }
         return Promise.reject(err);
       });
@@ -92,7 +104,3 @@ api.interceptors.response.use(
 );
 
 export default api;
-
-
-
-

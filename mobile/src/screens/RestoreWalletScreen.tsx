@@ -15,6 +15,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { restoreWalletFromPhrase, validateMnemonic } from '../lib/wallet';
+import { getWalletAddress, hasWallet } from '../lib/secureStorage';
 import { useAuth } from '../context/AuthContext';
 
 export default function RestoreWalletScreen({ navigation }: any) {
@@ -25,21 +26,15 @@ export default function RestoreWalletScreen({ navigation }: any) {
   const wordCount = phrase.trim() ? phrase.trim().split(/\s+/).length : 0;
   const isValid = wordCount === 12 && validateMnemonic(phrase);
 
-  const handleRestore = async () => {
-    if (!isValid) {
-      Alert.alert('Invalid Phrase', 'Please enter a valid 12-word recovery phrase.');
-      return;
-    }
-
+  const performRestore = async (overwriteExisting: boolean) => {
     setIsLoading(true);
     try {
       // Re-derive the wallet from the phrase and persist to SecureStore
-      const { address } = await restoreWalletFromPhrase(phrase);
+      const { address } = await restoreWalletFromPhrase(phrase, { overwriteExisting });
 
       // Authenticate with the backend using the restored wallet
       await login(address);
       // Success — AuthContext will update user and App.tsx will render the main navigator
-
     } catch (err: any) {
       const msg = err.message || 'Restore failed. Please check your recovery phrase.';
       if (msg.includes('not registered')) {
@@ -55,6 +50,36 @@ export default function RestoreWalletScreen({ navigation }: any) {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleRestore = async () => {
+    if (!isValid) {
+      Alert.alert('Invalid Phrase', 'Please enter a valid 12-word recovery phrase.');
+      return;
+    }
+
+    // M-23: Confirm explicitly before overwriting an existing on-device wallet
+    const walletAlreadyPresent = await hasWallet();
+    if (walletAlreadyPresent) {
+      const existingAddr = await getWalletAddress();
+      Alert.alert(
+        'Overwrite Existing Wallet?',
+        `This device already holds a wallet${existingAddr ? ` (${existingAddr.slice(0, 6)}...${existingAddr.slice(-4)})` : ''}. Restoring a different recovery phrase will permanently replace the existing keys on this device.\n\nIf you have not backed up your current 12-word recovery phrase, cancel and export it in Profile → Security Keys first.`,
+        [
+          { text: 'Cancel / Back Up First', style: 'cancel' },
+          {
+            text: 'Overwrite Wallet',
+            style: 'destructive',
+            onPress: () => {
+              void performRestore(true);
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    await performRestore(false);
   };
 
   return (

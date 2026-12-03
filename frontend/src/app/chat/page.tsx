@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
 import {
   Send, Pin, PinOff, Trash2, Copy, Check, MessageSquare, RefreshCw,
   Smile, CheckCheck, UserCircle, Camera, Info, X, ChevronDown, ChevronUp,
@@ -11,11 +11,13 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "@/lib/api";
+import { BACKEND_URL, resolveMediaUrl } from "@/lib/config";
+import { getSafeHref } from "@/lib/urlValidation";
+import { createAuthenticatedSocket } from "@/lib/socket";
+import { readScopedCache, writeScopedCache } from "@/lib/cache";
 import Image from "next/image";
 import Link from "next/link";
 import ConfirmModal from "@/components/ConfirmModal";
-
-const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "https://chainbudget-api.fly.dev";
 
 const REACTION_EMOJIS = ["👍", "❤️", "🥰", "😆", "👎", "😡"];
 
@@ -111,22 +113,7 @@ function ChatAvatar({
 }) {
   const [hasError, setHasError] = useState(false);
 
-  const formattedSrc = useMemo(() => {
-    if (!src) return null;
-    if (src.startsWith("data:")) return src;
-    if (src.startsWith("/uploads")) {
-      const backendBase = process.env.NEXT_PUBLIC_BACKEND_URL || "https://chainbudget-api.fly.dev";
-      return `${backendBase}${src}`;
-    }
-    if (src.includes("localhost:5001") || src.includes("127.0.0.1:5001")) {
-      const backendBase = process.env.NEXT_PUBLIC_BACKEND_URL || "https://chainbudget-api.fly.dev";
-      return src.replace(/http:\/\/(localhost|127\.0\.0\.1):5001/, backendBase);
-    }
-    if (src.startsWith("http://") || src.startsWith("https://")) {
-      return src;
-    }
-    return null;
-  }, [src]);
+  const formattedSrc = useMemo(() => resolveMediaUrl(src), [src]);
 
   const initial = (name || "M").trim().charAt(0).toUpperCase();
 
@@ -254,47 +241,25 @@ interface LocalChatCacheData {
   cachedAt?: number;
 }
 
-function getLocalChatCache(orgId: string): LocalChatCacheData | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(`cb_chat_cache_${orgId}`);
-    return raw ? (JSON.parse(raw) as LocalChatCacheData) : null;
-  } catch {
-    return null;
-  }
+function getLocalChatCache(userId: string | undefined, orgId: string): LocalChatCacheData | null {
+  return readScopedCache<LocalChatCacheData>("local", "chat_cache", userId, orgId);
 }
 
-function setLocalChatCache(orgId: string, data: LocalChatCacheData) {
-  if (typeof window === "undefined") return;
-  try {
-    const payload: LocalChatCacheData = {
-      ...data,
-      messages: (data.messages || []).slice(-100),
-      cachedAt: Date.now(),
-    };
-    localStorage.setItem(`cb_chat_cache_${orgId}`, JSON.stringify(payload));
-  } catch {
-    // non-blocking
-  }
+function setLocalChatCache(userId: string | undefined, orgId: string, data: LocalChatCacheData) {
+  const payload: LocalChatCacheData = {
+    ...data,
+    messages: (data.messages || []).slice(-100),
+    cachedAt: Date.now(),
+  };
+  writeScopedCache("local", "chat_cache", userId, orgId, payload);
 }
 
-function getLocalMembersCache(orgId: string): OrgMemberItem[] {
-  if (typeof window === "undefined" || !orgId) return [];
-  try {
-    const raw = sessionStorage.getItem(`cb_chat_members_${orgId}`);
-    return raw ? (JSON.parse(raw) as OrgMemberItem[]) : [];
-  } catch {
-    return [];
-  }
+function getLocalMembersCache(userId: string | undefined, orgId: string): OrgMemberItem[] {
+  return readScopedCache<OrgMemberItem[]>("session", "chat_members", userId, orgId) || [];
 }
 
-function setLocalMembersCache(orgId: string, members: OrgMemberItem[]) {
-  if (typeof window === "undefined" || !orgId) return;
-  try {
-    sessionStorage.setItem(`cb_chat_members_${orgId}`, JSON.stringify(members));
-  } catch {
-    // non-blocking
-  }
+function setLocalMembersCache(userId: string | undefined, orgId: string, members: OrgMemberItem[]) {
+  writeScopedCache("session", "chat_members", userId, orgId, members);
 }
 
 interface OutboxItem {
@@ -306,40 +271,32 @@ interface OutboxItem {
   createdAt: string;
 }
 
-function getLocalOutbox(orgId: string): OutboxItem[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(`cb_chat_outbox_${orgId}`);
-    return raw ? (JSON.parse(raw) as OutboxItem[]) : [];
-  } catch {
-    return [];
-  }
+function getLocalOutbox(userId: string | undefined, orgId: string): OutboxItem[] {
+  return readScopedCache<OutboxItem[]>("local", "chat_outbox", userId, orgId) || [];
 }
 
-function saveLocalOutbox(orgId: string, items: OutboxItem[]) {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(`cb_chat_outbox_${orgId}`, JSON.stringify(items));
-  } catch {}
+function saveLocalOutbox(userId: string | undefined, orgId: string, items: OutboxItem[]) {
+  writeScopedCache("local", "chat_outbox", userId, orgId, items);
 }
 
-function addToLocalOutbox(orgId: string, item: OutboxItem) {
-  const current = getLocalOutbox(orgId);
+function addToLocalOutbox(userId: string | undefined, orgId: string, item: OutboxItem) {
+  const current = getLocalOutbox(userId, orgId);
   if (!current.some((i) => i.clientMessageId === item.clientMessageId)) {
-    saveLocalOutbox(orgId, [...current, item]);
+    saveLocalOutbox(userId, orgId, [...current, item]);
   }
 }
 
-function removeFromLocalOutbox(orgId: string, clientMessageId: string) {
-  const current = getLocalOutbox(orgId);
+function removeFromLocalOutbox(userId: string | undefined, orgId: string, clientMessageId: string) {
+  const current = getLocalOutbox(userId, orgId);
   saveLocalOutbox(
+    userId,
     orgId,
     current.filter((i) => i.clientMessageId !== clientMessageId)
   );
 }
 
 export default function StandaloneChatPage() {
-  const { user, token: authToken, activeOrgId, setActiveOrgId, isConnected } = useAuth();
+  const { user, activeOrgId, setActiveOrgId, isConnected } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pinnedMessages, setPinnedMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState("");
@@ -636,7 +593,7 @@ export default function StandaloneChatPage() {
         };
       });
       setOrgMembers(formatted);
-      setLocalMembersCache(orgId, formatted);
+      setLocalMembersCache(currentUserId, orgId, formatted);
       if (oRes.data) {
         setOrgFullDetails(oRes.data);
         if (oRes.data.logoUrl) {
@@ -646,7 +603,7 @@ export default function StandaloneChatPage() {
     } catch (e) {
       console.warn("[Chat] Failed to load organization members:", e);
     }
-  }, []);
+  }, [currentUserId]);
 
   // Hydrate members from session cache on mount/switch and background refresh
   useEffect(() => {
@@ -655,13 +612,14 @@ export default function StandaloneChatPage() {
 
     void (async () => {
       // 1. Instant Cache Hydration (0ms display!)
-      const cached = getLocalMembersCache(activeOrgId);
+      const cached = getLocalMembersCache(currentUserId, activeOrgId);
       if (cached && cached.length > 0) {
         if (!isCancelled) {
           setOrgMembers(cached);
         }
       } else {
         if (!isCancelled) {
+          setOrgMembers([]);
           setIsLoadingMembers(true);
         }
       }
@@ -692,7 +650,7 @@ export default function StandaloneChatPage() {
           };
         });
         setOrgMembers(formatted);
-        setLocalMembersCache(activeOrgId, formatted);
+        setLocalMembersCache(currentUserId, activeOrgId, formatted);
         if (oRes.data) {
           setOrgFullDetails(oRes.data);
           if (oRes.data.logoUrl) {
@@ -711,7 +669,7 @@ export default function StandaloneChatPage() {
     return () => {
       isCancelled = true;
     };
-  }, [activeOrgId]);
+  }, [activeOrgId, currentUserId]);
 
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
     messagesEndRef.current?.scrollIntoView({ behavior });
@@ -760,7 +718,7 @@ export default function StandaloneChatPage() {
           const merged = Array.from(map.values()).sort(
             (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
           );
-          setLocalChatCache(activeOrgId, {
+          setLocalChatCache(currentUserId, activeOrgId, {
             messages: merged,
             pinned: pinnedMessages,
             logoUrl: orgLogoUrl,
@@ -781,7 +739,7 @@ export default function StandaloneChatPage() {
     } finally {
       setIsLoadingOlder(false);
     }
-  }, [activeOrgId, isLoadingOlder, hasMoreOlder, messages, pinnedMessages, orgLogoUrl]);
+  }, [activeOrgId, currentUserId, isLoadingOlder, hasMoreOlder, messages, pinnedMessages, orgLogoUrl]);
 
   // Detect reaching top of feed to load earlier messages
   const handleMessagesScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -812,7 +770,7 @@ export default function StandaloneChatPage() {
         const merged = Array.from(map.values()).sort(
           (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
         );
-        setLocalChatCache(activeOrgId, {
+        setLocalChatCache(currentUserId, activeOrgId, {
           messages: merged,
           pinned,
           logoUrl: org?.logoUrl || orgLogoUrl,
@@ -836,7 +794,7 @@ export default function StandaloneChatPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [activeOrgId, markMessagesAsSeen, orgLogoUrl]);
+  }, [activeOrgId, currentUserId, markMessagesAsSeen, orgLogoUrl]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -846,7 +804,7 @@ export default function StandaloneChatPage() {
     // Silent Cache Hydration + Background Revalidation via Unified Bootstrap
     void (async () => {
       // 1. Instant Cache Hydration (0ms display!)
-      const cached = getLocalChatCache(activeOrgId);
+      const cached = getLocalChatCache(currentUserId, activeOrgId);
       if (cached && cached.messages && cached.messages.length > 0) {
         if (!isCancelled) {
           setMessages(cached.messages);
@@ -857,6 +815,8 @@ export default function StandaloneChatPage() {
         }
       } else {
         if (!isCancelled) {
+          setMessages([]);
+          setPinnedMessages([]);
           setIsLoading(true);
         }
       }
@@ -880,7 +840,7 @@ export default function StandaloneChatPage() {
             const merged = Array.from(map.values()).sort(
               (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
             );
-            setLocalChatCache(activeOrgId, {
+            setLocalChatCache(currentUserId, activeOrgId, {
               messages: merged,
               pinned,
               logoUrl: org?.logoUrl,
@@ -916,12 +876,12 @@ export default function StandaloneChatPage() {
     return () => {
       isCancelled = true;
     };
-  }, [activeOrgId, markMessagesAsSeen]);
+  }, [activeOrgId, currentUserId, markMessagesAsSeen]);
 
   // Flush local Outbox (automatically sends pending offline messages upon reconnect)
   const flushOutbox = useCallback(async () => {
     if (!activeOrgId) return;
-    const pending = getLocalOutbox(activeOrgId);
+    const pending = getLocalOutbox(currentUserId, activeOrgId);
     if (pending.length === 0) return;
 
     for (const item of pending) {
@@ -933,7 +893,7 @@ export default function StandaloneChatPage() {
           clientMessageId: item.clientMessageId,
         });
 
-        removeFromLocalOutbox(activeOrgId, item.clientMessageId);
+        removeFromLocalOutbox(currentUserId, activeOrgId, item.clientMessageId);
 
         if (res.data?.message) {
           setMessages((prev) =>
@@ -948,9 +908,9 @@ export default function StandaloneChatPage() {
         break; // Stop and retry later if network still unavailable
       }
     }
-  }, [activeOrgId]);
+  }, [activeOrgId, currentUserId]);
 
-  // 2. Connect to Socket.IO for real-time chat updates with token resolution
+  // 2. Connect to Socket.IO for real-time chat updates using short-lived single-use ticket (H-05)
   useEffect(() => {
     if (!activeOrgId) return;
 
@@ -960,10 +920,7 @@ export default function StandaloneChatPage() {
     const setupSocket = async () => {
       if (isCancelled) return;
 
-      socket = io(BACKEND_URL, {
-        ...(authToken ? { auth: { token: authToken } } : {}),
-        withCredentials: true,
-        transports: ["websocket", "polling"],
+      socket = createAuthenticatedSocket({
         reconnection: true,
         reconnectionAttempts: 25,
         reconnectionDelay: 1000,
@@ -976,9 +933,6 @@ export default function StandaloneChatPage() {
         setIsSocketConnected(true);
         socket?.emit("join_org", activeOrgId);
         socket?.emit("get_org_online", activeOrgId);
-        if (authToken) {
-          socket?.emit("authenticate", { token: authToken });
-        }
         void flushOutbox();
       });
 
@@ -990,9 +944,6 @@ export default function StandaloneChatPage() {
         setIsSocketConnected(true);
         socket?.emit("join_org", activeOrgId);
         socket?.emit("get_org_online", activeOrgId);
-        if (authToken) {
-          socket?.emit("authenticate", { token: authToken });
-        }
         void flushOutbox();
       });
 
@@ -1126,14 +1077,7 @@ export default function StandaloneChatPage() {
       }
       socketRef.current = null;
     };
-  }, [activeOrgId, authToken, currentUserId, markMessagesAsSeen, flushOutbox, fetchOrgMembers]);
-
-  // Synchronize dynamic socket authentication whenever authToken updates
-  useEffect(() => {
-    if (authToken && socketRef.current?.connected) {
-      socketRef.current.emit("authenticate", { token: authToken });
-    }
-  }, [authToken]);
+  }, [activeOrgId, currentUserId, markMessagesAsSeen, flushOutbox, fetchOrgMembers]);
 
   // 3. Live background polling sync (every 3.5s) ensuring messages arrive even if WebSocket drops or reconnects
   useEffect(() => {
@@ -1171,7 +1115,7 @@ export default function StandaloneChatPage() {
               }
               if (!hasNew) return prev;
               merged.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-              setLocalChatCache(activeOrgId, {
+              setLocalChatCache(currentUserId, activeOrgId, {
                 messages: merged,
                 pinned: pinnedMessages,
                 logoUrl: orgLogoUrl,
@@ -1186,7 +1130,7 @@ export default function StandaloneChatPage() {
     return () => {
       clearInterval(syncInterval);
     };
-  }, [activeOrgId, pinnedMessages, orgLogoUrl]);
+  }, [activeOrgId, currentUserId, pinnedMessages, orgLogoUrl]);
 
   /**
    * Derives the display status of a sent message from its data.
@@ -1266,7 +1210,7 @@ export default function StandaloneChatPage() {
     setIsSending(true);
 
     // 2. Persist in local Outbox queue for offline resilience
-    addToLocalOutbox(activeOrgId, {
+    addToLocalOutbox(currentUserId, activeOrgId, {
       clientMessageId,
       orgId: activeOrgId,
       content: trimmed,
@@ -1286,7 +1230,7 @@ export default function StandaloneChatPage() {
         }
       );
 
-      removeFromLocalOutbox(activeOrgId, clientMessageId);
+      removeFromLocalOutbox(currentUserId, activeOrgId, clientMessageId);
 
       const sentMsg = res.data.message;
       if (sentMsg) {
@@ -1337,7 +1281,7 @@ export default function StandaloneChatPage() {
         }
       );
 
-      removeFromLocalOutbox(activeOrgId, clientMessageId);
+      removeFromLocalOutbox(currentUserId, activeOrgId, clientMessageId);
 
       const sentMsg = res.data?.message;
       if (sentMsg) {
@@ -2914,15 +2858,20 @@ export default function StandaloneChatPage() {
               />
             </div>
             <div className="mt-3 flex items-center gap-3">
-              <a
-                href={selectedImagePreview}
-                target="_blank"
-                rel="noreferrer"
-                download="chat-image"
-                className="px-4 py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 shadow-sm transition"
-              >
-                <Download className="w-4 h-4" /> Open Full Image
-              </a>
+              {(() => {
+                const safeImgHref = getSafeHref(selectedImagePreview);
+                return safeImgHref ? (
+                  <a
+                    href={safeImgHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    download="chat-image"
+                    className="px-4 py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 shadow-sm transition"
+                  >
+                    <Download className="w-4 h-4" /> Open Full Image
+                  </a>
+                ) : null;
+              })()}
             </div>
           </div>
         </div>

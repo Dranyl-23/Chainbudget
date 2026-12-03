@@ -5,6 +5,7 @@ const { ethers } = require("ethers");
 const User = require("../models/User");
 const AuditLog = require("../models/AuditLog");
 const { encrypt, decrypt } = require("../utils/crypto");
+const { issueSocketTicket } = require("../utils/socketTicket");
 const { authenticate, optionalAuthenticate } = require("../middleware/auth");
 const {
   nonceRateLimiter,
@@ -65,11 +66,13 @@ router.post("/register", verifyRateLimiter, async (req, res) => {
     const tsNum = Number(registrationTimestamp);
     if (!signature || typeof signature !== "string" || !Number.isFinite(tsNum)) {
       return res.status(401).json({
+        code: "SIGNATURE_REQUIRED",
         error: "Wallet signature and registrationTimestamp are required to register.",
       });
     }
     if (Math.abs(Date.now() - tsNum) > REGISTER_SIG_MAX_SKEW_MS) {
       return res.status(401).json({
+        code: "CHALLENGE_EXPIRED",
         error: "Registration signature has expired. Please try again.",
       });
     }
@@ -79,10 +82,14 @@ router.post("/register", verifyRateLimiter, async (req, res) => {
     try {
       recoveredAddress = ethers.verifyMessage(expectedMessage, signature);
     } catch {
-      return res.status(401).json({ error: "Invalid registration signature format." });
+      return res.status(401).json({
+        code: "SIGNATURE_INVALID",
+        error: "Invalid registration signature format.",
+      });
     }
     if (recoveredAddress.toLowerCase() !== addr) {
       return res.status(401).json({
+        code: "SIGNATURE_MISMATCH",
         error: "Registration signature does not match walletAddress.",
       });
     }
@@ -251,7 +258,10 @@ router.post("/verify-signature", verifyRateLimiter, async (req, res) => {
       user.nonce = null;
       user.nonceExpiresAt = null;
       await user.save();
-      return res.status(401).json({ error: "Challenge expired. Request a new nonce." });
+      return res.status(401).json({
+        code: "CHALLENGE_EXPIRED",
+        error: "Challenge expired. Request a new nonce.",
+      });
     }
 
     // Verify ECDSA signature — recover signer address from nonce + signature
@@ -259,15 +269,24 @@ router.post("/verify-signature", verifyRateLimiter, async (req, res) => {
     try {
       recoveredAddress = ethers.verifyMessage(user.nonce, signature);
     } catch (verifyErr) {
-      return res.status(401).json({ error: "Signature verification failed" });
+      return res.status(401).json({
+        code: "SIGNATURE_INVALID",
+        error: "Signature verification failed",
+      });
     }
 
     if (recoveredAddress.toLowerCase() !== addr) {
-      return res.status(401).json({ error: "Signature does not match wallet address" });
+      return res.status(401).json({
+        code: "SIGNATURE_MISMATCH",
+        error: "Signature does not match wallet address",
+      });
     }
 
     if (!user.isActive) {
-      return res.status(401).json({ error: "Account is inactive" });
+      return res.status(401).json({
+        code: "AUTH_USER_INACTIVE",
+        error: "Account is inactive",
+      });
     }
 
     // Consume the nonce immediately to prevent replay attacks
@@ -417,7 +436,7 @@ router.post("/keys/export", authenticate, keyExportRateLimiter, async (req, res)
     const user = await User.findById(req.user._id)
       .select("+encryptedPrivateKey +encryptedMnemonic +keyExportNonce +keyExportNonceExpiresAt");
     if (!user) return res.status(404).json({ error: "User not found" });
-    if (!user.isActive) return res.status(401).json({ error: "Account is inactive" });
+    if (!user.isActive) return res.status(401).json({ code: "AUTH_USER_INACTIVE", error: "Account is inactive" });
 
     let recoveredAddress = null;
 
@@ -425,11 +444,13 @@ router.post("/keys/export", authenticate, keyExportRateLimiter, async (req, res)
     {
       if (!signature) {
         return res.status(401).json({
+          code: "SIGNATURE_REQUIRED",
           error: "Digital signature required to export keys. Please sign the challenge from POST /api/auth/keys/challenge.",
         });
       }
       if (!user.keyExportNonce || !user.keyExportNonceExpiresAt) {
         return res.status(401).json({
+          code: "CHALLENGE_MISSING",
           error: "No active export challenge found. Please call POST /api/auth/keys/challenge first.",
         });
       }
@@ -439,6 +460,7 @@ router.post("/keys/export", authenticate, keyExportRateLimiter, async (req, res)
           keyExportNonceExpiresAt: null,
         });
         return res.status(401).json({
+          code: "CHALLENGE_EXPIRED",
           error: "Export challenge has expired (5-minute window). Please request a new challenge.",
         });
       }
@@ -447,7 +469,10 @@ router.post("/keys/export", authenticate, keyExportRateLimiter, async (req, res)
         recoveredAddress = ethers.verifyMessage(user.keyExportNonce, signature);
       } catch (sigErr) {
         await logFailedExportAttempt(user, req, "Invalid signature format");
-        return res.status(401).json({ error: "Invalid digital signature format." });
+        return res.status(401).json({
+          code: "SIGNATURE_INVALID",
+          error: "Invalid digital signature format.",
+        });
       }
 
       const recoveredLower = recoveredAddress.toLowerCase();
@@ -457,6 +482,7 @@ router.post("/keys/export", authenticate, keyExportRateLimiter, async (req, res)
       if (!primaryMatch && !linkedMatch) {
         await logFailedExportAttempt(user, req, `Wallet mismatch: recovered=${recoveredAddress}`);
         return res.status(401).json({
+          code: "SIGNATURE_MISMATCH",
           error: "Signature verification failed. The signature does not match your registered wallet address.",
         });
       }
@@ -493,35 +519,24 @@ router.post("/keys/export", authenticate, keyExportRateLimiter, async (req, res)
       }
     }
 
-    // ── 5. First-time Asgardeo user: generate wallet on demand ───────────────
+    // ── 5. Non-custodial enforcement (C-04 / D-1) ─────────────────────────────
+    // Never generate or store custodial private keys or mnemonics on the server.
     if (!privateKey || !mnemonic || mnemonic.trim().split(/\s+/).length !== 12) {
-      if (user.walletAddress) {
-        console.error("[auth/keys/export] Mnemonic missing but walletAddress exists — refusing to overwrite:", user._id);
-        return res.status(503).json({
-          error: "Wallet key data is incomplete or corrupt.",
-          hint: "Please restore your wallet using your 12-word recovery phrase.",
-        });
-      }
+      return res.status(410).json({
+        code: "NON_CUSTODIAL_ONLY",
+        error: "ChainBudget is non-custodial. Wallet private keys and recovery phrases are stored exclusively on your device and are not held by the server.",
+        hint: "View your recovery phrase directly in the mobile app's Security Keys screen, or restore from your saved 12-word phrase.",
+      });
+    }
 
-      const wallet = ethers.Wallet.createRandom();
-      privateKey = wallet.privateKey;
-      mnemonic = wallet.mnemonic.phrase;
-      user.walletAddress = wallet.address.toLowerCase();
-      user.walletType = "asgardeo_generated";
-      user.encryptedPrivateKey = encrypt(privateKey);
-      user.encryptedMnemonic = encrypt(mnemonic);
-      await user.save();
-      console.log(`[auth/keys/export] Generated new BIP-39 wallet for user ${user._id}: ${user.walletAddress}`);
-    } else {
-      // Auto-migrate legacy format to modern v2 in background
-      if (user.encryptedPrivateKey && !user.encryptedPrivateKey.startsWith("v2:")) {
-        try {
-          user.encryptedPrivateKey = encrypt(privateKey);
-          if (mnemonic) user.encryptedMnemonic = encrypt(mnemonic);
-          await user.save();
-        } catch (migrationErr) {
-          console.warn("[auth/keys/export] Non-blocking format migration warning:", migrationErr.message);
-        }
+    // Auto-migrate legacy encrypted keys to modern v2 only if already present from legacy accounts
+    if (user.encryptedPrivateKey && !user.encryptedPrivateKey.startsWith("v2:")) {
+      try {
+        user.encryptedPrivateKey = encrypt(privateKey);
+        if (mnemonic) user.encryptedMnemonic = encrypt(mnemonic);
+        await user.save();
+      } catch (migrationErr) {
+        console.warn("[auth/keys/export] Non-blocking format migration warning:", migrationErr.message);
       }
     }
 
@@ -699,6 +714,20 @@ router.post("/link-wallet", authenticate, verifyRateLimiter, async (req, res) =>
     });
   } catch (err) {
     res.status(500).json({ error: process.env.NODE_ENV === "production" ? "Internal Server Error" : err.message });
+  }
+});
+
+/// POST /api/auth/socket-ticket
+/// H-05 FIX: Issues a short-lived (30s), single-use HMAC-signed WebSocket authentication ticket
+/// so browser clients never need access to the long-lived session JWT in JavaScript.
+router.post("/socket-ticket", authenticate, async (req, res) => {
+  try {
+    const { ticket, expiresIn } = issueSocketTicket(req.user._id.toString());
+    res.set("Cache-Control", "no-store");
+    return res.json({ ticket, expiresIn });
+  } catch (err) {
+    console.error("[auth/socket-ticket] Error:", err.message);
+    return res.status(500).json({ error: "Failed to issue socket ticket" });
   }
 });
 

@@ -6,10 +6,10 @@ import {
   Bell, AlertTriangle, ArrowRight, RefreshCw, Check, Box, Info, Clock
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
 import api from "@/lib/api";
 import toast from "react-hot-toast";
-import { BACKEND_URL } from "@/lib/config";
+import { createAuthenticatedSocket } from "@/lib/socket";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 interface NotificationItem {
@@ -113,12 +113,18 @@ export default function NotificationsPage() {
     };
   }, [isConnected, activeOrgId, orgScope]);
 
-  // Real-time Socket.IO listener for live notification events
+  // Real-time Socket.IO listener for live notification events (H-05: short-lived ticket auth)
   useEffect(() => {
     if (!isConnected) return;
 
-    const socket = io(BACKEND_URL);
+    const socket = createAuthenticatedSocket();
     socketRef.current = socket;
+
+    socket.on("connect", () => {
+      if (activeOrgId) {
+        socket.emit("join_org", activeOrgId);
+      }
+    });
 
     const handleNewNotification = (data: NewNotificationPayload) => {
       const targetOrg = data.orgId || data.organizationId;

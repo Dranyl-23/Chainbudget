@@ -11,9 +11,15 @@ import { useSocket } from '../context/SocketContext';
 import { useTheme } from '../context/ThemeContext';
 import { ethers } from 'ethers';
 import { signApprovalAction } from '../lib/wallet';
-import { normalizeChecksumAddress, resolveVerifyingContract } from '../lib/eip712';
+import {
+  normalizeChecksumAddress,
+  resolveApprovalAmountWei,
+  resolveVerifyingContract,
+} from '../lib/eip712';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { triggerSuccessHaptic, triggerErrorHaptic, triggerLightHaptic, authenticateWithBiometrics } from '../lib/biometrics';
+import { useAppLock } from '../context/AppLockContext';
+import PinPromptModal from '../components/PinPromptModal';
 import { SkeletonTransactionList } from '../components/SkeletonLoader';
 import ApprovalConfirmModal from '../components/ApprovalConfirmModal';
 import SwipeableApprovalCard from '../components/SwipeableApprovalCard';
@@ -29,7 +35,10 @@ export default function ApprovalsScreen() {
   const { showToast } = useToast();
   const { on } = useSocket();
   const { colors, isDark } = useTheme();
+  const { hasPinSet } = useAppLock();
   const navigation = useNavigation<any>();
+  const pinResolverRef = useRef<((ok: boolean) => void) | null>(null);
+  const [pinModalVisible, setPinModalVisible] = useState(false);
 
   const [pendingTx, setPendingTx] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -197,23 +206,33 @@ export default function ApprovalsScreen() {
     triggerLightHaptic();
   };
 
+  const requestAppPinFallback = () =>
+    new Promise<boolean>((resolve) => {
+      if (!hasPinSet) {
+        resolve(false);
+        return;
+      }
+      pinResolverRef.current = resolve;
+      setPinModalVisible(true);
+    });
+
   const handleExecuteSign = async (comment: string) => {
     if (!targetTx || !targetAction) return;
 
     const tx = targetTx;
     const action = targetAction;
 
-    // 🔐 Biometric Gate: Require FaceID / Fingerprint for High-Value Payouts
-    if (action === 'approved' && (tx.isHighValue || (tx.amount || 0) >= 5000)) {
-      const authResult = await authenticateWithBiometrics(
-        `Authorize Multi-Sig Payout of ₱${(tx.amount || 0).toLocaleString()}`
-      );
-      // authResult is a { success: boolean, error?: string } object — must check .success
-      if (!authResult.success) {
-        showToast('Biometric authorization cancelled or failed.', 'error');
-        await triggerErrorHaptic();
-        return;
-      }
+    // 🔐 H-20 / D-6: Require biometrics (or device passcode / App PIN fallback) for EVERY signature
+    const authResult = await authenticateWithBiometrics(
+      action === 'approved'
+        ? `Authorize Multi-Sig Payout of ₱${(tx.amount || 0).toLocaleString()}`
+        : `Authorize Rejection of ₱${(tx.amount || 0).toLocaleString()}`,
+      hasPinSet ? { pinFallback: requestAppPinFallback } : undefined
+    );
+    if (!authResult.success) {
+      showToast(authResult.error || 'Authorization cancelled or failed.', 'error');
+      await triggerErrorHaptic();
+      return;
     }
 
     const previousTxList = [...pendingTx];
@@ -300,7 +319,10 @@ export default function ApprovalsScreen() {
       if (!candidateTo && typeof tx.submittedBy === 'string' && tx.submittedBy.startsWith('0x')) {
         candidateTo = tx.submittedBy;
       }
-      // H-01 / H-02 / M-14 / M-15: Require valid checksummed recipient, deadline, and org treasury verifyingContract
+      // H-20: Strictly require valid non-zero checksummed recipient and real wei units
+      if (candidateTo && ethers.isAddress(candidateTo) && ethers.getAddress(candidateTo) === ethers.ZeroAddress) {
+        throw new Error('Recipient wallet address cannot be the zero address.');
+      }
       const toAddress = normalizeChecksumAddress(candidateTo, 'recipient wallet');
       if (typeof tx.approvalDeadline !== 'number' || !Number.isSafeInteger(tx.approvalDeadline) || tx.approvalDeadline <= 0) {
         throw new Error('Transaction is missing a valid approval deadline and cannot be signed.');
@@ -310,7 +332,7 @@ export default function ApprovalsScreen() {
         tx.organization?.contractAddress || (activeOrg as any)?.contractAddress
       );
       const amountStr = String(tx.amount);
-      const amountWei = String(tx.amountWei ?? tx.amount);
+      const amountWei = resolveApprovalAmountWei(tx.amount, tx.amountWei);
 
       const signature = await signApprovalAction(
         tx._id.toString(),
@@ -894,6 +916,23 @@ export default function ApprovalsScreen() {
         onSelectOrg={(orgId) => {
           setActiveOrgId(orgId);
           setShowOrgSheet(false);
+        }}
+      />
+
+      {/* D-6 / H-03 App PIN Fallback Modal when hardware biometrics unavailable */}
+      <PinPromptModal
+        visible={pinModalVisible}
+        title="Verify App PIN"
+        subtitle="Enter your 6-digit App PIN to authorize this signature."
+        onSuccess={() => {
+          setPinModalVisible(false);
+          pinResolverRef.current?.(true);
+          pinResolverRef.current = null;
+        }}
+        onCancel={() => {
+          setPinModalVisible(false);
+          pinResolverRef.current?.(false);
+          pinResolverRef.current = null;
         }}
       />
     </View>

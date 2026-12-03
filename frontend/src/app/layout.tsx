@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { headers } from "next/headers";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import InstallPrompt from "@/components/InstallPrompt";
 import CookiePrivacyBanner from "@/components/CookiePrivacyBanner";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-
 
 export const metadata: Metadata = {
   title: "ChainBudget — Blockchain Budget Management",
@@ -33,13 +33,24 @@ export const viewport = {
   maximumScale: 1,
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // L-16: Reading `x-nonce` opts into dynamic per-request rendering so Next.js
+  // attaches the middleware CSP nonce to all framework & hydration <script> tags.
+  const requestHeaders = await headers();
+  const nonce = requestHeaders.get("x-nonce") ?? undefined;
+
   return (
-    <html lang="en" className={inter.variable} data-scroll-behavior="smooth" data-theme="dark">
+    <html
+      lang="en"
+      className={inter.variable}
+      data-scroll-behavior="smooth"
+      data-theme="dark"
+      data-csp-nonce={nonce ? "active" : undefined}
+    >
       <body className="bg-[var(--color-bg)] text-[var(--color-text)] antialiased">
         <Providers>
           {children}
@@ -47,7 +58,6 @@ export default function RootLayout({
           <CookiePrivacyBanner />
         </Providers>
       </body>
-
     </html>
   );
 }

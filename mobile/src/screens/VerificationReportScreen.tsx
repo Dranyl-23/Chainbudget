@@ -4,7 +4,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../lib/api';
+import { getExplorerTxUrl } from '../config/contracts';
 import { useTheme } from '../context/ThemeContext';
+
+const VALID_VERIFY_ID_REGEX = /^(0x[0-9a-fA-F]{64}|[0-9a-fA-F]{24}|\d+)$/;
 
 export default function VerificationReportScreen() {
   const route = useRoute<any>();
@@ -27,8 +30,15 @@ export default function VerificationReportScreen() {
   }, [hash]);
 
   const verifyTransaction = async (txHash: string) => {
+    const cleaned = String(txHash || '').trim();
+    if (!VALID_VERIFY_ID_REGEX.test(cleaned)) {
+      setError('Invalid transaction hash or ID format.');
+      setLoading(false);
+      return;
+    }
     try {
-      const res = await api.get(`/public/verify/${txHash}`);
+      // L-35: Validate & URI-encode transaction hash/ID before constructing endpoint path
+      const res = await api.get(`/public/verify/${encodeURIComponent(cleaned)}`);
       setReport(res.data);
     } catch (err: any) {
       console.error(err);
@@ -39,14 +49,15 @@ export default function VerificationReportScreen() {
   };
 
   const openPolygonScan = () => {
-    if (report?.transactionHash) {
-      Linking.openURL(`https://amoy.polygonscan.com/tx/${report.transactionHash}`);
+    if (report?.transactionHash && /^0x[0-9a-fA-F]{64}$/.test(String(report.transactionHash))) {
+      Linking.openURL(getExplorerTxUrl(String(report.transactionHash)));
     }
   };
 
   const openIpfsReceipt = () => {
-    if (report?.receiptUrl) {
-      Linking.openURL(report.receiptUrl);
+    const url = typeof report?.receiptUrl === 'string' ? report.receiptUrl.trim() : '';
+    if (url && /^https:\/\//i.test(url)) {
+      Linking.openURL(url);
     }
   };
 

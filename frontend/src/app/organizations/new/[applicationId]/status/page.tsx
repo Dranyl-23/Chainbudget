@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useOrgRegistration } from "@/context/OrgRegistrationContext";
 import { useAuth } from "@/context/AuthContext";
+import { getExplorerTxUrl } from "@/lib/config";
 import { formatStatusLabel } from "@/lib/orgApplications";
 
 export default function ApplicationStatusPage() {
@@ -156,7 +157,7 @@ export default function ApplicationStatusPage() {
                   <span className="font-mono text-zinc-200 truncate">{application.anchor.txHash}</span>
                 </div>
                 <a
-                  href={`https://amoy.polygonscan.com/tx/${application.anchor.txHash}`}
+                  href={getExplorerTxUrl(application.anchor.txHash)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 transition-colors shrink-0"

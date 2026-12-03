@@ -1,5 +1,4 @@
-import axios from 'axios';
-import { Platform } from 'react-native';
+import axios, { InternalAxiosRequestConfig } from 'axios';
 import Constants from 'expo-constants';
 import { getSessionToken } from './secureStorage';
 
@@ -10,35 +9,106 @@ export const API_URL =
   Constants.expoConfig?.extra?.apiUrl ||
   (devHost ? `http://${devHost}:5001/api` : 'https://chainbudget-api.fly.dev/api');
 
+export const BACKEND_BASE_URL = API_URL.replace(/\/api\/?$/, '');
+
 const TRUSTED_PRODUCTION_HOST = 'chainbudget-api.fly.dev';
 
+// L-32: Explicit machine-readable 401 error codes from backend middleware/routes
+export const SESSION_EXPIRED_401_CODES = new Set([
+  'AUTH_MISSING_TOKEN',
+  'AUTH_TOKEN_INVALID',
+  'AUTH_TOKEN_EXPIRED',
+  'AUTH_USER_NOT_FOUND',
+  'AUTH_USER_INACTIVE',
+]);
+
+export const NON_SESSION_401_CODES = new Set([
+  'SIGNATURE_REQUIRED',
+  'SIGNATURE_INVALID',
+  'SIGNATURE_MISMATCH',
+  'CHALLENGE_MISSING',
+  'CHALLENGE_EXPIRED',
+]);
+
+function isTrustedProdHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === TRUSTED_PRODUCTION_HOST || lower.endsWith(`.${TRUSTED_PRODUCTION_HOST}`);
+}
+
+function isAllowedDevHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (lower === 'localhost' || lower === '127.0.0.1' || lower === '10.0.2.2') return true;
+  if (devHost && lower === devHost.toLowerCase()) return true;
+  // RFC1918 private LAN ranges only for local mobile development
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(lower)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(lower)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(lower)) return true;
+  return false;
+}
+
 /**
- * Validates HTTPS transport security and trusted host integrity in production builds.
+ * M-24: Validates HTTPS transport security and trusted host integrity.
+ * Never blanket-bypasses host validation in dev; restricts dev HTTP strictly to localhost / private LAN / devHost.
  */
 export function validateHostSecurity(url: string): boolean {
-  if (__DEV__) return true; // Bypass in local development / Expo Go
-
   try {
-    const fullUrl = url.startsWith('http') ? url : `${API_URL}${url}`;
+    const fullUrl = url.startsWith('http://') || url.startsWith('https://') ? url : `${API_URL}${url.startsWith('/') ? '' : '/'}${url}`;
     const parsed = new URL(fullUrl);
-    
-    // 1. Enforce HTTPS in production
+
+    if (parsed.protocol === 'https:' && isTrustedProdHostname(parsed.hostname)) {
+      return true;
+    }
+
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && isAllowedDevHostname(parsed.hostname)) {
+        return true;
+      }
+      console.error('[Security] Untrusted host rejected in dev build:', fullUrl);
+      return false;
+    }
+
     if (parsed.protocol !== 'https:') {
       console.error('[Security] Insecure HTTP transport rejected in production:', fullUrl);
       return false;
     }
 
-    // 2. Validate exact trusted host or subdomain
-    if (parsed.hostname !== TRUSTED_PRODUCTION_HOST && !parsed.hostname.endsWith(`.${TRUSTED_PRODUCTION_HOST}`)) {
-      console.error('[Security] Untrusted host connection rejected in production:', parsed.hostname);
-      return false;
-    }
-
-    return true;
+    console.error('[Security] Untrusted host connection rejected in production:', parsed.hostname);
+    return false;
   } catch {
     console.error('[Security] Invalid URL format rejected:', url);
     return false;
   }
+}
+
+/**
+ * M-24: Shared backend asset/avatar URL resolver replacing hardcoded BACKEND_BASE copies across screens.
+ */
+export function resolveBackendAssetUrl(uri?: string | null): string | undefined {
+  if (!uri || typeof uri !== 'string') return undefined;
+  const trimmed = uri.trim();
+  if (!trimmed) return undefined;
+
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/uploads/')) {
+    return `${BACKEND_BASE_URL}${trimmed}`;
+  }
+  if (trimmed.includes('localhost:5001') || trimmed.includes('127.0.0.1:5001')) {
+    return trimmed.replace(/http:\/\/(localhost|127\.0\.0\.1):5001/, BACKEND_BASE_URL);
+  }
+  if (trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  if (typeof __DEV__ !== 'undefined' && __DEV__ && trimmed.startsWith('http://')) {
+    try {
+      const parsed = new URL(trimmed);
+      if (isAllowedDevHostname(parsed.hostname)) return trimmed;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 function generateSecureIdempotencyKey(): string {
@@ -59,13 +129,12 @@ const api = axios.create({
 });
 
 // ── Module-level CSRF token ───────────────────────────────────────────────────
-// Cached after first fetch. Cleared automatically when a 403 indicates expiry.
 let csrfToken: string | null = null;
 
-/** Fetch a fresh CSRF token from the backend and cache it. */
+/** Fetch a fresh CSRF token through the single security-validated `api` instance (M-24). */
 async function fetchCsrfToken(): Promise<string | null> {
   try {
-    const res = await axios.get(`${API_URL}/auth/csrf-token`);
+    const res = await api.get('/auth/csrf-token');
     csrfToken = res.data?.csrfToken || null;
     return csrfToken;
   } catch (err: any) {
@@ -76,20 +145,22 @@ async function fetchCsrfToken(): Promise<string | null> {
 
 // ── Request Interceptor ───────────────────────────────────────────────────────
 api.interceptors.request.use(async (config) => {
-  // 0. Host transport security validation in production
+  // 0. Host transport security validation (strict in prod & allowlisted in dev)
   const requestUrl = config.url || '';
   if (!validateHostSecurity(requestUrl)) {
-    return Promise.reject(new Error(`[Security] Connection to untrusted host rejected in production build.`));
+    return Promise.reject(new Error('[Security] Connection to untrusted host rejected.'));
   }
 
   // 1. Dynamic Timeout Tuning: give complex AI / IPFS uploads more headroom
   const isAiUpload = requestUrl.includes('/ai/') || requestUrl.includes('/receipt') || requestUrl.includes('/ipfs');
   config.timeout = isAiUpload ? 45000 : 20000;
 
-  // 2. Attach JWT Session Token from hardware SecureStore
-  const token = await getSessionToken();
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+  // 2. Attach JWT Session Token from hardware SecureStore (skip if explicitly set)
+  if (!config.headers?.Authorization) {
+    const token = await getSessionToken();
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
   }
 
   // 3. Attach CSRF token & Idempotency Key for all state-mutating requests
@@ -104,58 +175,59 @@ api.interceptors.request.use(async (config) => {
       config.headers['X-CSRF-Token'] = csrfToken;
     }
 
-    // Enterprise Idempotency: Protect against duplicate submissions & double-spending
     if (!config.headers['X-Idempotency-Key']) {
       config.headers['X-Idempotency-Key'] = generateSecureIdempotencyKey();
     }
   }
 
-  // 4. Critical fix for React Native FormData / file uploads:
-  // If request data is FormData, remove explicit Content-Type header so Axios & React Native
-  // automatically construct the proper 'multipart/form-data; boundary=----...' header.
+  // 4. React Native FormData handling
   if (config.data instanceof FormData) {
     if (config.headers) {
       delete config.headers['Content-Type'];
       delete config.headers['content-type'];
     }
-    config.timeout = 60000; // Give file uploads 60 seconds
+    config.timeout = 60000;
   }
 
   return config;
 });
 
+type RetryableConfig = InternalAxiosRequestConfig & { _csrfRetried?: boolean };
 
 // ── Response Interceptor ──────────────────────────────────────────────────────
 api.interceptors.response.use(
   (res) => res,
   async (err) => {
     const status = err.response?.status;
+    const reqConfig = err.config as RetryableConfig | undefined;
 
     // ── 403: CSRF token expired ──────────────────────────────────────────────
-    // The backend security.js sets CSRF token expiry to 1 hour.
-    // When it expires, clear the cached token, fetch a fresh one, and retry once.
-    if (status === 403 && err.response?.data?.error?.toLowerCase().includes('csrf')) {
-      csrfToken = null; // Force re-fetch
+    if (
+      status === 403 &&
+      !reqConfig?._csrfRetried &&
+      String(err.response?.data?.error || '').toLowerCase().includes('csrf')
+    ) {
+      csrfToken = null;
       const freshToken = await fetchCsrfToken();
-      if (freshToken && err.config) {
-        err.config.headers['X-CSRF-Token'] = freshToken;
-        // Retry the original request with the fresh CSRF token
-        return axios(err.config);
+      if (freshToken && reqConfig) {
+        reqConfig._csrfRetried = true;
+        reqConfig.headers['X-CSRF-Token'] = freshToken;
+        return api.request(reqConfig);
       }
     }
 
-    // ── 401: Session expired ─────────────────────────────────────────────────
-    // Only trigger session logout if the 401 is an authentic token failure,
-    // not a business logic / signature error.
+    // ── 401: Explicit error code classification (L-32) ───────────────────────
     if (status === 401) {
-      const errorMsg = String(err.response?.data?.error || '').toLowerCase();
-      const isSignatureError = errorMsg.includes('signature') || errorMsg.includes('mismatch') || errorMsg.includes('wallet');
-      if (!isSignatureError && sessionExpiredHandler) {
+      const code = typeof err.response?.data?.code === 'string' ? err.response.data.code : '';
+      const isNonSession401 = Boolean(code && NON_SESSION_401_CODES.has(code));
+      const isExplicitSessionExpired = Boolean(code && SESSION_EXPIRED_401_CODES.has(code));
+
+      if (!isNonSession401 && (isExplicitSessionExpired || !code) && sessionExpiredHandler) {
         sessionExpiredHandler();
       }
     }
 
-    // ── Network / Offline Error Handling (M-4) ───────────────────────────────
+    // ── Network / Offline Error Handling ─────────────────────────────────────
     if (!err.response || err.code === 'ERR_NETWORK' || err.message?.includes('Network Error')) {
       err.userFriendlyMessage = 'You are currently offline. Please check your internet connection and try again.';
     }
@@ -165,8 +237,6 @@ api.interceptors.response.use(
 );
 
 // ── Session Expired Callback ──────────────────────────────────────────────────
-// AuthContext registers its logout function here so the interceptor can
-// trigger logout without importing AuthContext (which would create a circular dep).
 let sessionExpiredHandler: (() => void) | null = null;
 
 export function setSessionExpiredHandler(handler: () => void) {

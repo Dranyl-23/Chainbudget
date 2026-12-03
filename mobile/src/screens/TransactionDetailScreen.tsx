@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -26,11 +26,12 @@ import {
   triggerErrorHaptic,
   triggerLightHaptic,
 } from '../lib/biometrics';
-import { signEscrowRelease } from '../lib/wallet';
+import { computeEscrowReleaseDigest, signEscrowRelease } from '../lib/wallet';
+import { PINNED_CHAIN_ID, PROTOCOL_CONFIG } from '../config/contracts';
 import { formatStatusLabel, humanizeText } from '../lib/formatters';
 import { RefreshControl } from 'react-native';
-
-const DEFAULT_CHAIN_ID = 80002; // Polygon Amoy testnet
+import { useAppLock } from '../context/AppLockContext';
+import PinPromptModal from '../components/PinPromptModal';
 
 export default function TransactionDetailScreen() {
   const route = useRoute<any>();
@@ -38,7 +39,11 @@ export default function TransactionDetailScreen() {
   const { showToast } = useToast();
   const { on } = useSocket();
   const { colors, isDark } = useTheme();
+  const { hasPinSet } = useAppLock();
   const { txId } = route.params || {};
+
+  const pinResolverRef = useRef<((ok: boolean) => void) | null>(null);
+  const [pinModalVisible, setPinModalVisible] = useState(false);
 
   const [tx, setTx] = useState<any>(null);
   const [approvals, setApprovals] = useState<any[]>([]);
@@ -175,46 +180,95 @@ export default function TransactionDetailScreen() {
   );
   const isOrgAdmin = Boolean(orgMembership && (orgMembership.roleLevel <= 2 || orgMembership.role === 'admin'));
 
+  const requestAppPinFallback = () =>
+    new Promise<boolean>((resolve) => {
+      if (!hasPinSet) {
+        resolve(false);
+        return;
+      }
+      pinResolverRef.current = resolve;
+      setPinModalVisible(true);
+    });
+
   const handleEscrowRelease = async () => {
     if (!tx) return;
 
     await triggerLightHaptic();
 
-    // 1. Biometric verification prompt
+    let pinnedContractAddress: string | undefined;
+    let pinnedChainId: number | undefined;
+    let onChainTxId: number | string | undefined;
+    let escrowAmountUnits: string | undefined;
+    let digestPreview: string | undefined;
+
+    if (isSupplier) {
+      try {
+        // H-21: Always use build-pinned vault contract and chainId rather than server-supplied values
+        pinnedContractAddress = PROTOCOL_CONFIG.contracts.masterTreasury;
+        pinnedChainId = PINNED_CHAIN_ID;
+        onChainTxId = tx.onChainTxId;
+        escrowAmountUnits = String(Math.floor(Number(tx.amount || 0)));
+
+        const computed = computeEscrowReleaseDigest(
+          onChainTxId || 0,
+          escrowAmountUnits,
+          user?.walletAddress || '',
+          pinnedContractAddress,
+          pinnedChainId
+        );
+        digestPreview = computed.digest;
+
+        // H-21: Show the signing digest and pinned contract/chainId before prompting to sign
+        const confirmed = await new Promise<boolean>((resolve) => {
+          Alert.alert(
+            'Confirm Escrow Release Digest',
+            `Contract: ${computed.contractAddress.slice(0, 10)}...${computed.contractAddress.slice(-6)}\nChain ID: ${computed.chainId}\nOn-Chain Tx ID: #${computed.onChainTxId}\nAmount: ₱${Number(tx.amount || 0).toLocaleString()}\n\nDigest:\n${computed.digest.slice(0, 22)}...${computed.digest.slice(-14)}`,
+            [
+              { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+              { text: 'Sign & Release', onPress: () => resolve(true) },
+            ]
+          );
+        });
+        if (!confirmed) return;
+      } catch (prepErr: any) {
+        await triggerErrorHaptic();
+        showToast(prepErr?.message || 'Escrow transaction is not ready for on-chain release.', 'error');
+        return;
+      }
+    }
+
+    // 1. Fail-closed Biometric / App PIN verification gate (H-03, D-6)
     const authPrompt = isSupplier
       ? `Authorize gasless escrow release of ₱${tx.amount}`
       : `Approve escrow release as Organization Payer`;
 
-    const authResult = await authenticateWithBiometrics(authPrompt);
-    if (!authResult.success) return;
+    const authResult = await authenticateWithBiometrics(
+      authPrompt,
+      hasPinSet ? { pinFallback: requestAppPinFallback } : undefined
+    );
+    if (!authResult.success) {
+      await triggerErrorHaptic();
+      showToast(authResult.error || 'Authentication cancelled or failed.', 'error');
+      return;
+    }
 
     setReleasing(true);
     try {
       let payload: any = {};
 
       if (isSupplier) {
-        // Supplier signs the EIP-191 digest on-device using SecureStore key
-        const contractAddress =
-          tx.organization?.contractAddress ||
-          tx.organization?.vaultAddress;
-        if (!contractAddress) {
-          throw new Error('No smart contract configured for this organization. Cannot sign escrow release.');
-        }
-        const chainId = tx.organization?.chainId || DEFAULT_CHAIN_ID;
-        const nonce = tx.escrowNonce || 0;
-
         const signature = await signEscrowRelease(
-          contractAddress,
-          chainId,
-          tx.onChainId || tx.nonce || 0,
-          tx.amountWei || '0',
+          pinnedContractAddress!,
+          pinnedChainId!,
+          onChainTxId!,
+          escrowAmountUnits!,
           user?.walletAddress || ''
         );
 
         payload = {
-          role: 'supplier',
+          role: 'payee',
           signature,
-          nonce,
+          digest: digestPreview,
         };
       } else {
         payload = {
@@ -641,6 +695,21 @@ export default function TransactionDetailScreen() {
           ))}
         </View>
       )}
+      <PinPromptModal
+        visible={pinModalVisible}
+        title="Verify App PIN"
+        subtitle="Enter your 6-digit App PIN to authorize escrow release."
+        onSuccess={() => {
+          setPinModalVisible(false);
+          pinResolverRef.current?.(true);
+          pinResolverRef.current = null;
+        }}
+        onCancel={() => {
+          setPinModalVisible(false);
+          pinResolverRef.current?.(false);
+          pinResolverRef.current = null;
+        }}
+      />
     </ScrollView>
   );
 }

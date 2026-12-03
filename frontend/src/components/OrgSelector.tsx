@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Check, Plus, Building, ShieldCheck, Clock } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import api from "@/lib/api";
+import { resolveMediaUrl } from "@/lib/config";
 import { MyOrgApplicationSummary } from "@/lib/orgApplications";
 
 interface Organization {
@@ -18,18 +19,7 @@ interface Organization {
 }
 
 function formatOrgLogo(url?: string | null): string | null {
-  if (!url || typeof url !== "string") return null;
-  const trimmed = url.trim();
-  if (!trimmed || trimmed === "null" || trimmed === "undefined") return null;
-  if (trimmed.startsWith("data:") || trimmed.startsWith("blob:")) return trimmed;
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed;
-  if (trimmed.startsWith("ipfs://")) {
-    return trimmed.replace("ipfs://", "https://gateway.pinata.cloud/ipfs/");
-  }
-  const backendBase =
-    process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") ||
-    "https://chainbudget-api.fly.dev";
-  return `${backendBase}${trimmed.startsWith("/") ? "" : "/"}${trimmed}`;
+  return resolveMediaUrl(url);
 }
 
 function OrgLogoIcon({

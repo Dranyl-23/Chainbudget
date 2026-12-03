@@ -7,6 +7,8 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import api from "@/lib/api";
+import { getSafeHref } from "@/lib/urlValidation";
+import { readScopedCache, writeScopedCache } from "@/lib/cache";
 import Portal from "@/components/Portal";
 import CustomSelect, { CustomSelectOption } from "@/components/CustomSelect";
 import { exportToCSV } from "@/lib/exportUtils";
@@ -155,36 +157,15 @@ const REPORT_RANGE_OPTIONS: CustomSelectOption[] = [
 
 export default function ReportsPage() {
   const { user, activeOrgId } = useAuth();
-  const [monthlyData, setMonthlyData] = useState<ReportData[]>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_reports_monthly");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as ReportData[];
-        } catch {
-          return [];
-        }
-      }
-    }
-    return [];
+  const userId = user?.id;
+  const [monthlyData, setMonthlyData] = useState<ReportData[]>([]);
+  const [summaryStats, setSummaryStats] = useState({
+    totalTxs: 0,
+    totalIncome: 0,
+    totalExpenses: 0,
+    netBalance: 0,
   });
-  const [summaryStats, setSummaryStats] = useState(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_reports_stats");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as { totalTxs: number; totalIncome: number; totalExpenses: number; netBalance: number };
-        } catch {
-          return { totalTxs: 0, totalIncome: 0, totalExpenses: 0, netBalance: 0 };
-        }
-      }
-    }
-    return { totalTxs: 0, totalIncome: 0, totalExpenses: 0, netBalance: 0 };
-  });
-  const [loading, setLoading] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return !sessionStorage.getItem("cb_cache_reports_monthly");
-  });
+  const [loading, setLoading] = useState(true);
   const [range, setRange] = useState("6months");
   const [isExporting, setIsExporting] = useState(false);
   const [printData, setPrintData] = useState<ExportTransactionItem[] | null>(null);
@@ -203,6 +184,26 @@ export default function ReportsPage() {
 
     let isCancelled = false;
     const orgId = activeOrgId;
+
+    const cachedMonthly = readScopedCache<ReportData[]>("session", "reports_monthly", userId, orgId);
+    const cachedStats = readScopedCache<{
+      totalTxs: number;
+      totalIncome: number;
+      totalExpenses: number;
+      netBalance: number;
+    }>("session", "reports_stats", userId, orgId);
+    if (cachedMonthly) {
+      setMonthlyData(cachedMonthly);
+      setLoading(false);
+    } else {
+      setMonthlyData([]);
+      setLoading(true);
+    }
+    if (cachedStats) {
+      setSummaryStats(cachedStats);
+    } else {
+      setSummaryStats({ totalTxs: 0, totalIncome: 0, totalExpenses: 0, netBalance: 0 });
+    }
 
     const calculateStats = async (targetOrgId: string) => {
       try {
@@ -227,7 +228,7 @@ export default function ReportsPage() {
         if (!isCancelled) {
           setLiquidationTxs(txs);
           setSummaryStats(stats);
-          sessionStorage.setItem("cb_cache_reports_stats", JSON.stringify(stats));
+          writeScopedCache("session", "reports_stats", userId, targetOrgId, stats);
         }
         return stats;
       } catch (err) {
@@ -326,7 +327,7 @@ export default function ReportsPage() {
             balance: (m.income || 0) - (m.expense || 0),
           }));
           setMonthlyData(enriched);
-          sessionStorage.setItem("cb_cache_reports_monthly", JSON.stringify(enriched));
+          writeScopedCache("session", "reports_monthly", userId, orgId, enriched);
         } else {
           if (!isCancelled) setMonthlyData([]);
         }
@@ -340,7 +341,7 @@ export default function ReportsPage() {
             netBalance: (data.totalIncome ?? 0) - (data.totalExpenses ?? 0),
           };
           setSummaryStats(currentStats);
-          sessionStorage.setItem("cb_cache_reports_stats", JSON.stringify(currentStats));
+          writeScopedCache("session", "reports_stats", userId, orgId, currentStats);
         } else {
           currentStats = await calculateStats(orgId);
         }
@@ -365,7 +366,7 @@ export default function ReportsPage() {
     return () => {
       isCancelled = true;
     };
-  }, [activeOrgId, range]);
+  }, [activeOrgId, userId, range]);
 
   const handleExport = async (exportFormat: "pdf" | "csv") => {
     if (!activeOrgId) return;
@@ -810,18 +811,21 @@ export default function ReportsPage() {
                                   ₱{Math.round(tx.amount).toLocaleString()}
                                 </td>
                                 <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                  {tx.documentUrl ? (
-                                    <a
-                                      href={tx.documentUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 text-[10px] text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 px-2 py-0.5 rounded border border-zinc-700 transition-colors"
-                                    >
-                                      IPFS <ExternalLink className="w-2.5 h-2.5" />
-                                    </a>
-                                  ) : (
-                                    <span className="text-[10px] text-zinc-500">Ledger Entry</span>
-                                  )}
+                                  {(() => {
+                                    const safeDocHref = getSafeHref(tx.documentUrl);
+                                    return safeDocHref ? (
+                                      <a
+                                        href={safeDocHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-[10px] text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 px-2 py-0.5 rounded border border-zinc-700 transition-colors"
+                                      >
+                                        IPFS <ExternalLink className="w-2.5 h-2.5" />
+                                      </a>
+                                    ) : (
+                                      <span className="text-[10px] text-zinc-500">Ledger Entry</span>
+                                    );
+                                  })()}
                                 </td>
                                 <td className="py-2.5 px-3 text-right whitespace-nowrap">
                                   <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
@@ -1140,18 +1144,21 @@ export default function ReportsPage() {
                                   ₱{Math.round(tx.amount).toLocaleString()}
                                 </td>
                                 <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                  {tx.documentUrl ? (
-                                    <a
-                                      href={tx.documentUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 text-[10px] text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 px-2 py-0.5 rounded border border-zinc-700 transition-colors"
-                                    >
-                                      IPFS <ExternalLink className="w-2.5 h-2.5" />
-                                    </a>
-                                  ) : (
-                                    <span className="text-[10px] text-zinc-500">Ledger Entry</span>
-                                  )}
+                                  {(() => {
+                                    const safeDocHref = getSafeHref(tx.documentUrl);
+                                    return safeDocHref ? (
+                                      <a
+                                        href={safeDocHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-[10px] text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 px-2 py-0.5 rounded border border-zinc-700 transition-colors"
+                                      >
+                                        IPFS <ExternalLink className="w-2.5 h-2.5" />
+                                      </a>
+                                    ) : (
+                                      <span className="text-[10px] text-zinc-500">Ledger Entry</span>
+                                    );
+                                  })()}
                                 </td>
                                 <td className="py-2.5 px-3 text-right whitespace-nowrap">
                                   <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">

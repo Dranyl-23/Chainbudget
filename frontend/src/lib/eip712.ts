@@ -8,11 +8,11 @@
  */
 
 import { ethers } from "ethers";
-import { MASTER_CONTRACT_ADDRESS, TARGET_CHAIN_ID_HEX } from "./config";
+import { MASTER_CONTRACT_ADDRESS, TARGET_CHAIN_ID } from "./config";
 
 export const EIP712_DOMAIN_NAME = "ChainBudget";
 export const EIP712_DOMAIN_VERSION = "1";
-export const DEFAULT_CHAIN_ID = 80002;
+export const DEFAULT_CHAIN_ID = TARGET_CHAIN_ID;
 
 export const APPROVAL_TYPES = {
   Approval: [
@@ -44,13 +44,7 @@ export interface ApprovalMessage {
 }
 
 export function getConfiguredChainId(): number {
-  const envId = process.env.NEXT_PUBLIC_CHAIN_ID;
-  if (envId) {
-    const parsed = Number(envId);
-    if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
-  }
-  const fromHex = Number.parseInt(TARGET_CHAIN_ID_HEX, 16);
-  return Number.isSafeInteger(fromHex) && fromHex > 0 ? fromHex : DEFAULT_CHAIN_ID;
+  return TARGET_CHAIN_ID;
 }
 
 export function isValidNonZeroAddress(addr?: string | null): addr is string {

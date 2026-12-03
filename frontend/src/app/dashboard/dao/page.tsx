@@ -7,9 +7,9 @@ import api from "@/lib/api";
 import Portal from "@/components/Portal";
 import ConfirmModal from "@/components/ConfirmModal";
 import toast from "react-hot-toast";
-import { io } from "socket.io-client";
+import { createAuthenticatedSocket } from "@/lib/socket";
+import { readScopedCache, writeScopedCache } from "@/lib/cache";
 import TableSkeleton from "@/components/TableSkeleton";
-import { BACKEND_URL } from "@/lib/config";
 import { getErrorMessage } from "@/lib/utils";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -88,23 +88,9 @@ function formatDeadline(endTime?: string) {
 
 export default function DAOGovernancePage() {
   const { user, activeOrgId, isConnected } = useAuth();
-  const [proposals, setProposals] = useState<Proposal[]>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_dao");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as Proposal[];
-        } catch {
-          return [];
-        }
-      }
-    }
-    return [];
-  });
-  const [loading, setLoading] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return !sessionStorage.getItem("cb_cache_dao");
-  });
+  const userId = user?.id;
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [loading, setLoading] = useState(true);
   const [votingOn, setVotingOn] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -157,17 +143,26 @@ export default function DAOGovernancePage() {
       });
       const data = res.data.proposals || [];
       setProposals(data);
-      sessionStorage.setItem("cb_cache_dao", JSON.stringify(data));
+      writeScopedCache("session", "dao", userId, activeOrgId, data);
     } catch (err: unknown) {
       console.error("Failed to refresh proposals:", err);
     }
-  }, [activeOrgId]);
+  }, [activeOrgId, userId]);
 
   // ── Data Fetching & Socket Lifecycle ──────────────────────────────────────
   useEffect(() => {
     if (!activeOrgId) return;
 
     let isCancelled = false;
+
+    const cached = readScopedCache<Proposal[]>("session", "dao", userId, activeOrgId);
+    if (cached) {
+      setProposals(cached);
+      setLoading(false);
+    } else {
+      setProposals([]);
+      setLoading(true);
+    }
 
     const loadProposals = async () => {
       try {
@@ -177,7 +172,7 @@ export default function DAOGovernancePage() {
         const data = res.data.proposals || [];
         if (!isCancelled) {
           setProposals(data);
-          sessionStorage.setItem("cb_cache_dao", JSON.stringify(data));
+          writeScopedCache("session", "dao", userId, activeOrgId, data);
         }
       } catch (err: unknown) {
         console.error("Failed to load proposals:", err);
@@ -193,8 +188,12 @@ export default function DAOGovernancePage() {
 
     loadProposals();
 
-    const socketUrl = BACKEND_URL;
-    const socket = io(socketUrl);
+    // H-05: Authenticate socket via short-lived single-use ticket (no session JWT in JS)
+    const socket = createAuthenticatedSocket();
+
+    socket.on("connect", () => {
+      socket.emit("join_org", activeOrgId);
+    });
 
     socket.on("dao_vote_updated", () => {
       if (!isCancelled) {
@@ -206,7 +205,7 @@ export default function DAOGovernancePage() {
       isCancelled = true;
       socket.disconnect();
     };
-  }, [activeOrgId]);
+  }, [activeOrgId, userId]);
 
   // Fetch treasury balance once per org for AI analysis accuracy
   useEffect(() => {

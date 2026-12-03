@@ -4,9 +4,9 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Bell, AlertCircle, CheckCircle2, Link as LinkIcon, ArrowRight } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
 import api from "@/lib/api";
-import { BACKEND_URL } from "@/lib/config";
+import { createAuthenticatedSocket } from "@/lib/socket";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 interface NotificationItem {
@@ -78,13 +78,16 @@ export default function NotificationsCenter() {
     };
   }, [isConnected, activeOrgId]);
 
-  // Connect to Socket.IO and listen for real-time events
+  // Connect to Socket.IO and listen for real-time events (H-05: short-lived ticket auth)
   useEffect(() => {
     if (!isConnected || !activeOrgId) return;
 
-    const backendUrl = BACKEND_URL;
-    const socket = io(backendUrl);
+    const socket = createAuthenticatedSocket();
     socketRef.current = socket;
+
+    socket.on("connect", () => {
+      socket.emit("join_org", activeOrgId);
+    });
 
     const handleNewNotification = (data: NewNotificationPayload) => {
       const targetOrg = data.orgId || data.organizationId;

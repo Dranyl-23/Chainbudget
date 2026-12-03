@@ -1,29 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, Image, StyleProp, ViewStyle, ImageStyle } from 'react-native';
-import { API_URL } from '../lib/api';
-
-const BACKEND_BASE = API_URL.replace(/\/api\/?$/, '');
+import { resolveBackendAssetUrl } from '../lib/api';
 
 export function formatAvatarUrl(uri?: string): string | undefined {
   if (!uri || typeof uri !== 'string') return undefined;
   const trimmed = uri.trim();
   if (!trimmed) return undefined;
-  if (trimmed.startsWith('data:image/') || trimmed.startsWith('blob:')) {
-    return trimmed;
-  }
-  if (trimmed.startsWith('/uploads')) {
-    return `${BACKEND_BASE}${trimmed}`;
-  }
   if (trimmed.startsWith('uploads/')) {
-    return `${BACKEND_BASE}/${trimmed}`;
+    return resolveBackendAssetUrl(`/${trimmed}`);
   }
-  if (trimmed.includes('localhost:5001') || trimmed.includes('127.0.0.1:5001')) {
-    return trimmed.replace(/http:\/\/(localhost|127\.0\.0\.1):5001/, BACKEND_BASE);
-  }
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-    return trimmed;
-  }
-  return undefined;
+  return resolveBackendAssetUrl(trimmed);
 }
 
 interface UserAvatarProps {

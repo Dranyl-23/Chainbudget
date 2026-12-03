@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import api from "@/lib/api";
+import { readScopedCache, writeScopedCache } from "@/lib/cache";
 import DashboardSkeleton from "@/components/DashboardSkeleton";
 import Portal from "@/components/Portal";
 import ConfirmModal from "@/components/ConfirmModal";
@@ -44,25 +45,10 @@ interface AddCategoryFormData {
 
 export default function BudgetPage() {
   const { user, activeOrgId } = useAuth();
-  
-  const [budgetCategories, setBudgetCategories] = useState<BudgetCategory[]>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_budgets");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as BudgetCategory[];
-        } catch {
-          return [];
-        }
-      }
-    }
-    return [];
-  });
+  const userId = user?.id;
 
-  const [loading, setLoading] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return !sessionStorage.getItem("cb_cache_budgets");
-  });
+  const [budgetCategories, setBudgetCategories] = useState<BudgetCategory[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const [error, setError] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -107,6 +93,15 @@ export default function BudgetPage() {
 
     let isCancelled = false;
 
+    const cached = readScopedCache<BudgetCategory[]>("session", "budgets", userId, activeOrgId);
+    if (cached) {
+      setBudgetCategories(cached);
+      setLoading(false);
+    } else {
+      setBudgetCategories([]);
+      setLoading(true);
+    }
+
     const loadBudgets = async () => {
       try {
         const res = await api.get<BudgetCategory[]>("/budget", {
@@ -115,7 +110,7 @@ export default function BudgetPage() {
         const data = res.data || [];
         if (!isCancelled) {
           setBudgetCategories(data);
-          sessionStorage.setItem("cb_cache_budgets", JSON.stringify(data));
+          writeScopedCache("session", "budgets", userId, activeOrgId, data);
         }
       } catch (err: unknown) {
         console.error("Failed to fetch budgets:", err);
@@ -140,7 +135,7 @@ export default function BudgetPage() {
     return () => {
       isCancelled = true;
     };
-  }, [activeOrgId]);
+  }, [activeOrgId, userId]);
 
   const handleAddCategory = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

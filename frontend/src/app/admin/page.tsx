@@ -10,6 +10,7 @@ import {
   Globe, LogOut, Wallet, ShieldCheck, ShieldAlert,
 } from "lucide-react";
 import api from "@/lib/api";
+import { getExplorerTxUrl } from "@/lib/config";
 import toast from "react-hot-toast";
 import AdminOrgVerificationsPanel from "@/components/AdminOrgVerificationsPanel";
 import CustomSelect from "@/components/CustomSelect";
@@ -858,7 +859,7 @@ export default function AdminPage() {
                         <td className="p-3 pr-4">
                           {log.blockchainTxHash ? (
                             <a
-                              href={`https://amoy.polygonscan.com/tx/${log.blockchainTxHash}`}
+                              href={getExplorerTxUrl(log.blockchainTxHash)}
                               target="_blank"
                               rel="noreferrer"
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 text-zinc-300 hover:text-white text-[10px] font-mono border border-zinc-800 transition-colors"

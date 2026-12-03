@@ -117,9 +117,15 @@ function AuthNavigator() {
   );
 }
 
-// Deep Linking Configuration
+// Deep Linking Configuration (L-33: custom scheme only until assetlinks.json is hosted & verified)
+const MONGO_OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+
+function isValidObjectId(value: unknown): value is string {
+  return typeof value === 'string' && MONGO_OBJECT_ID_REGEX.test(value.trim());
+}
+
 const linking = {
-  prefixes: ['chainbudget://', 'https://chainbudget.vercel.app'],
+  prefixes: ['chainbudget://'],
   config: {
     screens: {
       MainTabs: {
@@ -254,18 +260,27 @@ export default function App() {
     if (!IS_EXPO_GO) {
       try {
         subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-          const data = response.notification.request.content.data as Record<string, any>;
+          const data = response.notification.request.content.data as Record<string, unknown>;
 
-          if (!navigationRef.current) return;
+          if (!navigationRef.current || !data || typeof data !== 'object') return;
 
-          if (data?.txId) {
-            navigationRef.current.dispatch(CommonActions.navigate('TransactionDetail', { txId: data.txId }));
-          } else if (data?.screen === 'Approvals') {
+          // L-34: Validate push notification route targets & ObjectId formats before navigating
+          if (isValidObjectId(data.txId)) {
+            navigationRef.current.dispatch(
+              CommonActions.navigate('TransactionDetail', { txId: data.txId.trim() })
+            );
+          } else if (data.screen === 'Approvals') {
             navigationRef.current.dispatch(CommonActions.navigate('MainTabs', { screen: 'Inbox' }));
-          } else if (data?.screen === 'DAO') {
+          } else if (data.screen === 'DAO') {
             navigationRef.current.dispatch(CommonActions.navigate('MainTabs', { screen: 'DAO' }));
-          } else if (data?.screen === 'OrgChat' || data?.orgId) {
-            navigationRef.current.dispatch(CommonActions.navigate('OrgChat', { orgId: data.orgId }));
+          } else if (data.screen === 'OrgChat' && isValidObjectId(data.orgId)) {
+            navigationRef.current.dispatch(
+              CommonActions.navigate('OrgChat', { orgId: data.orgId.trim() })
+            );
+          } else if (isValidObjectId(data.orgId)) {
+            navigationRef.current.dispatch(
+              CommonActions.navigate('OrgChat', { orgId: data.orgId.trim() })
+            );
           }
         });
       } catch (err) {

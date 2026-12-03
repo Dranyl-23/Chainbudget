@@ -16,17 +16,23 @@ import {
   hashPinWithSalt,
 } from '../lib/pinSecurity';
 import {
-  authenticateWithBiometrics,
   triggerLightHaptic,
   triggerSuccessHaptic,
   triggerErrorHaptic,
+  authenticateWithBiometrics,
 } from '../lib/biometrics';
+import { migrateUngatedWalletItems } from '../lib/secureStorage';
 
 const PIN_STORE_KEY = 'cb_app_lock_pin_hash';
 const APP_LOCK_ENABLED_KEY = 'cb_app_lock_enabled';
 const BIOMETRIC_ENABLED_KEY = 'cb_app_lock_biometric_enabled';
 const LOCK_TIMEOUT_KEY = 'cb_app_lock_timeout';
 const MASK_BALANCE_KEY = 'cb_app_mask_balance';
+
+const SECURE_SETTINGS_OPTIONS: SecureStore.SecureStoreOptions = {
+  requireAuthentication: false,
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
 
 export type LockTimeoutOption = 'immediately' | '1m' | '5m' | '15m';
 
@@ -100,18 +106,50 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const [savedPin, savedEnabled, savedBio, savedTimeout, savedMask] = await Promise.all([
-          SecureStore.getItemAsync(PIN_STORE_KEY),
-          AsyncStorage.getItem(APP_LOCK_ENABLED_KEY),
-          AsyncStorage.getItem(BIOMETRIC_ENABLED_KEY),
-          AsyncStorage.getItem(LOCK_TIMEOUT_KEY),
+        const [savedPin, secureEnabled, secureBio, secureTimeout, savedMask] = await Promise.all([
+          SecureStore.getItemAsync(PIN_STORE_KEY, SECURE_SETTINGS_OPTIONS),
+          SecureStore.getItemAsync(APP_LOCK_ENABLED_KEY, SECURE_SETTINGS_OPTIONS),
+          SecureStore.getItemAsync(BIOMETRIC_ENABLED_KEY, SECURE_SETTINGS_OPTIONS),
+          SecureStore.getItemAsync(LOCK_TIMEOUT_KEY, SECURE_SETTINGS_OPTIONS),
           AsyncStorage.getItem(MASK_BALANCE_KEY),
         ]);
 
+        // M-21: Migrate legacy AsyncStorage lock settings into hardware-backed SecureStore
+        let resolvedEnabled = secureEnabled;
+        if (resolvedEnabled === null) {
+          const legacyEnabled = await AsyncStorage.getItem(APP_LOCK_ENABLED_KEY).catch(() => null);
+          if (legacyEnabled !== null) {
+            resolvedEnabled = legacyEnabled;
+            await SecureStore.setItemAsync(APP_LOCK_ENABLED_KEY, legacyEnabled, SECURE_SETTINGS_OPTIONS).catch(() => {});
+          }
+          await AsyncStorage.removeItem(APP_LOCK_ENABLED_KEY).catch(() => {});
+        }
+
+        let resolvedBio = secureBio;
+        if (resolvedBio === null) {
+          const legacyBio = await AsyncStorage.getItem(BIOMETRIC_ENABLED_KEY).catch(() => null);
+          if (legacyBio !== null) {
+            resolvedBio = legacyBio;
+            await SecureStore.setItemAsync(BIOMETRIC_ENABLED_KEY, legacyBio, SECURE_SETTINGS_OPTIONS).catch(() => {});
+          }
+          await AsyncStorage.removeItem(BIOMETRIC_ENABLED_KEY).catch(() => {});
+        }
+
+        let resolvedTimeout = secureTimeout;
+        if (resolvedTimeout === null) {
+          const legacyTimeout = await AsyncStorage.getItem(LOCK_TIMEOUT_KEY).catch(() => null);
+          if (legacyTimeout !== null) {
+            resolvedTimeout = legacyTimeout;
+            await SecureStore.setItemAsync(LOCK_TIMEOUT_KEY, legacyTimeout, SECURE_SETTINGS_OPTIONS).catch(() => {});
+          }
+          await AsyncStorage.removeItem(LOCK_TIMEOUT_KEY).catch(() => {});
+        }
+
         const hasPin = Boolean(savedPin);
-        const lockEnabled = savedEnabled === 'true' && hasPin;
-        const bioEnabled = savedBio !== 'false';
-        const timeout = (savedTimeout as LockTimeoutOption) || 'immediately';
+        // Fail closed: if a PIN is set in SecureStore, App Lock stays enabled unless explicitly disabled in SecureStore
+        const lockEnabled = hasPin && resolvedEnabled !== 'false';
+        const bioEnabled = resolvedBio !== 'false';
+        const timeout = (resolvedTimeout as LockTimeoutOption) || 'immediately';
         const mask = savedMask === 'true';
 
         setHasPinSet(hasPin);
@@ -184,9 +222,10 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
     if (pin.length !== 6) return false;
     try {
       const hashed = await hashPinWithSalt(pin);
-      await SecureStore.setItemAsync(PIN_STORE_KEY, hashed);
+      await SecureStore.setItemAsync(PIN_STORE_KEY, hashed, SECURE_SETTINGS_OPTIONS);
       await clearPinLockout();
-      await AsyncStorage.setItem(APP_LOCK_ENABLED_KEY, 'true');
+      await SecureStore.setItemAsync(APP_LOCK_ENABLED_KEY, 'true', SECURE_SETTINGS_OPTIONS);
+      await AsyncStorage.removeItem(APP_LOCK_ENABLED_KEY).catch(() => {});
       setHasPinSet(true);
       setIsAppLockEnabledState(true);
       await triggerSuccessHaptic();
@@ -200,11 +239,11 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
 
   const verifyPin = useCallback(async (pin: string): Promise<boolean> => {
     try {
-      const storedHash = await SecureStore.getItemAsync(PIN_STORE_KEY);
+      const storedHash = await SecureStore.getItemAsync(PIN_STORE_KEY, SECURE_SETTINGS_OPTIONS);
       if (!storedHash) return false;
       const result = await attemptPinVerification(pin, storedHash);
       if (result.success && result.upgradedHash) {
-        await SecureStore.setItemAsync(PIN_STORE_KEY, result.upgradedHash);
+        await SecureStore.setItemAsync(PIN_STORE_KEY, result.upgradedHash, SECURE_SETTINGS_OPTIONS);
       }
       return result.success;
     } catch (err) {
@@ -215,9 +254,10 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
 
   const removePin = useCallback(async (): Promise<void> => {
     try {
-      await SecureStore.deleteItemAsync(PIN_STORE_KEY);
+      await SecureStore.deleteItemAsync(PIN_STORE_KEY, SECURE_SETTINGS_OPTIONS);
       await clearPinLockout();
-      await AsyncStorage.setItem(APP_LOCK_ENABLED_KEY, 'false');
+      await SecureStore.setItemAsync(APP_LOCK_ENABLED_KEY, 'false', SECURE_SETTINGS_OPTIONS);
+      await AsyncStorage.removeItem(APP_LOCK_ENABLED_KEY).catch(() => {});
       setHasPinSet(false);
       setIsAppLockEnabledState(false);
       setIsLocked(false);
@@ -229,7 +269,8 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
 
   const setAppLockEnabled = useCallback(async (enabled: boolean): Promise<void> => {
     try {
-      await AsyncStorage.setItem(APP_LOCK_ENABLED_KEY, enabled ? 'true' : 'false');
+      await SecureStore.setItemAsync(APP_LOCK_ENABLED_KEY, enabled ? 'true' : 'false', SECURE_SETTINGS_OPTIONS);
+      await AsyncStorage.removeItem(APP_LOCK_ENABLED_KEY).catch(() => {});
       setIsAppLockEnabledState(enabled);
       if (!enabled) {
         setIsLocked(false);
@@ -242,7 +283,8 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
 
   const setBiometricEnabled = useCallback(async (enabled: boolean): Promise<void> => {
     try {
-      await AsyncStorage.setItem(BIOMETRIC_ENABLED_KEY, enabled ? 'true' : 'false');
+      await SecureStore.setItemAsync(BIOMETRIC_ENABLED_KEY, enabled ? 'true' : 'false', SECURE_SETTINGS_OPTIONS);
+      await AsyncStorage.removeItem(BIOMETRIC_ENABLED_KEY).catch(() => {});
       setIsBiometricEnabledState(enabled);
       await triggerLightHaptic();
     } catch (err) {
@@ -252,7 +294,8 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
 
   const setLockTimeoutOption = useCallback(async (option: LockTimeoutOption): Promise<void> => {
     try {
-      await AsyncStorage.setItem(LOCK_TIMEOUT_KEY, option);
+      await SecureStore.setItemAsync(LOCK_TIMEOUT_KEY, option, SECURE_SETTINGS_OPTIONS);
+      await AsyncStorage.removeItem(LOCK_TIMEOUT_KEY).catch(() => {});
       setLockTimeoutState(option);
       await triggerLightHaptic();
     } catch (err) {
@@ -276,6 +319,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
       const result = await authenticateWithBiometrics('Unlock ChainBudget with Biometrics');
       if (result.success) {
         await clearPinLockout();
+        await migrateUngatedWalletItems();
         setIsLocked(false);
         await triggerSuccessHaptic();
         return true;
@@ -289,6 +333,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
   const unlockWithPin = useCallback(async (pin: string): Promise<boolean> => {
     const valid = await verifyPin(pin);
     if (valid) {
+      await migrateUngatedWalletItems();
       setIsLocked(false);
       await triggerSuccessHaptic();
       return true;

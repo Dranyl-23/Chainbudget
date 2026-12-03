@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { Plus, X, Trash2, Shield, User as UserIcon, Crown, CheckCircle2, Eye, Edit2 } from "lucide-react";
 import api from "@/lib/api";
+import { readScopedCache, writeScopedCache } from "@/lib/cache";
 import toast from "react-hot-toast";
 import TableSkeleton from "@/components/TableSkeleton";
 import axios from "axios";
@@ -68,23 +69,9 @@ function getOrgId(org: string | UserOrgRef | undefined): string | undefined {
 
 export default function TeamPage() {
   const { user, activeOrgId } = useAuth();
-  const [members, setMembers] = useState<Member[]>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_team");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as Member[];
-        } catch {
-          return [];
-        }
-      }
-    }
-    return [];
-  });
-  const [loading, setLoading] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return !sessionStorage.getItem("cb_cache_team");
-  });
+  const userId = user?.id;
+  const [members, setMembers] = useState<Member[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -103,7 +90,7 @@ export default function TeamPage() {
 
   const orgId = activeOrgId;
   
-  // Current user's role level in this org
+  // Current user's role level in this org (UI-only; enforced server-side by /api/users/:orgId/members)
   const memberships = (user?.memberships || []) as UserMembership[];
   const currentUserRole = memberships.find(
     (m) => getOrgId(m.organization) === orgId
@@ -117,11 +104,11 @@ export default function TeamPage() {
       const res = await api.get<Member[]>(`/users/${orgId}/members`);
       const data = res.data || [];
       setMembers(data);
-      sessionStorage.setItem("cb_cache_team", JSON.stringify(data));
+      writeScopedCache("session", "team", userId, orgId, data);
     } catch (err: unknown) {
       console.error("Failed to refresh members:", err);
     }
-  }, [orgId]);
+  }, [orgId, userId]);
 
   // ── Data Fetching Effect ──────────────────────────────────────────────────
   useEffect(() => {
@@ -129,13 +116,22 @@ export default function TeamPage() {
 
     let isCancelled = false;
 
+    const cached = readScopedCache<Member[]>("session", "team", userId, orgId);
+    if (cached) {
+      setMembers(cached);
+      setLoading(false);
+    } else {
+      setMembers([]);
+      setLoading(true);
+    }
+
     const loadMembers = async () => {
       try {
         const res = await api.get<Member[]>(`/users/${orgId}/members`);
         const data = res.data || [];
         if (!isCancelled) {
           setMembers(data);
-          sessionStorage.setItem("cb_cache_team", JSON.stringify(data));
+          writeScopedCache("session", "team", userId, orgId, data);
         }
       } catch (err: unknown) {
         console.error("Failed to fetch members:", err);
@@ -154,7 +150,7 @@ export default function TeamPage() {
     return () => {
       isCancelled = true;
     };
-  }, [orgId]);
+  }, [orgId, userId]);
 
   // ── Lookup Identifier (Declared BEFORE debounced effect) ──────────────────
   const checkIdentifier = useCallback(async (endpoint: string) => {

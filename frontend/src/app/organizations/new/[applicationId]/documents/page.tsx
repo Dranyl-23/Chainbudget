@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useOrgRegistration } from "@/context/OrgRegistrationContext";
 import api from "@/lib/api";
+import { getIpfsGatewayUrl } from "@/lib/config";
 import { OrgApplicationView } from "@/lib/orgApplications";
 
 function formatBytes(bytes: number): string {
@@ -339,17 +340,20 @@ export default function DocumentsStepPage() {
                             </div>
                             <div className="text-[11px] text-zinc-500 font-mono truncate flex items-center gap-2 flex-wrap">
                               <span>{formatBytes(doc.size)} · SHA-256: {doc.sha256.slice(0, 14)}…</span>
-                              {doc.ipfsCid && (
-                                <a
-                                  href={`https://gateway.pinata.cloud/ipfs/${doc.ipfsCid}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 text-[10px] text-indigo-400 hover:text-indigo-300 bg-indigo-500/10 px-2 py-0.5 rounded border border-indigo-500/20 font-mono transition-colors"
-                                  title="View on Pinata IPFS Gateway"
-                                >
-                                  <span>CID: {doc.ipfsCid.slice(0, 10)}…</span>
-                                </a>
-                              )}
+                              {(() => {
+                                const ipfsHref = getIpfsGatewayUrl(doc.ipfsCid);
+                                return ipfsHref && doc.ipfsCid ? (
+                                  <a
+                                    href={ipfsHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[10px] text-indigo-400 hover:text-indigo-300 bg-indigo-500/10 px-2 py-0.5 rounded border border-indigo-500/20 font-mono transition-colors"
+                                    title="View on IPFS Gateway"
+                                  >
+                                    <span>CID: {doc.ipfsCid.slice(0, 10)}…</span>
+                                  </a>
+                                ) : null;
+                              })()}
                             </div>
                             {doc.reviewerNote && (
                               <div className="text-[11px] text-rose-400 mt-1">

@@ -157,7 +157,7 @@ export default function WalletMismatchGuideModal({
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            Option B: Import Key to MetaMask
+            Option B: Link Active Wallet
           </button>
         </div>
 
@@ -196,7 +196,7 @@ export default function WalletMismatchGuideModal({
                 1
               </div>
               <p className="text-xs text-zinc-300">
-                Go to <Link href="/dashboard/settings" target="_blank" className="text-white underline font-medium hover:text-zinc-300">Profile & Settings</Link> and click <strong>&quot;Reveal Recovery Phrase &amp; Private Key&quot;</strong>.
+                Go to <Link href="/dashboard/settings" target="_blank" className="text-white underline font-medium hover:text-zinc-300">Profile &amp; Settings</Link> to verify your registered signing wallet address.
               </p>
             </div>
             <div className="flex items-start gap-2.5">
@@ -204,7 +204,7 @@ export default function WalletMismatchGuideModal({
                 2
               </div>
               <p className="text-xs text-zinc-300">
-                In MetaMask, click <strong>Add wallet</strong> ➔ <strong>Import account</strong> and paste your Private Key.
+                Open your <strong>MetaMask</strong> or mobile wallet app on the device where your key was created.
               </p>
             </div>
             <div className="flex items-start gap-2.5">
@@ -212,7 +212,7 @@ export default function WalletMismatchGuideModal({
                 3
               </div>
               <p className="text-xs text-zinc-300">
-                Select the imported account to sign transactions seamlessly.
+                Connect or approve using that matching non-custodial wallet, or link a new MetaMask wallet in Settings.
               </p>
             </div>
           </div>
@@ -247,7 +247,7 @@ export default function WalletMismatchGuideModal({
               className="py-2 px-3 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
             >
               <Key className="w-3.5 h-3.5" />
-              Get Private Key
+              Open Wallet Settings
             </Link>
           )}
         </div>

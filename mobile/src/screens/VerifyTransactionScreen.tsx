@@ -7,6 +7,18 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { CameraView, useCameraPermissions, BarcodeScanningResult } from 'expo-camera';
 
+const VALID_VERIFY_ID_REGEX = /^(0x[0-9a-fA-F]{64}|[0-9a-fA-F]{24}|\d+)$/;
+
+function normalizeVerifyHashOrId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Extract tx hash if scanned QR contains a PolygonScan or verify URL
+  const txMatch = trimmed.match(/0x[0-9a-fA-F]{64}/);
+  if (txMatch) return txMatch[0];
+  if (VALID_VERIFY_ID_REGEX.test(trimmed)) return trimmed;
+  return null;
+}
+
 export default function VerifyTransactionScreen() {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
@@ -16,8 +28,12 @@ export default function VerifyTransactionScreen() {
 
   const handleVerify = () => {
     Keyboard.dismiss();
-    if (!hash.trim()) return;
-    navigation.navigate('VerificationReport', { hash: hash.trim() });
+    const cleaned = normalizeVerifyHashOrId(hash);
+    if (!cleaned) {
+      alert('Please enter a valid Polygon transaction hash (0x + 64 hex chars) or 24-character transaction ID.');
+      return;
+    }
+    navigation.navigate('VerificationReport', { hash: cleaned });
   };
 
   const handleScanQR = async () => {
@@ -35,9 +51,13 @@ export default function VerifyTransactionScreen() {
   const handleBarcodeScanned = (result: BarcodeScanningResult) => {
     // Only accept the first valid scan
     setIsScanning(false);
-    
-    // Auto-fill and navigate
-    const scannedHash = result.data.trim();
+
+    // L-35: Validate scanned payload format before navigating
+    const scannedHash = normalizeVerifyHashOrId(result.data || '');
+    if (!scannedHash) {
+      alert('Scanned QR code does not contain a valid ChainBudget transaction hash or ID.');
+      return;
+    }
     setHash(scannedHash);
     navigation.navigate('VerificationReport', { hash: scannedHash });
   };

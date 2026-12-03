@@ -29,7 +29,7 @@ import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/nativ
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import api from '../lib/api';
+import api, { resolveBackendAssetUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useOrg } from '../context/OrgContext';
 import { useSocket } from '../context/SocketContext';
@@ -46,29 +46,20 @@ interface MobileChatCacheData {
   cachedAt?: number;
 }
 
+// L-37: Do not persist plaintext organization chat messages or outbox content in AsyncStorage.
+// Purge any legacy persisted chat keys and keep session outbox strictly in memory.
+const inMemoryChatOutbox = new Map<string, MobileOutboxItem[]>();
+
 async function getMobileLocalChatCache(orgId: string): Promise<MobileChatCacheData | null> {
-  try {
-    const raw = await AsyncStorage.getItem(`${CHAT_CACHE_KEY_PREFIX}${orgId}`);
-    return raw ? (JSON.parse(raw) as MobileChatCacheData) : null;
-  } catch {
-    return null;
-  }
+  await AsyncStorage.removeItem(`${CHAT_CACHE_KEY_PREFIX}${orgId}`).catch(() => {});
+  return null;
 }
 
 async function setMobileLocalChatCache(
   orgId: string,
-  data: { messages: ChatMessageItem[]; pinned?: ChatMessageItem | null; logo?: string }
+  _data: { messages: ChatMessageItem[]; pinned?: ChatMessageItem | null; logo?: string }
 ) {
-  try {
-    const payload: MobileChatCacheData = {
-      ...data,
-      messages: (data.messages || []).slice(-100),
-      cachedAt: Date.now(),
-    };
-    await AsyncStorage.setItem(`${CHAT_CACHE_KEY_PREFIX}${orgId}`, JSON.stringify(payload));
-  } catch {
-    // non-blocking
-  }
+  await AsyncStorage.removeItem(`${CHAT_CACHE_KEY_PREFIX}${orgId}`).catch(() => {});
 }
 
 const CHAT_OUTBOX_KEY_PREFIX = 'cb_chat_outbox_';
@@ -83,18 +74,16 @@ interface MobileOutboxItem {
 }
 
 async function getMobileLocalOutbox(orgId: string): Promise<MobileOutboxItem[]> {
-  try {
-    const raw = await AsyncStorage.getItem(`${CHAT_OUTBOX_KEY_PREFIX}${orgId}`);
-    return raw ? (JSON.parse(raw) as MobileOutboxItem[]) : [];
-  } catch {
-    return [];
-  }
+  await AsyncStorage.removeItem(`${CHAT_OUTBOX_KEY_PREFIX}${orgId}`).catch(() => {});
+  return inMemoryChatOutbox.get(orgId) || [];
 }
 
 async function saveMobileLocalOutbox(orgId: string, items: MobileOutboxItem[]) {
-  try {
-    await AsyncStorage.setItem(`${CHAT_OUTBOX_KEY_PREFIX}${orgId}`, JSON.stringify(items));
-  } catch {}
+  if (items.length === 0) {
+    inMemoryChatOutbox.delete(orgId);
+  } else {
+    inMemoryChatOutbox.set(orgId, items);
+  }
 }
 
 async function addToMobileLocalOutbox(orgId: string, item: MobileOutboxItem) {
@@ -265,23 +254,8 @@ function formatChatTime(dateString: string) {
   return `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${timeStr}`;
 }
 
-const BACKEND_BASE = 'https://chainbudget-api.fly.dev';
-
 function formatMobileAvatarUrl(uri?: string) {
-  if (!uri || typeof uri !== 'string') return undefined;
-  if (uri.startsWith('data:image/') || uri.startsWith('blob:')) {
-    return uri;
-  }
-  if (uri.startsWith('/uploads')) {
-    return `${BACKEND_BASE}${uri}`;
-  }
-  if (uri.includes('localhost:5001') || uri.includes('127.0.0.1:5001')) {
-    return uri.replace(/http:\/\/(localhost|127\.0\.0\.1):5001/, BACKEND_BASE);
-  }
-  if (uri.startsWith('http://') || uri.startsWith('https://')) {
-    return uri;
-  }
-  return undefined;
+  return resolveBackendAssetUrl(uri);
 }
 
 function OrgHeaderAvatar({

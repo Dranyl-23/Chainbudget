@@ -1,8 +1,9 @@
 /**
  * pinSecurity.ts
  *
- * Salted PBKDF2-HMAC-SHA256 key derivation and SecureStore-persisted exponential
- * lockout enforcement for the ChainBudget Mobile App Lock.
+ * Memory-hard scrypt (N=16384, r=8, p=1) PIN key derivation and SecureStore-persisted
+ * exponential lockout enforcement for the ChainBudget Mobile App Lock (M-21).
+ * Automatically upgrades legacy PBKDF2 (v2) and static-salt SHA-256 (v1) digests on unlock.
  */
 
 import * as Crypto from 'expo-crypto';
@@ -14,7 +15,13 @@ export const MAX_PIN_ATTEMPTS = 5;
 export const BASE_LOCKOUT_SECONDS = 30;
 export const MAX_LOCKOUT_SECONDS = 900; // 15 minutes cap
 
-const PBKDF2_ITERATIONS = 15000;
+// Memory-hard scrypt parameters (N = 2^14, r = 8, p = 1 -> 16 MiB)
+export const SCRYPT_N = 16384;
+export const SCRYPT_R = 8;
+export const SCRYPT_P = 1;
+export const SCRYPT_DK_LEN = 32;
+export const PBKDF2_UPGRADE_THRESHOLD = 600000;
+
 const LOCKOUT_STORE_KEY = 'cb_app_lock_lockout_v1';
 const LEGACY_STATIC_SALT = 'chainbudget_secure_pin_salt_2026';
 
@@ -47,26 +54,58 @@ function timingSafeEqualString(a: string, b: string): boolean {
 }
 
 /**
- * Derive a salted PBKDF2-HMAC-SHA256 digest for a 6-digit PIN.
- * Format: v2$pbkdf2$<iterations>$<saltHex>$<digestHex>
+ * Derive a salted memory-hard scrypt digest for a 6-digit PIN.
+ * Format: v3$scrypt$<N>$<r>$<p>$<saltHex>$<digestHex>
  */
 export async function hashPinWithSalt(pin: string): Promise<string> {
   const saltBytes = await Crypto.getRandomBytesAsync(16);
   const saltHex = bytesToHex(saltBytes);
-  const digest = ethers.pbkdf2(
+  const digest = await ethers.scrypt(
     ethers.toUtf8Bytes(pin),
     ethers.toUtf8Bytes(saltHex),
-    PBKDF2_ITERATIONS,
-    32,
-    'sha256'
+    SCRYPT_N,
+    SCRYPT_R,
+    SCRYPT_P,
+    SCRYPT_DK_LEN
   );
-  return `v2$pbkdf2$${PBKDF2_ITERATIONS}$${saltHex}$${digest}`;
+  return `v3$scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${saltHex}$${digest}`;
 }
 
-async function verifyStoredPinHash(
+export async function verifyStoredPinHash(
   pin: string,
   storedHash: string
 ): Promise<{ valid: boolean; upgradedHash?: string }> {
+  if (storedHash.startsWith('v3$scrypt$')) {
+    const parts = storedHash.split('$');
+    if (parts.length !== 7) return { valid: false };
+    const n = Number(parts[2]);
+    const r = Number(parts[3]);
+    const p = Number(parts[4]);
+    const saltHex = parts[5];
+    const expectedDigest = parts[6];
+    if (
+      !Number.isInteger(n) ||
+      n < SCRYPT_N ||
+      !Number.isInteger(r) ||
+      r < 1 ||
+      !Number.isInteger(p) ||
+      p < 1 ||
+      !saltHex ||
+      !expectedDigest
+    ) {
+      return { valid: false };
+    }
+    const computed = await ethers.scrypt(
+      ethers.toUtf8Bytes(pin),
+      ethers.toUtf8Bytes(saltHex),
+      n,
+      r,
+      p,
+      SCRYPT_DK_LEN
+    );
+    return { valid: timingSafeEqualString(computed, expectedDigest) };
+  }
+
   if (storedHash.startsWith('v2$pbkdf2$')) {
     const parts = storedHash.split('$');
     if (parts.length !== 5) return { valid: false };
@@ -83,7 +122,12 @@ async function verifyStoredPinHash(
       32,
       'sha256'
     );
-    return { valid: timingSafeEqualString(computed, expectedDigest) };
+    if (!timingSafeEqualString(computed, expectedDigest)) {
+      return { valid: false };
+    }
+    // Upgrade legacy PBKDF2 (including 15,000-iteration v2) to memory-hard scrypt on unlock
+    const upgradedHash = await hashPinWithSalt(pin);
+    return { valid: true, upgradedHash };
   }
 
   // Legacy v1 format migration check: static-salt single-round SHA-256

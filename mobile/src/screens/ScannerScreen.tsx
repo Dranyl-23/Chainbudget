@@ -37,7 +37,9 @@ export default function ScannerScreen() {
 
   const fetchCategories = async (orgId: string) => {
     try {
-      const res = await api.get(`/budget?orgId=${orgId}`);
+      // L-35: Validate & encode orgId before sending to query string
+      if (!/^[0-9a-fA-F]{24}$/.test(orgId.trim())) return;
+      const res = await api.get(`/budget`, { params: { orgId: orgId.trim() } });
       const cats = res.data || [];
       setCategories(cats);
       if (cats.length > 0 && !selectedCategory) {

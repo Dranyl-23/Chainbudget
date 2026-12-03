@@ -1,8 +1,9 @@
 /**
  * cache.ts
  *
- * Local caching and offline persistence helper for ChainBudget Mobile.
- * Uses AsyncStorage for instant cold-start loading, TTL enforcement, and offline resilience.
+ * Local caching helper for ChainBudget Mobile.
+ * L-37: Never persists sensitive financial balances or chat message bodies in plaintext AsyncStorage;
+ * purges all app caches cleanly on logout.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -18,6 +19,12 @@ export const CACHE_KEYS = {
   TRANSACTIONS_PREFIX: 'cb_cache_txs_',
 };
 
+const PURGEABLE_CACHE_PREFIXES = [
+  'cb_cache_',
+  'cb_chat_cache_',
+  'cb_chat_outbox_',
+];
+
 // Default Cache TTLs (in milliseconds)
 export const CACHE_TTL = {
   DASHBOARD: 5 * 60 * 1000,      // 5 minutes
@@ -32,9 +39,6 @@ interface CacheEnvelope<T> {
   cachedAt: number;
 }
 
-/**
- * Generic helper to save an item to cache with a timestamp
- */
 export async function setCachedItem<T>(key: string, data: T): Promise<void> {
   try {
     const envelope: CacheEnvelope<T> = {
@@ -47,10 +51,6 @@ export async function setCachedItem<T>(key: string, data: T): Promise<void> {
   }
 }
 
-/**
- * Generic helper to retrieve an item with optional TTL enforcement
- * If enforceTtl is true and cached item is older than maxAgeMs, returns null
- */
 export async function getCachedItem<T>(
   key: string,
   maxAgeMs?: number
@@ -61,12 +61,10 @@ export async function getCachedItem<T>(
 
     const envelope: CacheEnvelope<T> = JSON.parse(raw);
 
-    // If envelope doesn't have cachedAt (e.g. legacy cache), return raw data
     if (!envelope || typeof envelope.cachedAt !== 'number') {
       return (envelope as unknown as T) || null;
     }
 
-    // Check TTL expiration if specified
     if (maxAgeMs !== undefined && Date.now() - envelope.cachedAt > maxAgeMs) {
       return null;
     }
@@ -77,7 +75,7 @@ export async function getCachedItem<T>(
   }
 }
 
-// ── Dashboard Cache with TTL ──────────────────────────────────────────────────
+// ── Dashboard Cache with Sensitive Field Stripping (L-37) ─────────────────────
 
 export interface DashboardCacheData {
   organizations?: any[];
@@ -89,26 +87,28 @@ export interface DashboardCacheData {
 }
 
 /**
- * Save cached dashboard snapshot
+ * Save cached dashboard metadata snapshot — strictly drops sensitive wallet balances (L-37).
  */
 export async function setCachedDashboard(data: DashboardCacheData) {
   try {
     const existing = (await getCachedDashboard(false)) || {};
-    const merged = { ...existing, ...data, updatedAt: Date.now() };
+    const { personalBalance: _droppedBalance, ...sanitizedIncoming } = data;
+    const { personalBalance: _droppedExisting, ...sanitizedExisting } = existing;
+    const merged = { ...sanitizedExisting, ...sanitizedIncoming, updatedAt: Date.now() };
     await setCachedItem(CACHE_KEYS.DASHBOARD, merged);
   } catch (err) {
     console.warn('[Cache] Failed to save dashboard cache:', err);
   }
 }
 
-/**
- * Retrieve cached dashboard snapshot with optional TTL enforcement
- */
 export async function getCachedDashboard(
   enforceTtl = true
 ): Promise<DashboardCacheData | null> {
   const ttl = enforceTtl ? CACHE_TTL.DASHBOARD : undefined;
-  return getCachedItem<DashboardCacheData>(CACHE_KEYS.DASHBOARD, ttl);
+  const cached = await getCachedItem<DashboardCacheData>(CACHE_KEYS.DASHBOARD, ttl);
+  if (!cached) return null;
+  const { personalBalance: _dropped, ...safe } = cached;
+  return safe;
 }
 
 // ── Extended Caches: Approvals, Proposals, Members, Notifications ─────────────
@@ -158,14 +158,37 @@ export async function getCachedNotifications(orgId: string, enforceTtl = true): 
 }
 
 /**
- * Prunes expired local cache items to prevent AsyncStorage growth over months/years.
- * Safe to run during app startup or background resume.
+ * L-37: Wipes all ChainBudget plaintext AsyncStorage caches (including any legacy chat caches) on logout.
+ */
+export async function clearAllAppCaches(): Promise<void> {
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const targetKeys = allKeys.filter((k) =>
+      PURGEABLE_CACHE_PREFIXES.some((prefix) => k.startsWith(prefix))
+    );
+    if (targetKeys.length > 0) {
+      await AsyncStorage.multiRemove(targetKeys);
+    }
+  } catch (err) {
+    console.warn('[Cache] Failed to clear app caches:', err);
+  }
+}
+
+/**
+ * Prunes expired local cache items and removes any legacy plaintext chat caches.
  */
 export async function pruneExpiredCache(maxAgeMs = 24 * 60 * 60 * 1000): Promise<void> {
   try {
     const allKeys = await AsyncStorage.getAllKeys();
-    const cbKeys = allKeys.filter((k) => k.startsWith('cb_cache_'));
+    // Always purge legacy plaintext chat caches/outboxes from AsyncStorage (L-37)
+    const legacyChatKeys = allKeys.filter(
+      (k) => k.startsWith('cb_chat_cache_') || k.startsWith('cb_chat_outbox_')
+    );
+    if (legacyChatKeys.length > 0) {
+      await AsyncStorage.multiRemove(legacyChatKeys);
+    }
 
+    const cbKeys = allKeys.filter((k) => k.startsWith('cb_cache_'));
     for (const key of cbKeys) {
       const raw = await AsyncStorage.getItem(key);
       if (!raw) continue;
@@ -177,7 +200,6 @@ export async function pruneExpiredCache(maxAgeMs = 24 * 60 * 60 * 1000): Promise
           }
         }
       } catch {
-        // Corrupted item — clean it up
         await AsyncStorage.removeItem(key);
       }
     }

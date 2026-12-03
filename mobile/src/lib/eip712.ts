@@ -8,7 +8,7 @@
  */
 
 import { ethers } from 'ethers';
-import { PROTOCOL_CONFIG } from '../config/contracts';
+import { PINNED_CHAIN_ID, PINNED_PHP_TO_WEI_RATE, PROTOCOL_CONFIG } from '../config/contracts';
 
 export const EIP712_DOMAIN_NAME = 'ChainBudget';
 export const EIP712_DOMAIN_VERSION = '1';
@@ -44,8 +44,23 @@ export interface ApprovalMessage {
 }
 
 export function getConfiguredChainId(): number {
-  const configured = Number(PROTOCOL_CONFIG.network.chainId || DEFAULT_CHAIN_ID);
-  return Number.isSafeInteger(configured) && configured > 0 ? configured : DEFAULT_CHAIN_ID;
+  return PINNED_CHAIN_ID;
+}
+
+/**
+ * H-20: Converts integer PHP amount to real uint256 wei using server-persisted `amountWei`
+ * or the pinned `PINNED_PHP_TO_WEI_RATE` (never passes raw PHP integers directly as wei).
+ */
+export function resolveApprovalAmountWei(
+  amount: number | string | bigint,
+  serverAmountWei?: number | string | bigint | null
+): string {
+  if (serverAmountWei !== undefined && serverAmountWei !== null && String(serverAmountWei).trim() !== '') {
+    const normalized = parsePositiveIntegerAmount(serverAmountWei, 'amountWei');
+    return normalized;
+  }
+  const base = BigInt(parsePositiveIntegerAmount(amount, 'amount'));
+  return (base * BigInt(PINNED_PHP_TO_WEI_RATE)).toString();
 }
 
 export function isValidNonZeroAddress(addr?: string | null): addr is string {

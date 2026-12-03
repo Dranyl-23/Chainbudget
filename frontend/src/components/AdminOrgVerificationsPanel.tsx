@@ -25,6 +25,7 @@ import {
   XCircle,
 } from "lucide-react";
 import api from "@/lib/api";
+import { getExplorerTxUrl, getIpfsGatewayUrl } from "@/lib/config";
 import toast from "react-hot-toast";
 import {
   formatStatusLabel,
@@ -711,7 +712,7 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                       </span>
                       {selectedApp.anchor?.txHash && (
                         <a
-                          href={`https://amoy.polygonscan.com/tx/${selectedApp.anchor.txHash}`}
+                          href={getExplorerTxUrl(selectedApp.anchor.txHash)}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 text-emerald-400 hover:underline font-mono"
@@ -741,6 +742,7 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                         status: doc.status === "rejected" ? "rejected" : "accepted",
                         reviewerNote: doc.reviewerNote || "",
                       };
+                      const ipfsHref = getIpfsGatewayUrl(doc.ipfsCid);
                       return (
                         <div
                           key={doc.id}
@@ -753,11 +755,11 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                               </p>
                               <div className="flex items-center gap-2 flex-wrap text-[11px] text-zinc-400 font-mono mt-0.5">
                                 <span>{doc.originalName || "evidence"} · {formatBytes(doc.size)} · SHA-256: {doc.sha256.slice(0, 12)}…</span>
-                                {doc.ipfsCid && (
+                                {ipfsHref && doc.ipfsCid && (
                                   <a
-                                    href={`https://gateway.pinata.cloud/ipfs/${doc.ipfsCid}`}
+                                    href={ipfsHref}
                                     target="_blank"
-                                    rel="noreferrer"
+                                    rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 text-indigo-400 hover:text-indigo-300 underline"
                                   >
                                     <ExternalLink className="w-3 h-3" />

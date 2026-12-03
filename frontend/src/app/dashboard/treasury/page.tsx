@@ -10,6 +10,7 @@ import api from "@/lib/api";
 import toast from "react-hot-toast";
 import { ethers } from "ethers";
 import { fetchAmoyBalance } from "@/lib/rpcProvider";
+import { getExplorerAddressUrl } from "@/lib/config";
 import { getErrorMessage } from "@/lib/utils";
 import EmblemRebrandSection from "@/components/EmblemRebrandSection";
 
@@ -341,7 +342,7 @@ export default function TreasuryPage() {
                         </span>
 
                         <a
-                          href={`https://amoy.polygonscan.com/address/${formData.contractAddress}`}
+                          href={getExplorerAddressUrl(formData.contractAddress)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-400 hover:text-white transition-colors"

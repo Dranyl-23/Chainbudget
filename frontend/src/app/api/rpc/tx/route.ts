@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ethers } from "ethers";
+import { RPC_ENDPOINTS, TARGET_CHAIN_ID } from "@/lib/config";
+import { isRpcNetworkOrTimeoutError } from "@/lib/rpcProvider";
 
 /**
  * Server-side Polygon Amoy RPC proxy for transaction lookup.
@@ -15,15 +17,6 @@ import { ethers } from "ethers";
  * sequentially attempting multiple RPC nodes with short timeouts.
  */
 
-const SERVER_AMOY_RPCS = [
-  process.env.NEXT_PUBLIC_RPC_URL,
-  "https://rpc-amoy.polygon.technology",
-  "https://polygon-amoy.drpc.org",
-  "https://rpc.ankr.com/polygon_amoy",
-  "https://polygon-amoy-bor-rpc.publicnode.com",
-  "https://1rpc.io/amoy",
-].filter(Boolean) as string[];
-
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const hash = searchParams.get("hash");
@@ -37,12 +30,12 @@ export async function GET(req: NextRequest) {
 
   let lastError: Error | null = null;
 
-  for (const rpcUrl of SERVER_AMOY_RPCS) {
+  for (const rpcUrl of RPC_ENDPOINTS) {
     try {
       const fetchReq = new ethers.FetchRequest(rpcUrl);
       fetchReq.timeout = 5000; // 5-second timeout per RPC
 
-      const provider = new ethers.JsonRpcProvider(fetchReq, 80002, { staticNetwork: true });
+      const provider = new ethers.JsonRpcProvider(fetchReq, TARGET_CHAIN_ID, { staticNetwork: true });
 
       const [tx, receipt] = await Promise.all([
         provider.getTransaction(hash),
@@ -50,8 +43,11 @@ export async function GET(req: NextRequest) {
       ]);
 
       if (!tx && !receipt) {
-        // Might not be indexed yet on this node, try next
-        continue;
+        // Healthy RPC node confirmed transaction is not present — treat as terminal 404 (L-18)
+        return NextResponse.json(
+          { error: "Transaction not found on the blockchain network." },
+          { status: 404 }
+        );
       }
 
       if (!receipt) {
@@ -97,6 +93,12 @@ export async function GET(req: NextRequest) {
       });
     } catch (err) {
       lastError = err as Error;
+      if (!isRpcNetworkOrTimeoutError(err)) {
+        return NextResponse.json(
+          { error: lastError?.message || "RPC query failed." },
+          { status: 502 }
+        );
+      }
     }
   }
 

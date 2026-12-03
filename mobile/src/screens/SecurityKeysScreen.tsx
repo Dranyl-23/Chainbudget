@@ -13,7 +13,6 @@ import * as ScreenCapture from 'expo-screen-capture';
 import { useTheme } from '../context/ThemeContext';
 import { getPrivateKey, getMnemonic } from '../lib/secureStorage';
 import { triggerLightHaptic, triggerErrorHaptic, triggerSuccessHaptic, authenticateWithBiometrics } from '../lib/biometrics';
-import api from '../lib/api';
 
 
 export default function SecurityKeysScreen() {
@@ -60,100 +59,45 @@ export default function SecurityKeysScreen() {
 
     setLoadingTarget(target);
     try {
-      // ── Step 2 (MOB-03): Prefer reading keys directly from local hardware-backed SecureStore
-      // after biometric verification instead of transporting secrets over the network.
-      const [localMnemonic, localPrivateKey] = await Promise.all([
-        getMnemonic(),
-        getPrivateKey(),
-      ]);
+      // C-04 (Non-custodial): Read ONLY the requested secret directly from hardware-backed
+      // SecureStore sequentially (Android BiometricPrompt rejects concurrent prompts).
+      // Private keys and mnemonics never traverse the network.
+      let localMnemonic = '';
+      let localPrivateKey = '';
 
-      const hasRequestedLocally =
-        (target === 'phrase' && Boolean(localMnemonic)) ||
-        (target === 'privateKey' && Boolean(localPrivateKey));
-
-      if (hasRequestedLocally) {
-        setKeys({
-          mnemonic: localMnemonic || '',
-          privateKey: localPrivateKey || '',
-        });
-        setActiveTab(target);
-        return;
+      if (target === 'phrase') {
+        localMnemonic = (await getMnemonic()) || '';
+      } else {
+        localPrivateKey = (await getPrivateKey()) || '';
       }
 
-      // Fallback only when the requested key is absent from local SecureStore:
-      // request a one-time challenge nonce and verify device signature.
-      const challengeRes = await api.post<{ challenge: string; walletAddress: string }>(
-        '/auth/keys/challenge'
-      );
-      const { challenge } = challengeRes.data;
-
-      const privateKeyForSigning = localPrivateKey;
-      if (!privateKeyForSigning) {
+      if (target === 'phrase' && !localMnemonic) {
         Alert.alert(
-          'Signing Failed',
-          'Could not retrieve signing key from device secure storage.'
+          'Recovery Phrase Not Found on Device',
+          'ChainBudget is non-custodial — recovery phrases are stored only on your device and never on our servers. Please restore your wallet using your saved 12-word phrase.'
         );
         return;
       }
 
-      const { ethers } = await import('ethers');
-      const signerWallet = new ethers.Wallet(privateKeyForSigning);
-      const signature = await signerWallet.signMessage(challenge);
-
-      const exportRes = await api.post<{ privateKey: string; mnemonic: string }>(
-        '/auth/keys/export',
-        { signature }
-      );
-      const { privateKey: serverPrivateKey, mnemonic: serverMnemonic } = exportRes.data;
-
-      const displayMnemonic = serverMnemonic || localMnemonic || '';
-      const displayPrivateKey = serverPrivateKey || localPrivateKey || '';
-
-      if (target === 'phrase' && !displayMnemonic) {
+      if (target === 'privateKey' && !localPrivateKey) {
         Alert.alert(
-          'Seed Phrase Not Found',
-          'No 12-word seed phrase is available. If you created your account on another device, please restore using your original recovery phrase.'
+          'Private Key Not Found on Device',
+          'ChainBudget is non-custodial — wallet private keys are stored only on your device. Please restore your wallet using your 12-word recovery phrase.'
         );
         return;
       }
 
-      if (target === 'privateKey' && !displayPrivateKey) {
-        Alert.alert(
-          'Private Key Not Found',
-          'No wallet private key was found. Please contact support.'
-        );
-        return;
-      }
-
-      setKeys({
-        mnemonic: displayMnemonic,
-        privateKey: displayPrivateKey,
-      });
+      setKeys((prev) => ({
+        mnemonic: target === 'phrase' ? localMnemonic : prev?.mnemonic || '',
+        privateKey: target === 'privateKey' ? localPrivateKey : prev?.privateKey || '',
+      }));
       setActiveTab(target);
     } catch (err: any) {
-      // Graceful fallback to local device keys if backend rate limit (429) or network issue occurs
-      try {
-        const [localMnemonic, localPrivateKey] = await Promise.all([
-          getMnemonic(),
-          getPrivateKey(),
-        ]);
-
-        if ((target === 'phrase' && localMnemonic) || (target === 'privateKey' && localPrivateKey)) {
-          setKeys({
-            mnemonic: localMnemonic || '',
-            privateKey: localPrivateKey || '',
-          });
-          setActiveTab(target);
-          return;
-        }
-      } catch {}
-
+      await triggerErrorHaptic();
       const message: string =
-        err?.response?.data?.error ||
-        (typeof err?.response?.data === 'string' ? err.response.data : null) ||
         err?.message ||
-        'Could not retrieve wallet keys.';
-      Alert.alert('Export Failed', message);
+        'Could not unlock device secure storage. Please verify your device security settings.';
+      Alert.alert('Key Access Failed', message);
     } finally {
       setLoadingTarget(null);
     }

@@ -5,22 +5,12 @@ import { Building, Camera, Upload, Save, Check, CheckCircle2 } from "lucide-reac
 import Portal from "@/components/Portal";
 import toast from "react-hot-toast";
 import api from "@/lib/api";
-import { BACKEND_URL } from "@/lib/config";
+import { resolveMediaUrl } from "@/lib/config";
 import { getErrorMessage } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 
 function formatOrgLogo(logoUrl?: string | null): string | null {
-  if (!logoUrl || typeof logoUrl !== "string") return null;
-  const trimmed = logoUrl.trim();
-  if (!trimmed || trimmed === "null" || trimmed === "undefined") return null;
-  if (trimmed.startsWith("data:") || trimmed.startsWith("blob:")) return trimmed;
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed;
-  if (trimmed.startsWith("ipfs://")) {
-    return trimmed.replace("ipfs://", "https://gateway.pinata.cloud/ipfs/");
-  }
-  const backendBase = BACKEND_URL || "https://chainbudget-api.fly.dev";
-  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return `${backendBase}${path}`;
+  return resolveMediaUrl(logoUrl);
 }
 
 interface UploadResponse {

@@ -279,7 +279,10 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
 
       if (!approverWallets.includes(recoveredAddress)) {
         await session.abortTransaction();
-        return res.status(401).json({ error: "Cryptographic signature verification failed. Wallet mismatch." });
+        return res.status(401).json({
+          code: "SIGNATURE_MISMATCH",
+          error: "Cryptographic signature verification failed. Wallet mismatch.",
+        });
       }
     } catch (sigErr) {
       console.error("Signature verification error:", sigErr.message);

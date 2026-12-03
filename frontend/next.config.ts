@@ -10,6 +10,15 @@ const withPWA = withPWAInit({
   skipWaiting: true,
 });
 
+/**
+ * Next.js configuration (L-16, M-25, L-19).
+ *
+ * - Content-Security-Policy is generated per request with a cryptographic nonce
+ *   in `src/middleware.ts` (no static `'unsafe-inline'` `script-src` header here).
+ * - `/api/*` requests are proxied by the same-origin Route Handler
+ *   `src/app/api/[...path]/route.ts`, which forwards the HttpOnly `cb_session`
+ *   cookie as an `Authorization: Bearer` header server-side.
+ */
 const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname),
@@ -39,30 +48,7 @@ const nextConfig: NextConfig = {
             key: "Strict-Transport-Security",
             value: "max-age=63072000; includeSubDomains; preload",
           },
-          {
-            key: "Content-Security-Policy",
-            value: [
-              "default-src 'self'",
-              process.env.NODE_ENV === "development"
-                ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
-                : "script-src 'self' 'unsafe-inline'",
-              "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' data: blob: https:",
-              "font-src 'self' data:",
-              "connect-src 'self' https://chainbudget-api.fly.dev wss://chainbudget-api.fly.dev https://api.asgardeo.io https://gateway.pinata.cloud https://*.pinata.cloud https://ipfs.io https://polygon-amoy.drpc.org https://*.drpc.org https://rpc-amoy.polygon.technology https://*.polygon.technology https://rpc.ankr.com https://api.amoy.polygonscan.com https://amoy.polygonscan.com https://*.walletconnect.com wss://*.walletconnect.org wss://*.walletconnect.com http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*",
-              "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com",
-              "frame-ancestors 'none'",
-            ].join("; "),
-          },
         ],
-      },
-    ];
-  },
-  async rewrites() {
-    return [
-      {
-        source: '/api/:path*',
-        destination: process.env.BACKEND_API_URL || 'https://chainbudget-api.fly.dev/api/:path*', // Proxy to Backend
       },
     ];
   },

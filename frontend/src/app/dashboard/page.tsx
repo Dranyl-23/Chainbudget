@@ -15,6 +15,7 @@ import {
 } from "recharts";
 import Link from "next/link";
 import api from "@/lib/api";
+import { readScopedCache, writeScopedCache } from "@/lib/cache";
 import DashboardSkeleton from "@/components/DashboardSkeleton";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -95,75 +96,26 @@ function getOrgId(org?: string | UserOrgRef): string | undefined {
 
 export default function DashboardPage() {
   const { user, activeOrgId } = useAuth();
+  const userId = user?.id;
   const [timeframe, setTimeframe] = useState<"weekly" | "monthly">("monthly");
-  
-  const [cashFlow, setCashFlow] = useState<CashFlowData[]>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_dash_cashflow");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as CashFlowData[];
-        } catch {
-          return [];
-        }
-      }
-    }
-    return [];
-  });
 
-  const [recentTxs, setRecentTxs] = useState<Transaction[]>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_dash_txs");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as Transaction[];
-        } catch {
-          return [];
-        }
-      }
-    }
-    return [];
+  const [cashFlow, setCashFlow] = useState<CashFlowData[]>([]);
+  const [recentTxs, setRecentTxs] = useState<Transaction[]>([]);
+  const [stats, setStats] = useState<DashboardStats>({
+    totalBalance: 0,
+    totalIncome: 0,
+    totalExpenses: 0,
+    pendingCount: 0,
   });
-
-  const [stats, setStats] = useState<DashboardStats>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_dash_stats");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as DashboardStats;
-        } catch {
-          // fallback
-        }
-      }
-    }
-    return {
-      totalBalance: 0,
-      totalIncome: 0,
-      totalExpenses: 0,
-      pendingCount: 0,
-    };
-  });
-
-  const [transparencyScore, setTransparencyScore] = useState<TransparencyScore>(() => {
-    if (typeof window !== "undefined") {
-      const cached = sessionStorage.getItem("cb_cache_dash_score");
-      if (cached) {
-        try {
-          return JSON.parse(cached) as TransparencyScore;
-        } catch {
-          // fallback
-        }
-      }
-    }
-    return { approved: 0, onChain: 0, percentage: 0 };
+  const [transparencyScore, setTransparencyScore] = useState<TransparencyScore>({
+    approved: 0,
+    onChain: 0,
+    percentage: 0,
   });
 
   const [budgetAlerts, setBudgetAlerts] = useState<BudgetAlert[]>([]);
   const [budgets, setBudgets] = useState<BudgetItem[]>([]);
-  const [loading, setLoading] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return !sessionStorage.getItem("cb_cache_dash_stats");
-  });
+  const [loading, setLoading] = useState(true);
 
   const memberships = (user?.memberships || []) as UserMembership[];
   const userMembership = memberships.find((m) => getOrgId(m.organization) === activeOrgId);
@@ -175,6 +127,25 @@ export default function DashboardPage() {
     let isCancelled = false;
     const orgId = activeOrgId;
 
+    // M-29: Hydrate from user+org scoped caches so switching accounts/orgs never leaks state
+    const cachedCashFlow = readScopedCache<CashFlowData[]>("session", "dash_cashflow", userId, orgId);
+    const cachedTxs = readScopedCache<Transaction[]>("session", "dash_txs", userId, orgId);
+    const cachedStats = readScopedCache<DashboardStats>("session", "dash_stats", userId, orgId);
+    const cachedScore = readScopedCache<TransparencyScore>("session", "dash_score", userId, orgId);
+
+    setCashFlow(cachedCashFlow ?? []);
+    setRecentTxs(cachedTxs ?? []);
+    setStats(
+      cachedStats ?? {
+        totalBalance: 0,
+        totalIncome: 0,
+        totalExpenses: 0,
+        pendingCount: 0,
+      }
+    );
+    setTransparencyScore(cachedScore ?? { approved: 0, onChain: 0, percentage: 0 });
+    setLoading(!cachedStats);
+
     const fetchData = async () => {
       try {
         // 1. Fetch recent transactions
@@ -185,7 +156,7 @@ export default function DashboardPage() {
           const txs = txRes.data.transactions || [];
           if (!isCancelled) {
             setRecentTxs(txs);
-            sessionStorage.setItem("cb_cache_dash_txs", JSON.stringify(txs));
+            writeScopedCache("session", "dash_txs", userId, orgId, txs);
           }
         } catch {
           if (!isCancelled) setRecentTxs([]);
@@ -212,7 +183,7 @@ export default function DashboardPage() {
 
           if (!isCancelled) {
             setStats(newStats);
-            sessionStorage.setItem("cb_cache_dash_stats", JSON.stringify(newStats));
+            writeScopedCache("session", "dash_stats", userId, orgId, newStats);
           }
 
           const approved = data?.approvedTransactions ?? 0;
@@ -221,13 +192,17 @@ export default function DashboardPage() {
 
           if (!isCancelled) {
             setTransparencyScore({ approved, onChain, percentage: pct });
-            sessionStorage.setItem("cb_cache_dash_score", JSON.stringify({ approved, onChain, percentage: pct }));
+            writeScopedCache("session", "dash_score", userId, orgId, {
+              approved,
+              onChain,
+              percentage: pct,
+            });
           }
 
           if (Array.isArray(data?.cashFlow) && data.cashFlow.length > 0) {
             if (!isCancelled) {
               setCashFlow(data.cashFlow);
-              sessionStorage.setItem("cb_cache_dash_cashflow", JSON.stringify(data.cashFlow));
+              writeScopedCache("session", "dash_cashflow", userId, orgId, data.cashFlow);
             }
           } else {
             if (!isCancelled) setCashFlow([]);
@@ -268,7 +243,7 @@ export default function DashboardPage() {
     return () => {
       isCancelled = true;
     };
-  }, [activeOrgId]);
+  }, [activeOrgId, userId]);
 
   if (loading) {
     return <DashboardSkeleton />;
