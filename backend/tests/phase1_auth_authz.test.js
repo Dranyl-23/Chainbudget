@@ -765,6 +765,63 @@ describe("Phase 1: Auth & Authorization Integration Suite", () => {
     assert.equal(rShared.json.email, undefined);
   });
 
+  it("Invite lookup: Level 1 org admin can resolve registered user name by email/wallet without exposing email, while non-admins get 403", async () => {
+    const rEmail = await reqHttp(
+      "GET",
+      `/api/users/${orgA}/invite-lookup?identifier=${encodeURIComponent(execB.email)}`,
+      { token: tokenFor(execA) }
+    );
+    assert.equal(rEmail.status, 200);
+    assert.equal(rEmail.json.found, true);
+    assert.equal(rEmail.json.displayName, execB.displayName);
+    assert.equal(rEmail.json.hasWallet, true);
+    assert.equal(rEmail.json.alreadyMember, false);
+    assert.equal(rEmail.json.email, undefined);
+
+    const rWallet = await reqHttp(
+      "GET",
+      `/api/users/${orgA}/invite-lookup?identifier=${encodeURIComponent(execB.walletAddress)}`,
+      { token: tokenFor(execA) }
+    );
+    assert.equal(rWallet.status, 200);
+    assert.equal(rWallet.json.found, true);
+    assert.equal(rWallet.json.displayName, execB.displayName);
+    assert.equal(rWallet.json.alreadyMember, false);
+    assert.equal(rWallet.json.email, undefined);
+
+    const rExisting = await reqHttp(
+      "GET",
+      `/api/users/${orgA}/invite-lookup?identifier=${encodeURIComponent(viewerA.email)}`,
+      { token: tokenFor(execA) }
+    );
+    assert.equal(rExisting.status, 200);
+    assert.equal(rExisting.json.found, true);
+    assert.equal(rExisting.json.alreadyMember, true);
+
+    const rUnknown = await reqHttp(
+      "GET",
+      `/api/users/${orgA}/invite-lookup?identifier=${encodeURIComponent("unknown-person@example.com")}`,
+      { token: tokenFor(execA) }
+    );
+    assert.equal(rUnknown.status, 200);
+    assert.equal(rUnknown.json.found, false);
+    assert.equal(rUnknown.json.displayName, "");
+
+    const rInvalid = await reqHttp(
+      "GET",
+      `/api/users/${orgA}/invite-lookup?identifier=${encodeURIComponent("not-an-email")}`,
+      { token: tokenFor(execA) }
+    );
+    assert.equal(rInvalid.status, 400);
+
+    const rForbidden = await reqHttp(
+      "GET",
+      `/api/users/${orgA}/invite-lookup?identifier=${encodeURIComponent(execB.email)}`,
+      { token: tokenFor(viewerA) }
+    );
+    assert.equal(rForbidden.status, 403);
+  });
+
   it("M-02: Level 4 viewers do not receive email or asgardeoId on member lists", async () => {
     const rUsers = await reqHttp("GET", `/api/users/${orgA}/members`, {
       token: tokenFor(viewerA),

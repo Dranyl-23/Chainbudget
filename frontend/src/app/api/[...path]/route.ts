@@ -100,6 +100,7 @@ async function proxyRequest(
       body: hasBody && body && body.byteLength > 0 ? body : undefined,
       cache: "no-store",
       redirect: "manual",
+      signal: AbortSignal.timeout(45000),
     });
 
     const responseHeaders = new Headers();

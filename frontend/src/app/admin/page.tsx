@@ -7,7 +7,7 @@ import {
   Building2, Users, ArrowLeftRight, Activity,
   Search, RefreshCw, Ban, CheckCircle2, ChevronLeft,
   ChevronRight, Link2, Crown, AlertTriangle, BarChart3,
-  Globe, LogOut, Wallet, ShieldCheck, ShieldAlert,
+  Globe, LogOut, Wallet, ShieldCheck, ShieldAlert, Lock,
 } from "lucide-react";
 import api from "@/lib/api";
 import { getExplorerTxUrl } from "@/lib/config";
@@ -33,6 +33,7 @@ interface OrgRow {
   name: string;
   type: string;
   isActive: boolean;
+  isPrivate?: boolean;
   memberCount: number;
   txCount: number;
   pendingCount: number;
@@ -89,7 +90,7 @@ const ROLE_LABELS: Record<number, string> = {
 
 // ── Component ────────────────────────────────────────────────────────────────
 export default function AdminPage() {
-  const { user, isConnected, isLoading, logout, walletAddress, isAsgardeoAuthenticated } = useAuth();
+  const { user, isLoading, logout, walletAddress } = useAuth();
   const router = useRouter();
 
   const [tab, setTab] = useState<"overview" | "verifications" | "orgs" | "users" | "activity">("overview");
@@ -110,18 +111,18 @@ export default function AdminPage() {
   const [activity, setActivity] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [suspending, setSuspending] = useState<string | null>(null);
+  const [togglingVisibility, setTogglingVisibility] = useState<string | null>(null);
 
   const shortAddr = (addr?: string) => addr ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : "No Wallet";
 
-  // Guard: redirect non-super-admins. Wait while a login is still establishing the session,
-  // otherwise the page redirects before the user has loaded.
+  // Guard: redirect non-super-admins once auth state settles.
+  // SuperAdmin console only requires a verified SuperAdmin session (not a linked MetaMask wallet).
   useEffect(() => {
     if (isLoading) return;
-    if (!user && isAsgardeoAuthenticated) return;
-    if (!isConnected || !user?.isSuperAdmin) {
-      router.push("/dashboard");
+    if (!user?.isSuperAdmin) {
+      router.replace("/dashboard");
     }
-  }, [isLoading, isConnected, isAsgardeoAuthenticated, user, router]);
+  }, [isLoading, user, router]);
 
   const reloadOverviewData = useCallback(async () => {
     if (!user?.isSuperAdmin) return;
@@ -264,6 +265,29 @@ export default function AdminPage() {
     }
   };
 
+  // ── Toggle Public / Private visibility ─────────────────────────────────────
+  const toggleVisibility = async (org: OrgRow) => {
+    setTogglingVisibility(org._id);
+    try {
+      const res = await api.patch(`/admin/organizations/${org._id}/visibility`, {
+        isPrivate: !org.isPrivate,
+      });
+      const updated = res.data.organization;
+      setOrgs((prev) =>
+        prev.map((o) => (o._id === org._id ? { ...o, isPrivate: Boolean(updated.isPrivate) } : o))
+      );
+      toast.success(
+        updated.isPrivate
+          ? `"${org.name}" set to Private (hidden from Public Explorer)`
+          : `"${org.name}" set to Public (visible in Public Explorer)`
+      );
+    } catch {
+      toast.error("Failed to update organization visibility");
+    } finally {
+      setTogglingVisibility(null);
+    }
+  };
+
   // ── Revoke Org Verification ─────────────────────────────────────────────────
   const handleRevokeVerification = async (org: OrgRow) => {
     const reason = window.prompt(
@@ -282,7 +306,7 @@ export default function AdminPage() {
     }
   };
 
-  if (isLoading || loading) {
+  if (isLoading || (Boolean(user?.isSuperAdmin) && loading)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--color-bg)]">
         <div className="flex flex-col items-center gap-3">
@@ -671,6 +695,7 @@ export default function AdminPage() {
                       <th className="p-3.5">Transactions</th>
                       <th className="p-3.5">Threshold</th>
                       <th className="p-3.5">Created</th>
+                      <th className="p-3.5">Visibility</th>
                       <th className="p-3.5">Status</th>
                       <th className="p-3.5 pr-4 text-right">Action</th>
                     </tr>
@@ -729,6 +754,31 @@ export default function AdminPage() {
                             {new Date(org.createdAt).toLocaleDateString()}
                           </td>
                           <td className="p-3.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleVisibility(org)}
+                              disabled={togglingVisibility === org._id}
+                              title="Click to toggle Public / Private Explorer visibility"
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                                org.isPrivate
+                                  ? "bg-[var(--color-surface)] text-[var(--color-text-muted)] border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
+                                  : "bg-[#122020] text-[#9efc65] border-[#122020] hover:opacity-90"
+                              }`}
+                            >
+                              {org.isPrivate ? (
+                                <>
+                                  <Lock className="w-3 h-3" aria-hidden="true" />
+                                  {togglingVisibility === org._id ? "..." : "Private"}
+                                </>
+                              ) : (
+                                <>
+                                  <Globe className="w-3 h-3" aria-hidden="true" />
+                                  {togglingVisibility === org._id ? "..." : "Public"}
+                                </>
+                              )}
+                            </button>
+                          </td>
+                          <td className="p-3.5">
                             {org.isActive ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-[#9efc65] border border-emerald-500/30 text-[10px] font-bold">
                                 <CheckCircle2 className="w-3 h-3" aria-hidden="true" /> Active
@@ -774,7 +824,7 @@ export default function AdminPage() {
                     })}
                     {orgs.length === 0 && (
                       <tr>
-                        <td colSpan={9} className="text-center py-10 text-[var(--color-text-muted)] text-xs">
+                        <td colSpan={10} className="text-center py-10 text-[var(--color-text-muted)] text-xs">
                           No organizations found.
                         </td>
                       </tr>

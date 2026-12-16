@@ -111,14 +111,20 @@ export default function PublicLedgerScreen() {
 
   const fetchData = async () => {
     try {
-      const [orgsRes, feedRes] = await Promise.all([
+      const [orgsResult, feedResult] = await Promise.allSettled([
         api.get('/public/organizations'),
         api.get('/public/feed'),
       ]);
-      setOrganizations(orgsRes.data || []);
-      setFeed(feedRes.data || []);
-    } catch (err: any) {
-      console.warn('[PublicLedger] Failed to fetch data:', err?.message || err);
+      if (orgsResult.status === 'fulfilled') {
+        setOrganizations(Array.isArray(orgsResult.value.data) ? orgsResult.value.data : []);
+      } else {
+        console.warn('[PublicLedger] Failed to fetch organizations:', orgsResult.reason);
+      }
+      if (feedResult.status === 'fulfilled') {
+        setFeed(Array.isArray(feedResult.value.data) ? feedResult.value.data : []);
+      } else {
+        console.warn('[PublicLedger] Failed to fetch feed:', feedResult.reason);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);

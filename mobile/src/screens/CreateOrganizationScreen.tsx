@@ -1842,14 +1842,75 @@ export default function CreateOrganizationScreen() {
                 />
               </View>
 
-              <View style={{ backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <View style={{ flex: 1, marginRight: 10 }}>
-                  <Text style={{ color: colors.textPrimary, fontSize: 13, fontWeight: '800' }}>Private Organization</Text>
-                  <Text style={{ color: colors.textSecondary, fontSize: 11.5 }}>
-                    Hide organization transactions from the public blockchain ledger explorer.
-                  </Text>
-                </View>
-                <AnimatedToggleSwitch value={isPrivate} onValueChange={setIsPrivate} />
+              <View style={{ backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 16, padding: 14, gap: 10 }}>
+                <Text style={{ color: colors.textPrimary, fontSize: 13, fontWeight: '800' }}>
+                  Public Explorer Visibility
+                </Text>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setIsPrivate(false);
+                  }}
+                  style={{
+                    backgroundColor: !isPrivate ? colors.primaryMuted : colors.backgroundSecondary,
+                    borderColor: !isPrivate ? colors.primary : colors.border,
+                    borderWidth: 1.5,
+                    borderRadius: 12,
+                    padding: 12,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <Ionicons name="globe-outline" size={18} color={!isPrivate ? colors.primary : colors.textMuted} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.textPrimary, fontSize: 12.5, fontWeight: '800' }}>
+                      Public Organization
+                    </Text>
+                    <Text style={{ color: colors.textSecondary, fontSize: 11, marginTop: 1 }}>
+                      Listed in the Public Explorer with verifiable budgets and on-chain disbursements.
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name={!isPrivate ? 'radio-button-on' : 'radio-button-off'}
+                    size={18}
+                    color={!isPrivate ? colors.primary : colors.textMuted}
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setIsPrivate(true);
+                  }}
+                  style={{
+                    backgroundColor: isPrivate ? colors.primaryMuted : colors.backgroundSecondary,
+                    borderColor: isPrivate ? colors.primary : colors.border,
+                    borderWidth: 1.5,
+                    borderRadius: 12,
+                    padding: 12,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <Ionicons name="lock-closed-outline" size={18} color={isPrivate ? colors.primary : colors.textMuted} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.textPrimary, fontSize: 12.5, fontWeight: '800' }}>
+                      Private Organization
+                    </Text>
+                    <Text style={{ color: colors.textSecondary, fontSize: 11, marginTop: 1 }}>
+                      Hidden from the Public Explorer. Accessible only to authenticated members.
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name={isPrivate ? 'radio-button-on' : 'radio-button-off'}
+                    size={18}
+                    color={isPrivate ? colors.primary : colors.textMuted}
+                  />
+                </TouchableOpacity>
               </View>
 
               {/* Co-Officers List */}

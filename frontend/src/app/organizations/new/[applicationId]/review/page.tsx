@@ -355,7 +355,7 @@ export default function ReviewAndSubmitStepPage() {
               <Edit3 className="w-3 h-3" aria-hidden="true" /> Edit
             </Link>
           </div>
-          <div className="grid sm:grid-cols-3 gap-2 text-xs">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
             <div>
               <span className="text-[var(--color-text-muted)]">Quorum:</span>{" "}
               <span className="text-[var(--color-text-primary)] font-bold">
@@ -375,6 +375,12 @@ export default function ReviewAndSubmitStepPage() {
               <span className="text-[var(--color-text-muted)]">Co-Officers Listed:</span>{" "}
               <span className="text-[var(--color-text-primary)] font-bold">
                 {application.governance.officers?.length || 0}
+              </span>
+            </div>
+            <div>
+              <span className="text-[var(--color-text-muted)]">Visibility:</span>{" "}
+              <span className="text-[var(--color-text-primary)] font-bold">
+                {application.governance.isPrivate ? "Private Organization" : "Public Organization"}
               </span>
             </div>
           </div>

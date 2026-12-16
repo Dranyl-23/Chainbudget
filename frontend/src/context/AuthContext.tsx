@@ -77,7 +77,11 @@ const AuthContext = createContext<AuthContextType | null>(null);
  */
 async function restoreSessionFromCookie(): Promise<SessionResult | null> {
   try {
-    const res = await fetch("/api/auth/session", { credentials: "include", cache: "no-store" });
+    const res = await fetch("/api/auth/session", {
+      credentials: "include",
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
     if (!res.ok) return null;
     const data = (await res.json()) as { user?: User | null };
     return { user: data.user ?? null };
@@ -98,6 +102,7 @@ async function establishCookieSession(accessToken: string): Promise<SessionResul
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token: accessToken }),
+      signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { user?: User | null };
@@ -156,6 +161,14 @@ export function ChainBudgetAuthProvider({
   const getAccessTokenRef = useRef(getAccessToken);
   const lastSyncedTokenRef = useRef<string | null>(null);
   const syncInFlightRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     getAccessTokenRef.current = getAccessToken;
@@ -215,15 +228,17 @@ export function ChainBudgetAuthProvider({
    * When Asgardeo authenticates, exchange the access token at `/api/auth/session`
    * ONCE per distinct access token (deduped across re-renders caused by Asgardeo's
    * non-memoized `getAccessToken` reference).
+   *
+   * Uses `isMountedRef` instead of a per-effect cancellation flag so React Strict Mode's
+   * double-mount cleanup does not strand `asgardeoSyncing` at `true` while `syncInFlightRef`
+   * deduplicates the second mount.
    */
   useEffect(() => {
-    let isCancelled = false;
-
     const handleAuth = async () => {
       if (asgardeoState?.isAuthenticated) {
         if (syncInFlightRef.current) return;
         syncInFlightRef.current = true;
-        if (!isCancelled) setAsgardeoSyncing(true);
+        if (isMountedRef.current) setAsgardeoSyncing(true);
         try {
           const fetchToken = getAccessTokenRef.current;
           const asgardeoToken = fetchToken ? await fetchToken() : null;
@@ -237,7 +252,7 @@ export function ChainBudgetAuthProvider({
 
           const sessionResult = await establishCookieSession(asgardeoToken);
 
-          if (!isCancelled && sessionResult && sessionResult.user) {
+          if (isMountedRef.current && sessionResult && sessionResult.user) {
             lastSyncedTokenRef.current = asgardeoToken;
             applyAuthenticatedUser(sessionResult.user);
           }
@@ -245,9 +260,9 @@ export function ChainBudgetAuthProvider({
           console.error("Backend sync failed:", err);
         } finally {
           syncInFlightRef.current = false;
-          if (!isCancelled) setAsgardeoSyncing(false);
+          if (isMountedRef.current) setAsgardeoSyncing(false);
         }
-      } else if (!asgardeoState?.isLoading && !isCancelled) {
+      } else if (!asgardeoState?.isLoading && isMountedRef.current) {
         lastSyncedTokenRef.current = null;
         setAsgardeoSyncing(false);
       }
@@ -256,10 +271,6 @@ export function ChainBudgetAuthProvider({
     if (!asgardeoState?.isLoading) {
       void handleAuth();
     }
-
-    return () => {
-      isCancelled = true;
-    };
   }, [
     asgardeoState?.isAuthenticated,
     asgardeoState?.isLoading,
@@ -360,7 +371,10 @@ export function ChainBudgetAuthProvider({
     }
   }, [getAccessToken, applyAuthenticatedUser]);
 
-  const isLoading = cookieLoading || asgardeoSyncing || (asgardeoState?.isLoading ?? true);
+  // Once the HttpOnly cookie session has already verified `user`, don't block the UI
+  // waiting for background Asgardeo SDK rehydration/sync.
+  const isLoading =
+    cookieLoading || (!user && (asgardeoSyncing || (asgardeoState?.isLoading ?? true)));
   const isAsgardeoAuthenticated = asgardeoState?.isAuthenticated || false;
 
   const contextValue = useMemo<AuthContextType>(

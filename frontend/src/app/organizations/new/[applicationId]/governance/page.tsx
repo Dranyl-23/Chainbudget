@@ -10,6 +10,8 @@ import {
   Trash2,
   ArrowLeft,
   ArrowRight,
+  Globe,
+  Lock,
 } from "lucide-react";
 import { useOrgRegistration } from "@/context/OrgRegistrationContext";
 import { OrgOfficer } from "@/lib/orgApplications";
@@ -197,33 +199,65 @@ export default function GovernanceStepPage() {
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center justify-between gap-4">
-          <div>
-            <div className="text-xs font-bold text-[var(--color-text-primary)]">
-              Private Organization Ledger
-            </div>
-            <p className="text-[11px] text-[var(--color-text-secondary)] mt-0.5">
-              When enabled, detailed transaction descriptions are visible only to authenticated members.
-            </p>
+        <div className="space-y-2.5">
+          <div className="text-xs font-semibold text-[var(--color-text-primary)]">
+            Public Explorer Visibility
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isPrivate}
-            aria-label="Toggle Private Organization Ledger"
-            onClick={() => setIsPrivate(!isPrivate)}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
-              isPrivate ? "bg-[#122020] dark:bg-[#9efc65]" : "bg-[var(--color-border)]"
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
-                isPrivate
-                  ? "translate-x-6 bg-[#9efc65] dark:bg-[#0b0b0c]"
-                  : "translate-x-1 bg-white"
+          <div className="grid sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Organization visibility">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!isPrivate}
+              onClick={() => setIsPrivate(false)}
+              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                !isPrivate
+                  ? "border-[#122020] dark:border-[#9efc65] bg-[#122020]/5 dark:bg-[#9efc65]/10"
+                  : "border-[var(--color-border)] bg-[var(--color-surface)] hover:border-[var(--color-border-strong)]"
               }`}
-            />
-          </button>
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--color-text-primary)]">
+                  <Globe className="w-3.5 h-3.5 text-[#15803d] dark:text-[#9efc65]" aria-hidden="true" />
+                  Public Organization
+                </span>
+                {!isPrivate && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#122020] text-[#9efc65]">
+                    Selected
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
+                Listed in the Public Transparency Explorer with verifiable budgets and on-chain disbursements.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              role="radio"
+              aria-checked={isPrivate}
+              onClick={() => setIsPrivate(true)}
+              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                isPrivate
+                  ? "border-[#122020] dark:border-[#9efc65] bg-[#122020]/5 dark:bg-[#9efc65]/10"
+                  : "border-[var(--color-border)] bg-[var(--color-surface)] hover:border-[var(--color-border-strong)]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--color-text-primary)]">
+                  <Lock className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
+                  Private Organization
+                </span>
+                {isPrivate && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#122020] text-[#9efc65]">
+                    Selected
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-[var(--color-text-secondary)] leading-relaxed">
+                Hidden from the Public Explorer. Accessible only to authenticated organization members.
+              </p>
+            </button>
+          </div>
         </div>
       </div>
 

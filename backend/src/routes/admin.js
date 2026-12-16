@@ -182,6 +182,35 @@ router.patch("/organizations/:orgId/suspend", async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+/// PATCH /api/admin/organizations/:orgId/visibility — Toggle public/private
+// ─────────────────────────────────────────────────────────────────────────────
+router.patch("/organizations/:orgId/visibility", async (req, res) => {
+  try {
+    const org = await Organization.findById(req.params.orgId);
+    if (!org) return res.status(404).json({ error: "Organization not found" });
+
+    const nextPrivate =
+      typeof req.body?.isPrivate === "boolean" ? req.body.isPrivate : !org.isPrivate;
+    org.isPrivate = nextPrivate;
+    await org.save();
+
+    await AuditLog.create({
+      organization: org._id,
+      actor: req.user._id,
+      actorWallet: req.user.walletAddress,
+      action: org.isPrivate ? "admin.org_set_private" : "admin.org_set_public",
+      targetType: "Organization",
+      targetId: org._id,
+      details: { orgName: org.name, isPrivate: org.isPrivate },
+    });
+
+    res.json({ organization: org });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 /// GET /api/admin/users — All platform users with org membership summary
 // ─────────────────────────────────────────────────────────────────────────────
 router.get("/users", async (req, res) => {

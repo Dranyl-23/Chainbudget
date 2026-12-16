@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import {
   Search,
@@ -116,24 +116,38 @@ export default function ExplorerPage() {
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    const [orgsResult, feedResult] = await Promise.allSettled([
+      api.get<Organization[]>("/public/organizations"),
+      api.get<FeedTx[]>("/public/feed"),
+    ]);
+
+    if (orgsResult.status === "fulfilled") {
+      setOrgs(Array.isArray(orgsResult.value.data) ? orgsResult.value.data : []);
+    } else {
+      console.error("Failed to load public organizations", orgsResult.reason);
+      setLoadError("Unable to reach the public directory right now. Please try again.");
+    }
+
+    if (feedResult.status === "fulfilled") {
+      setFeed(Array.isArray(feedResult.value.data) ? feedResult.value.data : []);
+    } else {
+      console.warn("Failed to load public transaction feed", feedResult.reason);
+    }
+
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [orgsRes, feedRes] = await Promise.all([
-          api.get("/public/organizations"),
-          api.get("/public/feed"),
-        ]);
-        setOrgs(orgsRes.data || []);
-        setFeed(feedRes.data || []);
-      } catch (err) {
-        console.error("Failed to load public data", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, []);
+    const timer = setTimeout(() => {
+      void fetchData();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchData]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { all: orgs.length };
@@ -314,6 +328,26 @@ export default function ExplorerPage() {
                   <div className="h-4 w-24 rounded-full bg-[var(--color-surface-hover)]" />
                 </div>
               ))}
+            </div>
+          ) : loadError ? (
+            <div className="rounded-[26px] bg-[var(--color-surface)] border border-[var(--color-border)] py-16 px-6 text-center">
+              <div className="w-12 h-12 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto mb-4">
+                <Globe className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <h2 className="font-display text-xl font-semibold text-[var(--color-text)]">
+                Could not load public organizations
+              </h2>
+              <p className="text-sm text-[var(--color-text-muted)] max-w-md mx-auto mt-1.5 mb-6">
+                {loadError}
+              </p>
+              <OvertakeButton
+                variant="primary"
+                size="sm"
+                showArrow={false}
+                onClick={() => void fetchData()}
+              >
+                Retry
+              </OvertakeButton>
             </div>
           ) : filteredOrgs.length === 0 ? (
             <div className="rounded-[26px] bg-[var(--color-surface)] border border-[var(--color-border)] py-16 px-6 text-center">

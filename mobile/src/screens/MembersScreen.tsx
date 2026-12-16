@@ -35,6 +35,16 @@ const ROLE_OPTIONS = [
   { level: 4, label: 'Viewer', desc: 'Read-only access' },
 ];
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
+
+interface InviteLookupResult {
+  found: boolean;
+  displayName?: string;
+  hasWallet?: boolean;
+  alreadyMember?: boolean;
+}
+
 export default function MembersScreen() {
   const route = useRoute<any>();
   const { user } = useAuth();
@@ -50,19 +60,47 @@ export default function MembersScreen() {
   // Invite modal state
   const [inviteVisible, setInviteVisible] = useState(false);
   const [identifier, setIdentifier] = useState('');
-  const [foundUser, setFoundUser] = useState<any>(null);
+  const [displayName, setDisplayName] = useState('');
+  const [lookupResult, setLookupResult] = useState<InviteLookupResult | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [selectedRole, setSelectedRole] = useState(3);
   const [roleLabel, setRoleLabel] = useState('');
   const [inviting, setInviting] = useState(false);
 
-  const lookupTimer = useRef<any>(null);
+  const lookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lookupSeqRef = useRef<number>(0);
+  const autoFilledNameRef = useRef<string>('');
+
+  const resetInviteModal = () => {
+    if (lookupTimer.current) {
+      clearTimeout(lookupTimer.current);
+      lookupTimer.current = null;
+    }
+    lookupSeqRef.current += 1;
+    autoFilledNameRef.current = '';
+    setIdentifier('');
+    setDisplayName('');
+    setLookupResult(null);
+    setLookingUp(false);
+    setSelectedRole(3);
+    setRoleLabel('');
+  };
+
+  useEffect(() => {
+    return () => {
+      if (lookupTimer.current) {
+        clearTimeout(lookupTimer.current);
+      }
+      lookupSeqRef.current += 1;
+    };
+  }, []);
 
   // Android BackHandler for modal
   useEffect(() => {
     const onBackPress = () => {
       if (inviteVisible) {
         setInviteVisible(false);
+        resetInviteModal();
         return true;
       }
       return false;
@@ -120,25 +158,90 @@ export default function MembersScreen() {
 
   const handleIdentifierChange = (val: string) => {
     setIdentifier(val);
-    setFoundUser(null);
-    clearTimeout(lookupTimer.current);
-    if (val.length < 3) return;
+    if (lookupTimer.current) {
+      clearTimeout(lookupTimer.current);
+      lookupTimer.current = null;
+    }
+
+    const trimmed = val.trim();
+    const isValidLookup = Boolean(orgId) && (WALLET_RE.test(trimmed) || EMAIL_RE.test(trimmed));
+
+    if (!isValidLookup) {
+      lookupSeqRef.current += 1;
+      setLookingUp(false);
+      setLookupResult(null);
+      if (autoFilledNameRef.current) {
+        const prevAuto = autoFilledNameRef.current;
+        autoFilledNameRef.current = '';
+        setDisplayName((prev) => (prev === prevAuto ? '' : prev));
+      }
+      return;
+    }
+
+    const seq = ++lookupSeqRef.current;
     lookupTimer.current = setTimeout(async () => {
       setLookingUp(true);
       try {
-        let res;
-        if (val.includes('@')) {
-          res = await api.get(`/users/by-email/${encodeURIComponent(val)}`);
-        } else if (val.startsWith('0x') && val.length >= 10) {
-          res = await api.get(`/users/by-wallet/${val}`);
-        } else return;
-        setFoundUser(res.data?.user || res.data || null);
+        let data: InviteLookupResult | null = null;
+        try {
+          const res = await api.get<InviteLookupResult>(`/users/${orgId}/invite-lookup`, {
+            params: { identifier: trimmed },
+          });
+          data = res.data || { found: false };
+        } catch (primaryErr: any) {
+          if (primaryErr?.response?.status === 404) {
+            const fallbackUrl = WALLET_RE.test(trimmed)
+              ? `/users/by-wallet/${encodeURIComponent(trimmed)}`
+              : `/users/by-email/${encodeURIComponent(trimmed)}`;
+            try {
+              const fbRes = await api.get(fallbackUrl);
+              const u = fbRes.data?.user || fbRes.data;
+              const rawName = (u?.displayName || '').trim();
+              const cleanName = rawName === 'New User' || rawName === 'New Member' ? '' : rawName;
+              data = {
+                found: Boolean(u),
+                displayName: cleanName,
+                hasWallet: Boolean(u?.walletAddress),
+                alreadyMember: false,
+              };
+            } catch (fbErr: any) {
+              if (fbErr?.response?.status === 404) {
+                data = { found: false, displayName: '', hasWallet: false, alreadyMember: false };
+              } else {
+                throw fbErr;
+              }
+            }
+          } else {
+            throw primaryErr;
+          }
+        }
+
+        if (seq !== lookupSeqRef.current) return;
+
+        setLookupResult(data);
+
+        if (data?.found) {
+          const fetchedName = (data.displayName || '').trim();
+          const prevAuto = autoFilledNameRef.current;
+          autoFilledNameRef.current = fetchedName;
+          setDisplayName((prev) => {
+            const canOverwrite = !prev.trim() || prev === prevAuto;
+            return canOverwrite ? fetchedName : prev;
+          });
+        } else if (autoFilledNameRef.current) {
+          const prevAuto = autoFilledNameRef.current;
+          autoFilledNameRef.current = '';
+          setDisplayName((prev) => (prev === prevAuto ? '' : prev));
+        }
       } catch {
-        setFoundUser(null);
+        if (seq !== lookupSeqRef.current) return;
+        setLookupResult(null);
       } finally {
-        setLookingUp(false);
+        if (seq === lookupSeqRef.current) {
+          setLookingUp(false);
+        }
       }
-    }, 600);
+    }, 400);
   };
 
   const handleInvite = async () => {
@@ -150,12 +253,13 @@ export default function MembersScreen() {
     try {
       await api.post(`/users/${orgId}/invite`, {
         identifier: identifier.trim(),
+        displayName: displayName.trim() || undefined,
         roleLevel: selectedRole,
         roleLabel: roleLabel.trim() || undefined,
       });
       showToast('Member invited successfully!', 'success');
       setInviteVisible(false);
-      setIdentifier(''); setFoundUser(null); setSelectedRole(3); setRoleLabel('');
+      resetInviteModal();
       fetchMembers();
     } catch (err: any) {
       showToast(err.response?.data?.error || 'Failed to invite member.', 'error');
@@ -410,7 +514,10 @@ export default function MembersScreen() {
       {/* Invite FAB */}
       {canManage && (
         <TouchableOpacity
-          onPress={() => setInviteVisible(true)}
+          onPress={() => {
+            resetInviteModal();
+            setInviteVisible(true);
+          }}
           activeOpacity={0.85}
           style={{
             position: 'absolute', bottom: 24, right: 24,
@@ -430,7 +537,10 @@ export default function MembersScreen() {
         visible={inviteVisible}
         animationType="slide"
         transparent
-        onRequestClose={() => setInviteVisible(false)}
+        onRequestClose={() => {
+          setInviteVisible(false);
+          resetInviteModal();
+        }}
       >
         <KeyboardAvoidingView
           behavior="padding"
@@ -438,7 +548,10 @@ export default function MembersScreen() {
         >
           <TouchableOpacity
             activeOpacity={1}
-            onPress={() => setInviteVisible(false)}
+            onPress={() => {
+              setInviteVisible(false);
+              resetInviteModal();
+            }}
             style={{ flex: 1 }}
           />
           <View
@@ -466,7 +579,10 @@ export default function MembersScreen() {
                   <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 2 }}>Add team member to organization</Text>
                 </View>
                 <TouchableOpacity
-                  onPress={() => setInviteVisible(false)}
+                  onPress={() => {
+                    setInviteVisible(false);
+                    resetInviteModal();
+                  }}
                   style={{
                     width: 36,
                     height: 36,
@@ -505,22 +621,67 @@ export default function MembersScreen() {
                 />
                 {lookingUp && <ActivityIndicator size="small" color={colors.primary} style={{ position: 'absolute', right: 12, top: 16 }} />}
               </View>
-              {foundUser && (
+              {lookupResult?.found ? (
                 <View style={{
                   backgroundColor: colors.successBg, borderColor: colors.successBorder, borderWidth: 1,
-                  borderRadius: 12, padding: 12, marginBottom: 16, flexDirection: 'row', alignItems: 'center',
+                  borderRadius: 12, padding: 12, marginBottom: 14, flexDirection: 'row', alignItems: 'center',
                 }}>
                   <Ionicons name="checkmark-circle" size={18} color={colors.success} style={{ marginRight: 8 }} />
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: colors.success, fontWeight: '700', fontSize: 13 }}>
-                      {foundUser.displayName || 'Found User'}
+                      {lookupResult.alreadyMember
+                        ? `Already a member${lookupResult.displayName ? ` (${lookupResult.displayName})` : ''}`
+                        : `Registered user: ${lookupResult.displayName || 'ChainBudget account'}`}
                     </Text>
-                    {foundUser.email ? (
-                      <Text style={{ color: colors.textSecondary, fontSize: 11 }}>{foundUser.email}</Text>
-                    ) : null}
+                    <Text style={{ color: colors.textSecondary, fontSize: 11, marginTop: 1 }}>
+                      {lookupResult.alreadyMember
+                        ? 'Submitting will update their access level and title.'
+                        : lookupResult.hasWallet
+                          ? 'Wallet linked — they will be added immediately.'
+                          : 'An invite link will be sent to complete setup.'}
+                    </Text>
                   </View>
                 </View>
+              ) : lookupResult && !lookupResult.found ? (
+                <Text style={{ color: colors.textMuted, fontSize: 11, marginBottom: 14 }}>
+                  Not registered yet — an invite link will be sent when you add them.
+                </Text>
+              ) : (
+                <Text style={{ color: colors.textMuted, fontSize: 11, marginBottom: 14 }}>
+                  An invite link will be sent if they haven&apos;t linked a wallet yet.
+                </Text>
               )}
+
+              {/* Name Input (auto-populated when registered user is found) */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Name</Text>
+                {lookupResult?.found && Boolean(lookupResult.displayName) && displayName === lookupResult.displayName && (
+                  <View style={{
+                    backgroundColor: colors.anchorDark,
+                    paddingHorizontal: 8,
+                    paddingVertical: 2,
+                    borderRadius: 999,
+                  }}>
+                    <Text style={{ color: colors.accentLime, fontSize: 10, fontWeight: '700' }}>Auto-filled</Text>
+                  </View>
+                )}
+              </View>
+              <TextInput
+                style={{
+                  backgroundColor: colors.background,
+                  color: colors.textPrimary,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                  borderRadius: 12,
+                  padding: 14,
+                  marginBottom: 16,
+                  fontSize: 14,
+                }}
+                placeholder="e.g., Alfie Lynard"
+                placeholderTextColor={colors.textMuted}
+                value={displayName}
+                onChangeText={setDisplayName}
+              />
 
               {/* Role Selection */}
               <Text style={{ color: colors.textSecondary, fontWeight: '600', marginBottom: 8, marginTop: 4 }}>Access Level</Text>

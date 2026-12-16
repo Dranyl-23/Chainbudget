@@ -16,6 +16,7 @@ const api = axios.create({
   baseURL: "/api",
   headers: { "Content-Type": "application/json" },
   withCredentials: true,
+  timeout: 45000,
 });
 
 // Store CSRF token in memory (never in localStorage)

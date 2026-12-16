@@ -91,6 +91,15 @@ const mintSbtRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const inviteLookupRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 30,
+  keyGenerator: (req) => req.user?._id?.toString() || req.ip,
+  message: { error: "Too many member lookup requests. Please wait a moment." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 /**
  * ── Stateless Cryptographic CSRF Protection (Horizontally Scalable) ──
  * 
@@ -275,6 +284,7 @@ module.exports = {
   feedbackRateLimiter,
   keyChallengeRateLimiter,
   mintSbtRateLimiter,
+  inviteLookupRateLimiter,
   csrfProtection,
   csrfTokenEndpoint,
   generateCSRFToken,

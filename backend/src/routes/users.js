@@ -6,6 +6,7 @@ const Organization = require("../models/Organization");
 const Notification = require("../models/Notification");
 const OrgInvitation = require("../models/OrgInvitation");
 const { authenticate, requireRole, requireSuperAdmin } = require("../middleware/auth");
+const { inviteLookupRateLimiter } = require("../middleware/security");
 const { ethers } = require("ethers");
 const crypto = require("crypto");
 const { sendEmail, escapeHtml } = require("../services/email");
@@ -299,7 +300,10 @@ function sharesActiveOrg(caller, target) {
 // M-01: Restricted to shared-org members (or SuperAdmin / self); never returns email.
 router.get("/by-wallet/:walletAddress", authenticate, async (req, res) => {
   try {
-    const user = await User.findOne({ walletAddress: req.params.walletAddress.toLowerCase() })
+    const addr = req.params.walletAddress.toLowerCase().trim();
+    const user = await User.findOne({
+      $or: [{ walletAddress: addr }, { linkedWallets: addr }],
+    })
       .select("displayName walletAddress memberships")
       .lean();
     if (!user || !sharesActiveOrg(req.user, user)) {
@@ -429,6 +433,73 @@ router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => 
   }
 });
 
+/// GET /api/users/:orgId/invite-lookup?identifier=<email_or_wallet>
+/// Org-admin (Level 1 / SuperAdmin) rate-limited lookup for auto-populating Name when inviting.
+/// Preserves M-01: requires Level 1 authority for :orgId, rate-limited, and never exposes email or external orgs.
+router.get(
+  "/:orgId/invite-lookup",
+  authenticate,
+  requireRole(1),
+  inviteLookupRateLimiter,
+  async (req, res) => {
+    try {
+      const raw = typeof req.query.identifier === "string" ? req.query.identifier.trim() : "";
+      if (!raw) {
+        return res.status(400).json({ found: false, error: "identifier query parameter is required" });
+      }
+
+      const idLower = raw.toLowerCase();
+      const isWallet = ethers.isAddress(idLower);
+      const isEmail = !isWallet && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(idLower);
+      if (!isWallet && !isEmail) {
+        return res.status(400).json({
+          found: false,
+          error: "identifier must be a valid email address or 0x wallet address",
+        });
+      }
+
+      const user = await User.findOne(
+        isWallet
+          ? { $or: [{ walletAddress: idLower }, { linkedWallets: idLower }] }
+          : { email: idLower }
+      )
+        .select("displayName walletAddress memberships")
+        .lean();
+
+      if (!user) {
+        return res.json({
+          found: false,
+          displayName: "",
+          hasWallet: false,
+          alreadyMember: false,
+        });
+      }
+
+      const rawName = typeof user.displayName === "string" ? user.displayName.trim() : "";
+      const displayName = rawName === "New User" || rawName === "New Member" ? "" : rawName;
+      const alreadyMember = Boolean(
+        Array.isArray(user.memberships) &&
+          user.memberships.some(
+            (m) =>
+              m &&
+              m.organization &&
+              m.organization.toString() === String(req.params.orgId) &&
+              m.isActive !== false
+          )
+      );
+
+      return res.json({
+        found: true,
+        displayName,
+        hasWallet: Boolean(user.walletAddress),
+        alreadyMember,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
 /// POST /api/users/:orgId/invite — Invite/add a member (Level 1 only)
 router.post("/:orgId/invite", authenticate, requireRole(1), async (req, res) => {
   try {
@@ -461,8 +532,11 @@ router.post("/:orgId/invite", authenticate, requireRole(1), async (req, res) => 
       
       user = new User(newUserObj);
     } else {
-      if (displayName && user.displayName === "New User") {
-        user.displayName = displayName;
+      if (
+        displayName &&
+        (!user.displayName || user.displayName === "New User" || user.displayName === "New Member")
+      ) {
+        user.displayName = String(displayName).trim();
       }
     }
 

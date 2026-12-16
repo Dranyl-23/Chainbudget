@@ -64,6 +64,7 @@ interface OrganizationDetails {
   type?: string;
   logoUrl?: string;
   description?: string;
+  isPrivate?: boolean;
 }
 
 export default function SettingsPage() {
@@ -86,6 +87,7 @@ export default function SettingsPage() {
   const [approvingLiquidationId, setApprovingLiquidationId] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [orgDetails, setOrgDetails] = useState<OrganizationDetails | null>(null);
+  const [updatingVisibility, setUpdatingVisibility] = useState(false);
 
   const [notificationPrefs, setNotificationPrefs] = useState<Record<string, boolean>>({
     email: true,
@@ -146,6 +148,33 @@ export default function SettingsPage() {
     } catch (err: unknown) {
       setNotificationPrefs((prev) => ({ ...prev, [key]: currentValue }));
       toast.error(getErrorMessage(err, "Failed to update preference"));
+    }
+  };
+
+  const handleVisibilityChange = async (nextPrivate: boolean) => {
+    if (!activeOrgId || !orgDetails || updatingVisibility) return;
+    if (Boolean(orgDetails.isPrivate) === nextPrivate) return;
+
+    const prevPrivate = Boolean(orgDetails.isPrivate);
+    setOrgDetails((prev) => (prev ? { ...prev, isPrivate: nextPrivate } : prev));
+    setUpdatingVisibility(true);
+    try {
+      const res = await api.patch<OrganizationDetails>(`/organizations/${activeOrgId}`, {
+        isPrivate: nextPrivate,
+      });
+      if (res.data) {
+        setOrgDetails(res.data);
+      }
+      toast.success(
+        nextPrivate
+          ? "Set to Private Organization — hidden from Public Explorer."
+          : "Set to Public Organization — now visible in Public Explorer!"
+      );
+    } catch (err: unknown) {
+      setOrgDetails((prev) => (prev ? { ...prev, isPrivate: prevPrivate } : prev));
+      toast.error(getErrorMessage(err, "Failed to update organization visibility"));
+    } finally {
+      setUpdatingVisibility(false);
     }
   };
 
@@ -810,6 +839,108 @@ export default function SettingsPage() {
             setOrgDetails((prev) => (prev ? { ...prev, logoUrl: newLogo } : null));
           }}
         />
+      )}
+
+      {/* ── Organization Public Explorer Visibility (Level 1 Executive or SuperAdmin) ── */}
+      {roleLevel === 1 && orgDetails && (
+        <div className="ot-card p-6 w-full">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 pb-4 border-b border-[var(--color-border)]">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#9efc65] text-[#0b0b0c] flex items-center justify-center shrink-0">
+                <Globe className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="font-display text-base font-semibold text-[var(--color-text)]">
+                  Public Explorer visibility
+                </h2>
+                <p className="text-xs text-[var(--color-text-muted)]">
+                  Control whether <strong className="text-[var(--color-text)]">{orgDetails.name}</strong> is listed in the Public Transparency Explorer.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              {updatingVisibility && (
+                <span className="text-[11px] font-mono text-[var(--color-text-muted)]">
+                  Saving...
+                </span>
+              )}
+              {!orgDetails.isPrivate && (
+                <Link
+                  href="/explorer"
+                  className="text-xs font-semibold text-[var(--color-text)] hover:underline inline-flex items-center gap-1"
+                >
+                  <span>View in Explorer</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </Link>
+              )}
+              <span className="text-[11px] font-mono font-semibold px-3 py-1 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text)]">
+                Level 1 Executive
+              </span>
+            </div>
+          </div>
+
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
+            role="radiogroup"
+            aria-label="Organization Public Explorer visibility"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!orgDetails.isPrivate}
+              disabled={updatingVisibility}
+              onClick={() => void handleVisibilityChange(false)}
+              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
+                !orgDetails.isPrivate
+                  ? "border-[#122020] dark:border-[#9efc65] bg-[#122020]/5 dark:bg-[#9efc65]/10"
+                  : "border-[var(--color-border)] bg-[var(--color-surface)] hover:border-[var(--color-border-strong)]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--color-text)]">
+                  <Globe className="w-3.5 h-3.5 text-[#15803d] dark:text-[#9efc65]" aria-hidden="true" />
+                  Public Organization
+                </span>
+                {!orgDetails.isPrivate && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#122020] text-[#9efc65]">
+                    Active
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--color-text-muted)] leading-relaxed">
+                Listed in the Public Transparency Explorer with verifiable budgets and on-chain disbursements.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              role="radio"
+              aria-checked={Boolean(orgDetails.isPrivate)}
+              disabled={updatingVisibility}
+              onClick={() => void handleVisibilityChange(true)}
+              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer disabled:opacity-60 ${
+                orgDetails.isPrivate
+                  ? "border-[#122020] dark:border-[#9efc65] bg-[#122020]/5 dark:bg-[#9efc65]/10"
+                  : "border-[var(--color-border)] bg-[var(--color-surface)] hover:border-[var(--color-border-strong)]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--color-text)]">
+                  <Lock className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
+                  Private Organization
+                </span>
+                {orgDetails.isPrivate && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#122020] text-[#9efc65]">
+                    Active
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--color-text-muted)] leading-relaxed">
+                Hidden from the Public Explorer. Accessible only to authenticated organization members.
+              </p>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* ── Help & Public Resources ── */}

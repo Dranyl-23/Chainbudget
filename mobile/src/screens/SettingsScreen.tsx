@@ -70,6 +70,8 @@ export default function SettingsScreen() {
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [showTimeoutModal, setShowTimeoutModal] = useState(false);
   const [uploadingOrgLogo, setUploadingOrgLogo] = useState(false);
+  const [orgIsPrivate, setOrgIsPrivate] = useState<boolean>(Boolean((activeOrg as any)?.isPrivate));
+  const [updatingOrgVisibility, setUpdatingOrgVisibility] = useState(false);
 
   // Custom Success Confirmation Modal State
   const [showEmblemSuccessModal, setShowEmblemSuccessModal] = useState(false);
@@ -100,6 +102,39 @@ export default function SettingsScreen() {
     (m: any) => (m.organization?._id || m.organization) === activeOrgId
   );
   const isOrgAdmin = (myMembership?.roleLevel ?? 4) <= 2 || user?.isSuperAdmin;
+  const isOrgExecutive = (myMembership?.roleLevel ?? 4) <= 1 || Boolean(user?.isSuperAdmin);
+
+  useEffect(() => {
+    setOrgIsPrivate(Boolean((activeOrg as any)?.isPrivate));
+  }, [activeOrg?._id, (activeOrg as any)?.isPrivate]);
+
+  const handleOrgVisibilityChange = async (nextPrivate: boolean) => {
+    if (!activeOrgId || !isOrgExecutive || updatingOrgVisibility || orgIsPrivate === nextPrivate) {
+      return;
+    }
+    await triggerLightHaptic();
+    const prevPrivate = orgIsPrivate;
+    setOrgIsPrivate(nextPrivate);
+    setUpdatingOrgVisibility(true);
+    try {
+      await api.patch(`/organizations/${activeOrgId}`, { isPrivate: nextPrivate });
+      await triggerSuccessHaptic();
+      if (refreshOrgs) await refreshOrgs();
+      if (refreshUser) await refreshUser();
+      Alert.alert(
+        'Visibility Updated',
+        nextPrivate
+          ? `${activeOrg?.name || 'Organization'} is now Private (hidden from Public Explorer).`
+          : `${activeOrg?.name || 'Organization'} is now Public and listed in the Public Explorer.`
+      );
+    } catch (err: any) {
+      setOrgIsPrivate(prevPrivate);
+      await triggerErrorHaptic();
+      Alert.alert('Error', err?.response?.data?.error || 'Failed to update organization visibility.');
+    } finally {
+      setUpdatingOrgVisibility(false);
+    }
+  };
 
   // Camera permissions hook
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
@@ -471,6 +506,113 @@ export default function SettingsScreen() {
                 </TouchableOpacity>
               </View>
             </View>
+          </View>
+        </View>
+      )}
+
+      {/* ── SECTION: PUBLIC EXPLORER VISIBILITY (Level 1 Executive / SuperAdmin) ── */}
+      {activeOrg && isOrgExecutive && (
+        <View style={{ marginBottom: 24 }}>
+          <Text
+            style={{
+              color: colors.textMuted,
+              fontSize: 11.5,
+              fontWeight: '800',
+              textTransform: 'uppercase',
+              letterSpacing: 1.2,
+              marginBottom: 10,
+              marginLeft: 4,
+            }}
+          >
+            Public Explorer Visibility
+          </Text>
+
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: 1,
+              borderRadius: 20,
+              padding: 16,
+              gap: 10,
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: isDark ? 0.3 : 0.04,
+              shadowRadius: 8,
+              elevation: 2,
+            }}
+          >
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={updatingOrgVisibility}
+              onPress={() => handleOrgVisibilityChange(false)}
+              style={{
+                backgroundColor: !orgIsPrivate ? colors.primaryMuted : colors.background,
+                borderColor: !orgIsPrivate ? colors.primary : colors.border,
+                borderWidth: 1.5,
+                borderRadius: 14,
+                padding: 14,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                opacity: updatingOrgVisibility ? 0.6 : 1,
+              }}
+            >
+              <Ionicons
+                name="globe-outline"
+                size={20}
+                color={!orgIsPrivate ? colors.primary : colors.textMuted}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.textPrimary, fontWeight: '800', fontSize: 13 }}>
+                  Public Organization
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 11.5, marginTop: 2 }}>
+                  Listed in the Public Explorer with verifiable budgets and on-chain disbursements.
+                </Text>
+              </View>
+              <Ionicons
+                name={!orgIsPrivate ? 'radio-button-on' : 'radio-button-off'}
+                size={20}
+                color={!orgIsPrivate ? colors.primary : colors.textMuted}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={updatingOrgVisibility}
+              onPress={() => handleOrgVisibilityChange(true)}
+              style={{
+                backgroundColor: orgIsPrivate ? colors.primaryMuted : colors.background,
+                borderColor: orgIsPrivate ? colors.primary : colors.border,
+                borderWidth: 1.5,
+                borderRadius: 14,
+                padding: 14,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                opacity: updatingOrgVisibility ? 0.6 : 1,
+              }}
+            >
+              <Ionicons
+                name="lock-closed-outline"
+                size={20}
+                color={orgIsPrivate ? colors.primary : colors.textMuted}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.textPrimary, fontWeight: '800', fontSize: 13 }}>
+                  Private Organization
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 11.5, marginTop: 2 }}>
+                  Hidden from the Public Explorer. Accessible only to authenticated members.
+                </Text>
+              </View>
+              <Ionicons
+                name={orgIsPrivate ? 'radio-button-on' : 'radio-button-off'}
+                size={20}
+                color={orgIsPrivate ? colors.primary : colors.textMuted}
+              />
+            </TouchableOpacity>
           </View>
         </View>
       )}

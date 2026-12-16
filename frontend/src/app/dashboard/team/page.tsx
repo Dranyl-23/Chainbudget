@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "@/context/AuthContext";
 import {
   Plus,
@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Eye,
   Edit2,
+  Loader2,
 } from "lucide-react";
 import api from "@/lib/api";
 import { readScopedCache, writeScopedCache } from "@/lib/cache";
@@ -22,6 +23,9 @@ import axios from "axios";
 import ConfirmModal from "@/components/ConfirmModal";
 import { getErrorMessage } from "@/lib/utils";
 import CustomSelect, { CustomSelectOption } from "@/components/CustomSelect";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
 
 const ACCESS_LEVEL_OPTIONS: CustomSelectOption[] = [
   { value: "1", label: "Level 1: Executive Approver", hint: "Required for multi-sig approvals" },
@@ -65,11 +69,11 @@ interface Member {
   memberships: MemberMembership[];
 }
 
-interface UserLookupResponse {
-  _id?: string;
+interface InviteLookupResponse {
+  found: boolean;
   displayName?: string;
-  email?: string;
-  walletAddress?: string;
+  hasWallet?: boolean;
+  alreadyMember?: boolean;
 }
 
 interface AddMemberFormData {
@@ -109,9 +113,36 @@ export default function TeamPage() {
     roleLevel: 3,
     roleLabel: "",
   });
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookupResult, setLookupResult] = useState<InviteLookupResponse | null>(null);
+  const autoFilledNameRef = useRef<string>("");
+  const lookupSeqRef = useRef<number>(0);
+  const lookupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
   const [isRemovingMember, setIsRemovingMember] = useState(false);
+
+  const resetAddMemberModal = useCallback(() => {
+    if (lookupTimerRef.current) {
+      clearTimeout(lookupTimerRef.current);
+      lookupTimerRef.current = null;
+    }
+    lookupSeqRef.current += 1;
+    autoFilledNameRef.current = "";
+    setLookingUp(false);
+    setLookupResult(null);
+    setError(null);
+    setFormData({ walletAddress: "", displayName: "", email: "", roleLevel: 3, roleLabel: "" });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (lookupTimerRef.current) {
+        clearTimeout(lookupTimerRef.current);
+      }
+      lookupSeqRef.current += 1;
+    };
+  }, []);
 
   const orgId = activeOrgId;
 
@@ -178,40 +209,107 @@ export default function TeamPage() {
     };
   }, [orgId, userId]);
 
-  const checkIdentifier = useCallback(async (endpoint: string) => {
-    try {
-      const res = await api.get<UserLookupResponse>(endpoint);
-      if (res.data) {
-        const fetchedName = res.data.displayName === "New User" ? "" : res.data.displayName;
-        toast.success(
-          `Found User: ${fetchedName || res.data.email || res.data.walletAddress || "Unknown"}`
-        );
+  const handleIdentifierChange = useCallback(
+    (value: string) => {
+      if (lookupTimerRef.current) {
+        clearTimeout(lookupTimerRef.current);
+        lookupTimerRef.current = null;
+      }
+
+      const trimmed = value.trim();
+      const isValidLookup = Boolean(orgId) && (WALLET_RE.test(trimmed) || EMAIL_RE.test(trimmed));
+
+      if (!isValidLookup) {
+        lookupSeqRef.current += 1;
+        setLookingUp(false);
+        setLookupResult(null);
+        const prevAuto = autoFilledNameRef.current;
+        autoFilledNameRef.current = "";
         setFormData((prev) => ({
           ...prev,
-          displayName: prev.displayName || fetchedName || "",
+          email: value,
+          displayName: prevAuto && prev.displayName === prevAuto ? "" : prev.displayName,
         }));
+        return;
       }
-    } catch (err: unknown) {
-      if (axios.isAxiosError(err) && err.response?.status !== 404) {
-        console.error("Error fetching user", err);
-      }
-    }
-  }, []);
 
-  useEffect(() => {
-    const identifier = formData.email.trim();
-    if (!identifier) return;
+      setFormData((prev) => ({ ...prev, email: value }));
+      const seq = ++lookupSeqRef.current;
+      lookupTimerRef.current = setTimeout(async () => {
+        setLookingUp(true);
+        try {
+          let data: InviteLookupResponse | null = null;
+          try {
+            const res = await api.get<InviteLookupResponse>(`/users/${orgId}/invite-lookup`, {
+              params: { identifier: trimmed },
+            });
+            data = res.data;
+          } catch (primaryErr: unknown) {
+            // Backward-compatible fallback if backend has not yet deployed /invite-lookup
+            if (axios.isAxiosError(primaryErr) && primaryErr.response?.status === 404) {
+              const fallbackUrl = WALLET_RE.test(trimmed)
+                ? `/users/by-wallet/${encodeURIComponent(trimmed)}`
+                : `/users/by-email/${encodeURIComponent(trimmed)}`;
+              try {
+                const fbRes = await api.get<{ displayName?: string; walletAddress?: string }>(
+                  fallbackUrl
+                );
+                const rawName = (fbRes.data?.displayName || "").trim();
+                const cleanName =
+                  rawName === "New User" || rawName === "New Member" ? "" : rawName;
+                data = {
+                  found: true,
+                  displayName: cleanName,
+                  hasWallet: Boolean(fbRes.data?.walletAddress),
+                  alreadyMember: false,
+                };
+              } catch (fbErr: unknown) {
+                if (axios.isAxiosError(fbErr) && fbErr.response?.status === 404) {
+                  data = { found: false, displayName: "", hasWallet: false, alreadyMember: false };
+                } else {
+                  throw fbErr;
+                }
+              }
+            } else {
+              throw primaryErr;
+            }
+          }
 
-    const timeoutId = setTimeout(() => {
-      if (identifier.startsWith("0x") && identifier.length === 42) {
-        void checkIdentifier(`/users/by-wallet/${identifier}`);
-      } else if (identifier.includes("@")) {
-        void checkIdentifier(`/users/by-email/${encodeURIComponent(identifier)}`);
-      }
-    }, 500);
+          if (seq !== lookupSeqRef.current) return;
 
-    return () => clearTimeout(timeoutId);
-  }, [formData.email, checkIdentifier]);
+          setLookupResult(data);
+
+          if (data?.found) {
+            const fetchedName = (data.displayName || "").trim();
+            const prevAuto = autoFilledNameRef.current;
+            autoFilledNameRef.current = fetchedName;
+            setFormData((prev) => {
+              const canOverwrite = !prev.displayName.trim() || prev.displayName === prevAuto;
+              if (!canOverwrite) return prev;
+              return { ...prev, displayName: fetchedName };
+            });
+          } else if (autoFilledNameRef.current) {
+            const prevAuto = autoFilledNameRef.current;
+            autoFilledNameRef.current = "";
+            setFormData((prev) =>
+              prev.displayName === prevAuto ? { ...prev, displayName: "" } : prev
+            );
+          }
+        } catch (err: unknown) {
+          if (seq !== lookupSeqRef.current) return;
+          setLookupResult(null);
+          if (!axios.isAxiosError(err) || err.response?.status !== 404) {
+            console.warn("Member identifier lookup failed:", err);
+          }
+        } finally {
+          if (seq === lookupSeqRef.current) {
+            setLookingUp(false);
+          }
+        }
+      }, 400);
+    },
+    [orgId]
+  );
 
   const handleAddMember = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -225,12 +323,13 @@ export default function TeamPage() {
     try {
       await api.post(`/users/${orgId}/invite`, {
         identifier: formData.email.trim(),
-        displayName: formData.displayName,
+        displayName: formData.displayName.trim(),
         roleLevel: Number(formData.roleLevel),
-        roleLabel: formData.roleLabel || "Member",
+        roleLabel: formData.roleLabel.trim() || "Member",
       });
+      toast.success("Team member added successfully!");
       setShowAddModal(false);
-      setFormData({ walletAddress: "", displayName: "", email: "", roleLevel: 3, roleLabel: "" });
+      resetAddMemberModal();
       await refreshMembers();
     } catch (err: unknown) {
       setError(getErrorMessage(err, "Failed to add member."));
@@ -345,8 +444,8 @@ export default function TeamPage() {
               type="button"
               className="ot-btn-primary self-start sm:self-auto"
               onClick={() => {
+                resetAddMemberModal();
                 setShowAddModal(true);
-                setError(null);
               }}
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
@@ -509,7 +608,10 @@ export default function TeamPage() {
           <div
             className="fixed inset-0 z-[9999] flex items-center justify-center p-4 ot-modal-backdrop animate-fade-in"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setShowAddModal(false);
+              if (e.target === e.currentTarget) {
+                setShowAddModal(false);
+                resetAddMemberModal();
+              }
             }}
           >
             <div className="ot-modal-card p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto">
@@ -519,7 +621,10 @@ export default function TeamPage() {
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
+                  onClick={() => {
+                    setShowAddModal(false);
+                    resetAddMemberModal();
+                  }}
                   aria-label="Close modal"
                   className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface)] cursor-pointer"
                 >
@@ -538,23 +643,55 @@ export default function TeamPage() {
                   <label className="block text-xs font-semibold text-[var(--color-text)] mb-1.5">
                     Email or wallet address
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g., user@cjc.edu.ph or 0x123..."
-                    className="ot-input"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    required
-                  />
-                  <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
-                    An invite link will be sent if they haven&apos;t linked a wallet yet.
-                  </p>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      placeholder="e.g., user@cjc.edu.ph or 0x123..."
+                      className="ot-input pr-10"
+                      value={formData.email}
+                      onChange={(e) => handleIdentifierChange(e.target.value)}
+                      required
+                    />
+                    {lookingUp && (
+                      <Loader2
+                        className="w-4 h-4 animate-spin text-[var(--color-text-muted)] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                  {lookupResult?.found ? (
+                    <div className="mt-2 px-3 py-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 flex items-center gap-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        {lookupResult.alreadyMember
+                          ? `Already a member${lookupResult.displayName ? ` (${lookupResult.displayName})` : ""} — submitting updates their role.`
+                          : `Registered account found${lookupResult.displayName ? `: ${lookupResult.displayName}` : ""}.`}
+                      </span>
+                    </div>
+                  ) : lookupResult && !lookupResult.found ? (
+                    <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
+                      Not registered yet — an invite link will be sent when you add them.
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
+                      An invite link will be sent if they haven&apos;t linked a wallet yet.
+                    </p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[var(--color-text)] mb-1.5">
-                    Name
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-semibold text-[var(--color-text)]">
+                      Name
+                    </label>
+                    {lookupResult?.found &&
+                      Boolean(lookupResult.displayName) &&
+                      formData.displayName === lookupResult.displayName && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#122020] text-[#9efc65]">
+                          Auto-filled
+                        </span>
+                      )}
+                  </div>
                   <input
                     type="text"
                     placeholder="e.g., Alfie Lynard"
@@ -596,7 +733,10 @@ export default function TeamPage() {
                   <button
                     type="button"
                     className="ot-btn-secondary flex-1"
-                    onClick={() => setShowAddModal(false)}
+                    onClick={() => {
+                      setShowAddModal(false);
+                      resetAddMemberModal();
+                    }}
                   >
                     Cancel
                   </button>

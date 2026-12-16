@@ -8,7 +8,12 @@ const { sanitizePublicDocumentUrl } = require("../utils/urlValidation");
 // ── GET /api/public/organizations ── List all active public organizations
 router.get("/organizations", async (req, res) => {
   try {
-    const orgs = await Organization.find({ isActive: true, isPrivate: { $ne: true } }).lean();
+    const orgs = await Organization.find({
+      isActive: { $ne: false },
+      isPrivate: { $ne: true },
+    })
+      .sort({ createdAt: -1 })
+      .lean();
     if (!orgs.length) return res.json([]);
 
     const orgIds = orgs.map((o) => o._id);
@@ -74,7 +79,10 @@ router.get("/organizations", async (req, res) => {
 // ── GET /api/public/organizations/:orgId ── Fetch specific org details
 router.get("/organizations/:orgId", async (req, res) => {
   try {
-    const org = await Organization.findOne({ _id: req.params.orgId, isActive: true }).lean();
+    const org = await Organization.findOne({
+      _id: req.params.orgId,
+      isActive: { $ne: false },
+    }).lean();
     if (!org) return res.status(404).json({ error: "Organization not found or inactive" });
     if (org.isPrivate) {
       return res.status(403).json({ error: "This organization is private." });
@@ -119,7 +127,10 @@ router.get("/organizations/:orgId", async (req, res) => {
 router.get("/organizations/:orgId/transactions", async (req, res) => {
   try {
     const org = await Organization.findById(req.params.orgId).lean();
-    if (org && org.isPrivate) {
+    if (!org || org.isActive === false) {
+      return res.status(404).json({ error: "Organization not found or inactive" });
+    }
+    if (org.isPrivate) {
       return res.status(403).json({ error: "This organization is private. Transactions are restricted." });
     }
 
@@ -143,7 +154,10 @@ router.get("/organizations/:orgId/transactions", async (req, res) => {
 router.get("/organizations/:orgId/budget", async (req, res) => {
   try {
     const org = await Organization.findById(req.params.orgId).lean();
-    if (org && org.isPrivate) {
+    if (!org || org.isActive === false) {
+      return res.status(404).json({ error: "Organization not found or inactive" });
+    }
+    if (org.isPrivate) {
       return res.status(403).json({ error: "This organization is private. Budget is restricted." });
     }
 
@@ -188,13 +202,13 @@ router.get("/feed", async (req, res) => {
       status: "approved",
       isRecordedOnChain: true
     })
-    .populate("organization", "name isPrivate")
+    .populate("organization", "name type isPrivate isActive")
     .select("amount type description createdAt blockchainTxHash organization")
     .sort({ createdAt: -1 })
     .limit(20);
 
     const publicTransactions = transactions
-      .filter(t => t.organization && !t.organization.isPrivate)
+      .filter(t => t.organization && t.organization.isActive !== false && !t.organization.isPrivate)
       .slice(0, 10);
 
     res.json(publicTransactions);
