@@ -211,10 +211,15 @@ describe("Phase 2: Blockchain Correctness Suite", () => {
         assert.equal(val, "ok");
         assert.equal(clearedCount, 1);
 
-        await assert.rejects(
-          () => signerService.withTimeout(new Promise(() => {}), 20, "custom-timeout"),
-          /custom-timeout/
-        );
+        const keepAlive = setTimeout(() => {}, 250);
+        try {
+          await assert.rejects(
+            () => signerService.withTimeout(new Promise(() => {}), 20, "custom-timeout"),
+            /custom-timeout/
+          );
+        } finally {
+          origClearTimeout(keepAlive);
+        }
         assert.equal(clearedCount, 2);
       } finally {
         global.clearTimeout = origClearTimeout;

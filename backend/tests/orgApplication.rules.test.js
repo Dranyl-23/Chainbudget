@@ -9,6 +9,9 @@
 
 "use strict";
 
+process.env.ENCRYPTION_SECRET =
+  process.env.ENCRYPTION_SECRET || "org-app-rules-test-encryption-secret-32chars!";
+
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 

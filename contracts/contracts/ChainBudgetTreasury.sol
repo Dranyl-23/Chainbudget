@@ -81,6 +81,8 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
     }
 
     /// @notice Executes a transfer after verifying >= requiredApprovals unique EIP-712 approver signatures.
+    // Recipient and amount are cryptographically authorized by >= requiredApprovals EIP-712 approver signatures.
+    // slither-disable-next-line arbitrary-send-eth
     function executeWithSignatures(
         string memory action,
         string memory txId,
@@ -122,8 +124,9 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
         executedTransactions[txId] = true;
         emit TransactionExecuted(txId, to, amountWei);
 
-        // solhint-disable-next-line avoid-low-level-calls
-        (bool success, ) = to.call{value: amountWei}("");
+        // Recipient and amount are cryptographically authorized by >= requiredApprovals EIP-712 approver signatures.
+        // slither-disable-next-line arbitrary-send-eth
+        (bool success, ) = to.call{value: amountWei}(""); // solhint-disable-line avoid-low-level-calls
         require(success, "Treasury: MATIC transfer failed");
     }
 

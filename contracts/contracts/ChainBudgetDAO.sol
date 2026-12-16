@@ -104,7 +104,7 @@ contract ChainBudgetDAO is Ownable2Step, Pausable, ReentrancyGuard {
 
     modifier proposalExists(uint256 _proposalId) {
         require(
-            _proposalId > 0 && _proposalId <= proposalCount && proposals[_proposalId].id == _proposalId,
+            _proposalId > 0 && _proposalId <= proposalCount && proposals[_proposalId].id > 0,
             "DAO: proposal does not exist"
         );
         _;
