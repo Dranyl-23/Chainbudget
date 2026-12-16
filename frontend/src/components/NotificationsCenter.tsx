@@ -2,13 +2,12 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { Bell, AlertCircle, CheckCircle2, Link as LinkIcon, ArrowRight } from "lucide-react";
+import { Bell, AlertCircle, CheckCircle2, Link as LinkIcon, ArrowUpRight } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import type { Socket } from "socket.io-client";
 import api from "@/lib/api";
 import { createAuthenticatedSocket } from "@/lib/socket";
 
-// ── Types ────────────────────────────────────────────────────────────────────
 interface NotificationItem {
   id: string;
   title: string;
@@ -41,7 +40,6 @@ export default function NotificationsCenter() {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const socketRef = useRef<Socket | null>(null);
 
-  // Close dropdown on outside click
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
@@ -54,7 +52,6 @@ export default function NotificationsCenter() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isOpen]);
 
-  // Fetch initial notifications
   useEffect(() => {
     if (!isConnected || !activeOrgId) return;
 
@@ -78,7 +75,6 @@ export default function NotificationsCenter() {
     };
   }, [isConnected, activeOrgId]);
 
-  // Connect to Socket.IO and listen for real-time events (H-05: short-lived ticket auth)
   useEffect(() => {
     if (!isConnected || !activeOrgId) return;
 
@@ -91,7 +87,6 @@ export default function NotificationsCenter() {
 
     const handleNewNotification = (data: NewNotificationPayload) => {
       const targetOrg = data.orgId || data.organizationId;
-      // Only process notifications for the active organization
       if (!targetOrg || targetOrg === activeOrgId) {
         const newNotif: NotificationItem = {
           id: data.id || data._id || String(Date.now()),
@@ -129,13 +124,29 @@ export default function NotificationsCenter() {
   const getIconForType = (type: string) => {
     switch (type) {
       case "urgent":
-        return <AlertCircle className="w-4 h-4 text-rose-400" />;
+        return (
+          <span className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center shrink-0">
+            <AlertCircle className="w-4 h-4" aria-hidden="true" />
+          </span>
+        );
       case "blockchain":
-        return <LinkIcon className="w-4 h-4 text-zinc-300" />;
+        return (
+          <span className="w-8 h-8 rounded-xl bg-[#122020] text-[#9efc65] inline-flex items-center justify-center shrink-0">
+            <LinkIcon className="w-4 h-4" aria-hidden="true" />
+          </span>
+        );
       case "system":
-        return <CheckCircle2 className="w-4 h-4 text-emerald-400" />;
+        return (
+          <span className="w-8 h-8 rounded-xl bg-[#9efc65]/30 text-[#15803d] dark:text-[#9efc65] inline-flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+          </span>
+        );
       default:
-        return <Bell className="w-4 h-4 text-zinc-400" />;
+        return (
+          <span className="w-8 h-8 rounded-xl bg-[var(--color-surface)] text-[var(--color-text-muted)] inline-flex items-center justify-center shrink-0">
+            <Bell className="w-4 h-4" aria-hidden="true" />
+          </span>
+        );
     }
   };
 
@@ -143,39 +154,40 @@ export default function NotificationsCenter() {
 
   return (
     <div className="relative" ref={dropdownRef}>
-      {/* Bell Icon Trigger */}
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={`relative p-2 rounded-lg transition-colors border ${
-          isOpen 
-            ? "bg-zinc-800 border-zinc-700 text-white" 
-            : "border-zinc-800 hover:bg-zinc-850 hover:border-zinc-700 text-zinc-400 hover:text-zinc-200"
-        }`}
         aria-label="Notifications"
+        aria-expanded={isOpen}
+        className={`relative w-9 h-9 rounded-full inline-flex items-center justify-center transition-colors border cursor-pointer ${
+          isOpen
+            ? "bg-[#122020] border-[#122020] text-[#9efc65]"
+            : "bg-[var(--color-surface)] border-[var(--color-border)] hover:border-[var(--color-border-strong)] text-[var(--color-text)]"
+        }`}
       >
-        <Bell className="w-4 h-4 transition-colors" />
+        <Bell className="w-4 h-4" aria-hidden="true" />
         {unreadCount > 0 && (
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-white rounded-full ring-2 ring-[#09090b]" />
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#9efc65] rounded-full ring-2 ring-[#122020]" />
         )}
       </button>
 
-      {/* Dropdown Panel */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-[#121215] rounded-xl border border-zinc-800 shadow-2xl overflow-hidden z-50 animate-fade-in origin-top-right">
+        <div className="absolute right-0 mt-2.5 w-80 sm:w-96 bg-[var(--color-surface-card)] rounded-[24px] border border-[var(--color-border)] shadow-2xl overflow-hidden z-50 animate-fade-in origin-top-right">
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 bg-[#0e0e11]">
-            <h3 className="font-semibold text-xs tracking-wider uppercase text-zinc-300 flex items-center gap-2">
-              Notifications
+          <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--color-border)] bg-[var(--color-surface)]/70">
+            <h3 className="font-display font-semibold text-sm text-[var(--color-text)] flex items-center gap-2">
+              <span>Notifications</span>
               {unreadCount > 0 && (
-                <span className="bg-zinc-800 text-zinc-200 text-[10px] px-1.5 py-0.5 rounded border border-zinc-700 font-medium">
-                  {unreadCount} New
+                <span className="bg-[#9efc65] text-[#0b0b0c] text-[10px] font-mono font-bold px-2 py-0.5 rounded-full">
+                  {unreadCount} new
                 </span>
               )}
             </h3>
             {notifications.length > 0 && (
               <button
+                type="button"
                 onClick={markAllAsRead}
-                className="text-xs text-zinc-400 hover:text-white transition-colors"
+                className="text-xs font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors cursor-pointer"
               >
                 Mark all read
               </button>
@@ -185,21 +197,24 @@ export default function NotificationsCenter() {
           {/* Body */}
           <div className="max-h-[350px] overflow-y-auto custom-scrollbar">
             {notifications.length === 0 ? (
-              <div className="p-8 text-center flex flex-col items-center justify-center text-zinc-500">
-                <Bell className="w-7 h-7 mb-2 opacity-30 text-zinc-500" />
+              <div className="p-8 text-center flex flex-col items-center justify-center text-[var(--color-text-muted)]">
+                <Bell className="w-7 h-7 mb-2 opacity-35" aria-hidden="true" />
                 <p className="text-xs">No recent notifications</p>
               </div>
             ) : (
-              <div className="divide-y divide-zinc-800/80">
+              <div className="divide-y divide-[var(--color-border)]">
                 {notifications.map((notif) => (
-                  <div
+                  <button
                     key={notif.id}
-                    className={`p-3.5 flex gap-3 hover:bg-zinc-900/60 transition-colors cursor-pointer ${
-                      !notif.isRead ? "bg-zinc-900/30" : ""
+                    type="button"
+                    className={`w-full text-left p-3.5 flex gap-3 hover:bg-[var(--color-surface)]/65 transition-colors cursor-pointer ${
+                      !notif.isRead ? "bg-[var(--color-surface)]/35" : ""
                     }`}
                     onClick={async () => {
                       if (!notif.isRead) {
-                        setNotifications((prev) => prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n)));
+                        setNotifications((prev) =>
+                          prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
+                        );
                         try {
                           await api.post(`/notifications/${notif.id}/read`);
                         } catch (err: unknown) {
@@ -208,40 +223,47 @@ export default function NotificationsCenter() {
                       }
                     }}
                   >
-                    <div className="shrink-0 mt-0.5">
-                      {getIconForType(notif.type)}
-                    </div>
+                    {getIconForType(notif.type)}
                     <div className="flex-1 min-w-0">
-                      <p className={`text-xs font-medium truncate ${!notif.isRead ? "text-zinc-100" : "text-zinc-400"}`}>
+                      <p
+                        className={`text-xs font-semibold truncate ${
+                          !notif.isRead
+                            ? "text-[var(--color-text)]"
+                            : "text-[var(--color-text-muted)]"
+                        }`}
+                      >
                         {notif.title}
                       </p>
-                      <p className={`text-xs mt-0.5 line-clamp-2 ${!notif.isRead ? "text-zinc-300" : "text-zinc-500"}`}>
+                      <p className="text-xs text-[var(--color-text-muted)] mt-0.5 line-clamp-2 leading-relaxed">
                         {notif.message}
                       </p>
-                      <p className="text-[10px] text-zinc-500 mt-1.5 font-mono">
-                        {new Date(notif.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      <p className="text-[10px] text-[var(--color-text-subtle)] mt-1.5 font-mono">
+                        {new Date(notif.timestamp).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
                       </p>
                     </div>
                     {!notif.isRead && (
                       <div className="shrink-0 flex items-center justify-center w-2">
-                        <div className="w-1.5 h-1.5 bg-emerald-400 rounded-full" />
+                        <div className="w-2 h-2 bg-[#15803d] dark:bg-[#9efc65] rounded-full" />
                       </div>
                     )}
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
           </div>
 
           {/* Footer View All Link */}
-          <div className="p-2 border-t border-zinc-800 bg-[#0c0c0e]">
+          <div className="p-2.5 border-t border-[var(--color-border)] bg-[var(--color-surface)]/50">
             <Link
               href="/dashboard/notifications"
               onClick={() => setIsOpen(false)}
-              className="w-full py-1.5 px-3 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white bg-zinc-900/60 hover:bg-zinc-800 flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full py-2 px-3 rounded-full text-xs font-display font-semibold text-[var(--color-text)] bg-[var(--color-surface-card)] hover:bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center justify-center gap-1.5 transition-colors"
             >
               <span>View all notifications</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
           </div>
         </div>

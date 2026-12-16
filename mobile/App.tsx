@@ -84,7 +84,7 @@ function AuthNavigator() {
   const { colors, navigationTheme } = useTheme();
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#090616' }}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       <NavigationContainer
         ref={authNavigationRef}
         theme={navigationTheme}
@@ -95,7 +95,7 @@ function AuthNavigator() {
         <AuthStack.Navigator
           screenOptions={{
             headerShown: false,
-            contentStyle: { backgroundColor: '#090616' },
+            contentStyle: { backgroundColor: colors.background },
             animation: 'slide_from_right',
           }}
         >
@@ -111,7 +111,7 @@ function AuthNavigator() {
           <AuthStack.Screen name="HelpFaq" component={HelpFaqScreen} />
           <AuthStack.Screen name="DataPrivacy" component={DataPrivacyScreen} />
         </AuthStack.Navigator>
-        <StatusBar style="light" />
+        <StatusBar style={colors.statusBarStyle} />
       </NavigationContainer>
     </View>
   );
@@ -178,7 +178,7 @@ const RootNavigator = ({ navigationRef }: { navigationRef: React.MutableRefObjec
 
   const fontsSettled = fontsLoaded || !!fontError;
 
-  if (!isSplashComplete || (isLoading && !fontsSettled)) {
+  if (!isSplashComplete || isLoading || !fontsSettled) {
     return <SplashScreen onFinish={() => setIsSplashComplete(true)} />;
   }
 
@@ -186,8 +186,10 @@ const RootNavigator = ({ navigationRef }: { navigationRef: React.MutableRefObjec
   // Not logged in → auth flow (Landing Page)
   if (!user) return <AuthNavigator />;
 
-  // Logged in but no active org memberships yet → holding screen
-  const hasActiveMembership = user.memberships?.some((m: any) => m.isActive);
+  // Logged in but no active org memberships yet → holding screen (SuperAdmins bypass holding screen)
+  const hasActiveMembership = Boolean(
+    user.isSuperAdmin || user.memberships?.some((m: any) => m.isActive)
+  );
   if (!hasActiveMembership) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -257,32 +259,50 @@ export default function App() {
     // Skipped in Expo Go — push notifications are not supported there since SDK 53.
     let subscription: Notifications.EventSubscription | null = null;
 
+    const routeNotificationData = (data: Record<string, unknown> | undefined) => {
+      if (!navigationRef.current || !data || typeof data !== 'object') return;
+
+      // L-34: Validate push notification route targets & ObjectId formats before navigating.
+      // Honor explicit screen targets (e.g. Approvals / DAO / Dashboard) before falling back to txId.
+      if (data.screen === 'Approvals') {
+        navigationRef.current.dispatch(CommonActions.navigate('MainTabs', { screen: 'Inbox' }));
+      } else if (data.screen === 'DAO') {
+        navigationRef.current.dispatch(CommonActions.navigate('MainTabs', { screen: 'DAO' }));
+      } else if (data.screen === 'Dashboard') {
+        navigationRef.current.dispatch(CommonActions.navigate('MainTabs', { screen: 'Dashboard' }));
+      } else if (data.screen === 'OrgChat' && isValidObjectId(data.orgId)) {
+        navigationRef.current.dispatch(
+          CommonActions.navigate('OrgChat', { orgId: data.orgId.trim() })
+        );
+      } else if (isValidObjectId(data.txId)) {
+        navigationRef.current.dispatch(
+          CommonActions.navigate('TransactionDetail', { txId: data.txId.trim() })
+        );
+      } else if (isValidObjectId(data.orgId)) {
+        navigationRef.current.dispatch(
+          CommonActions.navigate('OrgChat', { orgId: data.orgId.trim() })
+        );
+      }
+    };
+
     if (!IS_EXPO_GO) {
       try {
         subscription = Notifications.addNotificationResponseReceivedListener((response) => {
           const data = response.notification.request.content.data as Record<string, unknown>;
-
-          if (!navigationRef.current || !data || typeof data !== 'object') return;
-
-          // L-34: Validate push notification route targets & ObjectId formats before navigating
-          if (isValidObjectId(data.txId)) {
-            navigationRef.current.dispatch(
-              CommonActions.navigate('TransactionDetail', { txId: data.txId.trim() })
-            );
-          } else if (data.screen === 'Approvals') {
-            navigationRef.current.dispatch(CommonActions.navigate('MainTabs', { screen: 'Inbox' }));
-          } else if (data.screen === 'DAO') {
-            navigationRef.current.dispatch(CommonActions.navigate('MainTabs', { screen: 'DAO' }));
-          } else if (data.screen === 'OrgChat' && isValidObjectId(data.orgId)) {
-            navigationRef.current.dispatch(
-              CommonActions.navigate('OrgChat', { orgId: data.orgId.trim() })
-            );
-          } else if (isValidObjectId(data.orgId)) {
-            navigationRef.current.dispatch(
-              CommonActions.navigate('OrgChat', { orgId: data.orgId.trim() })
-            );
-          }
+          routeNotificationData(data);
         });
+
+        // Also handle cold-start notification taps once NavigationContainer is mounted
+        Notifications.getLastNotificationResponseAsync()
+          .then((lastResponse) => {
+            const data = lastResponse?.notification?.request?.content?.data as
+              | Record<string, unknown>
+              | undefined;
+            if (data) {
+              setTimeout(() => routeNotificationData(data), 500);
+            }
+          })
+          .catch(() => {});
       } catch (err) {
         console.warn('[Push] Response listener skipped:', err);
       }
@@ -293,7 +313,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <SafeAreaProvider style={{ flex: 1, backgroundColor: '#05040F' }}>
+      <SafeAreaProvider style={{ flex: 1, backgroundColor: '#ffffff' }}>
         <ThemeProvider>
           <ToastProvider>
             <OfflineBanner />

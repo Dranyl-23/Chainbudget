@@ -291,7 +291,7 @@ const attachUser = async (req, res, next) => {
       // C-04 (D-1 Non-Custodial): Provision account without custodial server-generated wallet keys.
       user = new User({
         asgardeoId,
-        email,
+        ...(email ? { email } : {}),
         displayName: nameFromToken,
         avatarUrl: pictureFromToken,
       });
@@ -300,6 +300,9 @@ const attachUser = async (req, res, next) => {
       } catch (saveErr) {
         if (saveErr.code === 11000) {
           user = await User.findOne({ asgardeoId });
+          if (!user) {
+            return res.status(409).json({ error: "Account provisioning conflict. Please retry sign-in." });
+          }
         } else {
           throw saveErr;
         }
@@ -370,7 +373,29 @@ const optionalAuthenticate = async (req, res, next) => {
           req.auth = { ...asgardeoPayload, _source: "asgardeo" };
           req.user = user;
         }
+        return next();
       }
+    }
+
+    // Strategy 3: Asgardeo UserInfo endpoint (opaque access tokens — parity with checkJwt)
+    const asgardeoBase =
+      process.env.ASGARDEO_BASE_URL || "https://api.asgardeo.io/t/orgs3xfu";
+    try {
+      const response = await fetch(`${asgardeoBase}/oauth2/userinfo`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (response.ok) {
+        const data = await response.json();
+        if (data && data.sub) {
+          const user = await User.findOne({ asgardeoId: data.sub });
+          if (user && user.isActive) {
+            req.auth = { ...data, _source: "asgardeo" };
+            req.user = user;
+          }
+        }
+      }
+    } catch (fetchErr) {
+      console.warn("[auth] optionalAuthenticate UserInfo unreachable:", fetchErr.message);
     }
   } catch (err) {
     console.warn("[auth] optionalAuthenticate ignored token error:", err.message);

@@ -66,37 +66,37 @@ export default function NotificationDetailScreen() {
 
   let categoryName = 'SYSTEM ANNOUNCEMENT';
   let categoryIcon: keyof typeof Ionicons.glyphMap = 'information-circle';
-  let categoryColor = '#38BDF8';
-  let categoryBg = 'rgba(56, 189, 248, 0.15)';
+  let categoryColor = colors.accentLime;
+  let categoryBg = colors.anchorDark;
   let actionType: 'dao' | 'approvals' | 'history' | 'members' | 'default' = 'default';
   let actionLabel = 'Back to Notifications';
 
   if (lowerTitle.includes('welcome') || lowerTitle.includes('member') || lowerMsg.includes('added you') || notif.type === 'member_added') {
     categoryName = 'DAO MEMBERSHIP';
     categoryIcon = 'people';
-    categoryColor = '#EC4899';
-    categoryBg = 'rgba(236, 72, 153, 0.15)';
+    categoryColor = isDark ? colors.accentPink : '#0b0b0c';
+    categoryBg = isDark ? 'rgba(255, 188, 252, 0.16)' : colors.accentPink;
     actionType = 'members';
     actionLabel = 'View DAO Members';
   } else if (lowerTitle.includes('dao') || lowerTitle.includes('proposal') || lowerMsg.includes('proposal') || notif.type === 'dao_proposal') {
     categoryName = 'DAO GOVERNANCE';
     categoryIcon = 'planet';
-    categoryColor = '#A855F7';
-    categoryBg = 'rgba(168, 85, 247, 0.15)';
+    categoryColor = colors.accentLime;
+    categoryBg = colors.anchorDark;
     actionType = 'dao';
     actionLabel = 'Go to DAO Proposals';
   } else if (lowerTitle.includes('approval') || lowerMsg.includes('approval') || lowerTitle.includes('pending') || notif.type === 'approval_request') {
     categoryName = 'TREASURY APPROVAL';
     categoryIcon = 'shield-checkmark';
-    categoryColor = '#F59E0B';
-    categoryBg = 'rgba(245, 158, 11, 0.15)';
+    categoryColor = isDark ? colors.accentYellow : '#0b0b0c';
+    categoryBg = isDark ? 'rgba(253, 229, 137, 0.16)' : colors.accentYellow;
     actionType = 'approvals';
     actionLabel = 'Open Approvals Queue';
   } else if (lowerTitle.includes('transaction') || lowerMsg.includes('transaction') || lowerMsg.includes('₱') || notif.type === 'blockchain') {
     categoryName = 'TRANSACTION & LEDGER';
     categoryIcon = 'swap-horizontal';
-    categoryColor = '#10B981';
-    categoryBg = 'rgba(16, 185, 129, 0.15)';
+    categoryColor = colors.accentLime;
+    categoryBg = colors.anchorDark;
     actionType = 'history';
     actionLabel = 'View Transaction History';
   }
@@ -248,27 +248,22 @@ export default function NotificationDetailScreen() {
         <ScaleButton
           onPress={handleAction}
           style={{
-            backgroundColor: colors.primary,
+            backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
             paddingVertical: 16,
-            borderRadius: 16,
+            borderRadius: 999,
             alignItems: 'center',
             justifyContent: 'center',
             flexDirection: 'row',
             gap: 8,
-            shadowColor: colors.primary,
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.3,
-            shadowRadius: 8,
-            elevation: 6,
             marginBottom: 12,
           }}
         >
           <Ionicons
             name={actionType ? 'arrow-forward' : 'checkmark-circle'}
             size={18}
-            color="#FFFFFF"
+            color={isDark ? '#0b0b0c' : colors.accentLime}
           />
-          <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
+          <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontSize: 15, fontWeight: '800' }}>
             {actionLabel}
           </Text>
         </ScaleButton>

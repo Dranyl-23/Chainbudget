@@ -45,7 +45,6 @@ export default function CustomSelect({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Close when clicked outside or Escape pressed
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
@@ -128,12 +127,11 @@ export default function CustomSelect({
 
   const sizeClasses =
     size === "sm"
-      ? "px-3 py-2 text-xs min-h-[36px]"
-      : "px-3.5 py-2.5 text-sm min-h-[42px]";
+      ? "px-3.5 py-2 text-xs min-h-[38px]"
+      : "px-4 py-2.5 text-sm min-h-[44px]";
 
   return (
     <div ref={containerRef} className={`relative w-full ${className}`}>
-      {/* Dropdown Trigger Button */}
       <button
         id={id}
         type="button"
@@ -142,49 +140,54 @@ export default function CustomSelect({
         onKeyDown={handleKeyDownOnButton}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        className={`w-full bg-zinc-900 border ${
+        className={`w-full bg-[var(--color-surface-card)] border ${
           isOpen
-            ? "border-indigo-500 ring-2 ring-indigo-500/20 shadow-md shadow-indigo-950/20"
-            : "border-zinc-800 hover:border-zinc-700"
-        } rounded-xl text-left flex items-center justify-between text-zinc-100 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed group shadow-sm ${sizeClasses} ${buttonClassName}`}
+            ? "border-[var(--color-border-strong)] ring-2 ring-[#9efc65]/35"
+            : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]"
+        } rounded-full text-left flex items-center justify-between text-[var(--color-text)] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed group ${sizeClasses} ${buttonClassName}`}
       >
-        <span className="flex items-center gap-2.5 truncate">
+        <span className="flex items-center gap-2 truncate">
           {selectedOption?.icon && (
-            <span className="text-zinc-400 group-hover:text-zinc-300 transition-colors shrink-0">
+            <span className="text-[var(--color-text-muted)] shrink-0" aria-hidden="true">
               {selectedOption.icon}
             </span>
           )}
           <span
             className={`truncate ${
-              selectedOption || value ? "text-white font-medium" : "text-zinc-500"
+              selectedOption || value
+                ? "text-[var(--color-text)] font-medium"
+                : "text-[var(--color-text-subtle)]"
             }`}
           >
             {selectedOption ? selectedOption.label : value || placeholder}
           </span>
         </span>
         <ChevronDown
-          className={`w-4 h-4 text-zinc-400 group-hover:text-zinc-200 transition-transform duration-200 shrink-0 ml-2 ${
-            isOpen ? "rotate-180 text-indigo-400" : ""
+          className={`w-4 h-4 text-[var(--color-text-muted)] transition-transform duration-200 shrink-0 ml-2 ${
+            isOpen ? "rotate-180 text-[var(--color-text)]" : ""
           }`}
+          aria-hidden="true"
         />
       </button>
 
-      {/* Floating Popover Menu */}
       {isOpen && (
         <div
-          className={`absolute right-0 top-full mt-2 z-50 min-w-full w-max max-w-[280px] sm:min-w-[230px] bg-[#141418] border border-zinc-800/90 rounded-2xl shadow-2xl shadow-black/80 ring-1 ring-white/5 overflow-hidden flex flex-col animate-in fade-in-0 zoom-in-95 duration-150 ${menuClassName}`}
+          className={`absolute right-0 top-full mt-2 z-50 min-w-full w-max max-w-[280px] sm:min-w-[220px] bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-[20px] shadow-2xl overflow-hidden flex flex-col animate-fade-in ${menuClassName}`}
         >
           {searchable && (
-            <div className="p-2.5 border-b border-zinc-800/80 bg-[#141418] shrink-0">
+            <div className="p-2.5 border-b border-[var(--color-border)] shrink-0">
               <div className="relative flex items-center">
-                <Search className="w-4 h-4 text-zinc-500 absolute left-3 pointer-events-none" />
+                <Search
+                  className="w-3.5 h-3.5 text-[var(--color-text-muted)] absolute left-3 pointer-events-none"
+                  aria-hidden="true"
+                />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search options..."
-                  className="w-full bg-zinc-900/90 border border-zinc-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20"
+                  className="w-full bg-[var(--color-surface)] border border-[var(--color-border)] rounded-full pl-9 pr-3 py-1.5 text-xs text-[var(--color-text)] placeholder:text-[var(--color-text-subtle)] focus:outline-none focus:border-[var(--color-border-strong)]"
                   onClick={(e) => e.stopPropagation()}
                 />
               </div>
@@ -194,10 +197,10 @@ export default function CustomSelect({
           <div
             ref={listRef}
             role="listbox"
-            className="p-1.5 max-h-60 overflow-y-auto space-y-1 custom-scrollbar"
+            className="p-1.5 max-h-60 overflow-y-auto space-y-0.5 custom-scrollbar"
           >
             {filteredOptions.length === 0 ? (
-              <div className="py-4 px-3 text-xs text-zinc-500 text-center">
+              <div className="py-4 px-3 text-xs text-[var(--color-text-muted)] text-center">
                 No matching options found
               </div>
             ) : (
@@ -218,39 +221,37 @@ export default function CustomSelect({
                     }}
                     onMouseEnter={() => setHighlightedIndex(idx)}
                     className={`w-full ${
-                      size === "sm" ? "px-2.5 py-1.5 text-xs" : "px-3 py-2 text-xs sm:text-sm"
-                    } rounded-xl text-left flex items-center justify-between transition-all cursor-pointer ${
+                      size === "sm" ? "px-3 py-2 text-xs" : "px-3.5 py-2 text-xs sm:text-sm"
+                    } rounded-xl text-left flex items-center justify-between transition-colors cursor-pointer ${
                       option.disabled
                         ? "opacity-40 cursor-not-allowed"
                         : isSelected
-                        ? "bg-indigo-600/15 text-white font-semibold border border-indigo-500/30 shadow-xs shadow-indigo-950/20"
+                        ? "bg-[#122020] text-[#9efc65] font-semibold"
                         : isHighlighted
-                        ? "bg-zinc-800/80 text-white"
-                        : "text-zinc-300 hover:bg-zinc-800/60 hover:text-white"
+                        ? "bg-[var(--color-surface)] text-[var(--color-text)]"
+                        : "text-[var(--color-text-muted)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]"
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       {option.icon && (
-                        <div
-                          className={`shrink-0 ${
-                            isSelected ? "text-indigo-400" : "text-zinc-400"
-                          }`}
-                        >
+                        <span className="shrink-0" aria-hidden="true">
                           {option.icon}
-                        </div>
+                        </span>
                       )}
                       <div className="min-w-0 truncate">
                         <span className="block truncate">{option.label}</span>
                         {option.hint && (
-                          <span className="block text-[10px] text-zinc-400 font-normal truncate mt-0.5">
+                          <span
+                            className={`block text-[10px] font-normal truncate mt-0.5 ${
+                              isSelected ? "text-white/70" : "text-[var(--color-text-subtle)]"
+                            }`}
+                          >
                             {option.hint}
                           </span>
                         )}
                       </div>
                     </div>
-                    {isSelected && (
-                      <Check className="w-4 h-4 text-indigo-400 shrink-0 ml-2" />
-                    )}
+                    {isSelected && <Check className="w-4 h-4 text-[#9efc65] shrink-0 ml-2" />}
                   </button>
                 );
               })

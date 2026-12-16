@@ -42,7 +42,9 @@ router.get("/proposals", authenticate, async (req, res) => {
 
     const proposalsWithVotes = proposals.map(p => {
       const pVotes = votes.filter(v => v.proposal.toString() === p._id.toString());
-      const hasVoted = pVotes.some(v => v.voter._id.toString() === req.user._id.toString());
+      const hasVoted = pVotes.some(
+        v => v.voter && v.voter._id && v.voter._id.toString() === req.user._id.toString()
+      );
       
       let yesVotes = 0;
       let noVotes = 0;
@@ -51,11 +53,12 @@ router.get("/proposals", authenticate, async (req, res) => {
         else noVotes++;
       });
       
-      // Check if voting period has concluded
+      // Check if voting period has concluded (enforce quorumSnapshot)
       let effectiveStatus = p.status;
       const isExpired = p.endTime && new Date() > new Date(p.endTime);
+      const quorum = typeof p.quorumSnapshot === "number" && p.quorumSnapshot > 0 ? p.quorumSnapshot : 1;
       if (effectiveStatus === "active" && isExpired) {
-        effectiveStatus = yesVotes > noVotes ? "passed" : "rejected";
+        effectiveStatus = yesVotes > noVotes && (yesVotes + noVotes) >= quorum ? "passed" : "rejected";
       }
 
       return {
@@ -315,10 +318,10 @@ router.post("/proposals/:id/vote", authenticate, async (req, res) => {
       return res.status(400).json({ error: "Voting period has expired for this proposal" });
     }
 
-    // B-8 FIX: Check if user is an active member of the organization (or super admin)
+    // B-8 & P1-6 FIX: Only active Level 1-3 org members (or SuperAdmin) may cast DAO votes; Level 4 viewers are read-only
     const roleLevel = req.user.getRoleInOrg(proposal.organization);
-    if (!req.user.isSuperAdmin && roleLevel === null) {
-      return res.status(403).json({ error: "Not an active member of this organization" });
+    if (!req.user.isSuperAdmin && (roleLevel === null || roleLevel > 3)) {
+      return res.status(403).json({ error: "Only active organization members (Level 1-3) may vote on DAO proposals" });
     }
 
     const newVote = new DaoVote({

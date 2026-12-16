@@ -159,6 +159,7 @@ export default function HelpFaqScreen() {
       <ScrollView
         contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
         {/* Header Hero */}
@@ -174,10 +175,11 @@ export default function HelpFaqScreen() {
         {/* Search Bar */}
         <View
           style={{
-            backgroundColor: isDark ? 'rgba(0,0,0,0.5)' : colors.backgroundSecondary,
-            borderColor: colors.border,
+            backgroundColor: colors.inputBackground,
+            borderColor: colors.inputBorder,
+            borderRadius: 999,
           }}
-          className="flex-row items-center border rounded-2xl px-4 py-3 mb-4 shadow-sm"
+          className="flex-row items-center border px-4 py-3 mb-4"
         >
           <Ionicons name="search" size={20} color={colors.textMuted} style={{ marginRight: 8 }} />
           <TextInput
@@ -213,19 +215,20 @@ export default function HelpFaqScreen() {
                 style={{
                   backgroundColor: isSelected ? colors.primary : colors.surface,
                   borderColor: isSelected ? colors.primary : colors.border,
+                  borderRadius: 999,
                 }}
-                className="flex-row items-center border rounded-xl px-3.5 py-2 mx-1 shadow-sm"
+                className="flex-row items-center border px-3.5 py-2 mx-1"
                 activeOpacity={0.7}
               >
                 <Ionicons
                   name={cat.icon as any}
                   size={14}
-                  color={isSelected ? '#ffffff' : colors.textMuted}
+                  color={isSelected ? colors.textInverse : colors.textMuted}
                   style={{ marginRight: 6 }}
                 />
                 <Text
                   style={{
-                    color: isSelected ? '#ffffff' : colors.textSecondary,
+                    color: isSelected ? colors.textInverse : colors.textSecondary,
                     fontWeight: isSelected ? '700' : '500',
                     fontSize: 12,
                   }}
@@ -341,17 +344,17 @@ export default function HelpFaqScreen() {
             <ScaleButton
               onPress={handleOpenEmail}
               style={{
-                backgroundColor: colors.primary,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
                 paddingVertical: 14,
-                borderRadius: 14,
+                borderRadius: 999,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 8,
               }}
             >
-              <Ionicons name="mail" size={18} color="#ffffff" />
-              <Text style={{ color: '#ffffff', fontWeight: 'bold', fontSize: 13 }}>
+              <Ionicons name="mail" size={18} color={isDark ? '#0b0b0c' : colors.accentLime} />
+              <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 13 }}>
                 Email Support (support@chainbudget.org)
               </Text>
             </ScaleButton>
@@ -363,7 +366,7 @@ export default function HelpFaqScreen() {
                 borderColor: colors.border,
                 borderWidth: 1,
                 paddingVertical: 14,
-                borderRadius: 14,
+                borderRadius: 999,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',

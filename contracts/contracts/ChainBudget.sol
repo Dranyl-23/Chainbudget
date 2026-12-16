@@ -68,8 +68,10 @@ contract ChainBudget is Ownable2Step, Pausable, ReentrancyGuard {
     // Bounded list of currently-unapproved transaction IDs for O(active) vote revocation on approver removal
     uint256[] private pendingTxIds;
     mapping(uint256 => uint256) private pendingTxPosPlusOne;
+    mapping(uint256 => bool) public cancelledTransactions;
 
     event VaultDeposited(address indexed sender, uint256 amount);
+    event TransactionCancelled(uint256 indexed txId, address indexed cancelledBy);
     event RelayerUpdated(address indexed previousRelayer, address indexed newRelayer);
     event DefaultEscrowDurationUpdated(uint64 oldDuration, uint64 newDuration);
     event TransactionRecorded(
@@ -314,6 +316,7 @@ contract ChainBudget is Ownable2Step, Pausable, ReentrancyGuard {
     /// @notice Active approvers vote on any unapproved transaction until its snapshotted threshold is met
     function submitApproval(uint256 txId) external onlyApprover txExists(txId) whenNotPaused {
         Transaction storage txn = transactions[txId];
+        require(!cancelledTransactions[txId], "ChainBudget: transaction cancelled");
         require(!txn.isApproved, "ChainBudget: transaction already approved");
         require(!txn.executed, "ChainBudget: already executed");
         require(!hasApproved[txId][msg.sender], "ChainBudget: already approved");
@@ -328,6 +331,18 @@ contract ChainBudget is Ownable2Step, Pausable, ReentrancyGuard {
             _removePendingTx(txId);
             emit TransactionApproved(txId);
         }
+    }
+
+    /// @notice Owner/Safe cancels an unapproved pending transaction to free its pendingTxIds slot
+    function cancelPendingTransaction(uint256 txId) external onlyOwner txExists(txId) {
+        Transaction storage txn = transactions[txId];
+        require(!txn.isApproved, "ChainBudget: transaction already approved");
+        require(!txn.executed, "ChainBudget: already executed");
+        require(!cancelledTransactions[txId], "ChainBudget: already cancelled");
+
+        cancelledTransactions[txId] = true;
+        _removePendingTx(txId);
+        emit TransactionCancelled(txId, msg.sender);
     }
 
     /// @notice Executes an approver-approved transaction (direct payout or escrow funding)

@@ -20,25 +20,25 @@ interface ThemeOption {
 
 const THEME_OPTIONS: ThemeOption[] = [
   {
-    key: 'system',
-    title: 'System Default',
-    subtitle: 'Automatically matches your device light/dark appearance',
-    icon: 'phone-portrait-outline',
-    iconColor: '#38bdf8',
-  },
-  {
     key: 'light',
     title: 'Light Mode',
-    subtitle: 'Crisp, clean high-contrast daytime interface',
+    subtitle: 'Crisp Overtake white canvas with deep forest anchors',
     icon: 'sunny-outline',
-    iconColor: '#f59e0b',
+    iconColor: '#122020',
   },
   {
     key: 'dark',
     title: 'Dark Mode',
-    subtitle: 'Cyberpunk dark interface with neon accents',
+    subtitle: 'Obsidian dark canvas with electric lime accents',
     icon: 'moon-outline',
-    iconColor: '#c084fc',
+    iconColor: '#9efc65',
+  },
+  {
+    key: 'system',
+    title: 'System Default',
+    subtitle: 'Automatically matches your device appearance',
+    icon: 'phone-portrait-outline',
+    iconColor: '#fde589',
   },
 ];
 
@@ -65,22 +65,22 @@ export default function ThemeSelectorModal({ visible, onClose }: ThemeSelectorMo
       >
         <View 
           style={{ 
-            backgroundColor: colors.surface,
+            backgroundColor: colors.card,
             borderColor: colors.border,
           }}
-          className="w-full max-w-sm border rounded-3xl p-6 shadow-2xl"
+          className="w-full max-w-sm border rounded-[28px] p-6 shadow-2xl"
         >
           {/* Header */}
           <View className="flex-row items-center justify-between mb-5">
             <View className="flex-row items-center gap-2.5">
               <View 
                 style={{ 
-                  backgroundColor: colors.primaryMuted,
+                  backgroundColor: colors.anchorDark,
                   borderColor: colors.border,
                 }}
-                className="w-9 h-9 rounded-xl items-center justify-center border"
+                className="w-10 h-10 rounded-xl items-center justify-center border"
               >
-                <Ionicons name="color-palette-outline" size={20} color={colors.primary} />
+                <Ionicons name="color-palette-outline" size={20} color={colors.accentLime} />
               </View>
               <Text 
                 style={{ color: colors.textPrimary }}
@@ -95,8 +95,8 @@ export default function ThemeSelectorModal({ visible, onClose }: ThemeSelectorMo
                 triggerLightHaptic();
                 onClose();
               }}
-              style={{ backgroundColor: colors.cardGlass }}
-              className="w-8 h-8 rounded-full items-center justify-center"
+              style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+              className="w-8 h-8 rounded-full items-center justify-center border"
             >
               <Ionicons name="close" size={18} color={colors.textSecondary} />
             </TouchableOpacity>
@@ -106,6 +106,12 @@ export default function ThemeSelectorModal({ visible, onClose }: ThemeSelectorMo
           <View className="space-y-3 mb-6">
             {THEME_OPTIONS.map((opt) => {
               const isSelected = themeMode === opt.key;
+              const iconBg =
+                opt.key === 'light'
+                  ? '#fde589'
+                  : opt.key === 'dark'
+                  ? '#122020'
+                  : '#122020';
 
               return (
                 <TouchableOpacity
@@ -113,21 +119,21 @@ export default function ThemeSelectorModal({ visible, onClose }: ThemeSelectorMo
                   onPress={() => handleSelect(opt.key)}
                   activeOpacity={0.7}
                   style={{
-                    backgroundColor: isSelected ? colors.primaryMuted : colors.cardGlass,
-                    borderColor: isSelected ? colors.primary : colors.borderSubtle,
+                    backgroundColor: isSelected ? colors.surface : colors.card,
+                    borderColor: isSelected ? colors.primary : colors.border,
                   }}
                   className="flex-row items-center justify-between p-4 rounded-2xl border mb-2.5"
                 >
                   <View className="flex-row items-center flex-1 mr-3">
                     <View 
-                      style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.05)' }}
+                      style={{ backgroundColor: iconBg }}
                       className="w-10 h-10 rounded-xl items-center justify-center mr-3"
                     >
                       <Ionicons name={opt.icon} size={20} color={opt.iconColor} />
                     </View>
                     <View className="flex-1">
                       <Text 
-                        style={{ color: isSelected ? colors.primary : colors.textPrimary }}
+                        style={{ color: colors.textPrimary }}
                         className="font-bold text-sm mb-0.5"
                       >
                         {opt.title}
@@ -150,7 +156,10 @@ export default function ThemeSelectorModal({ visible, onClose }: ThemeSelectorMo
                     className="w-5 h-5 rounded-full border-2 items-center justify-center"
                   >
                     {isSelected && (
-                      <View className="w-2 h-2 rounded-full bg-white" />
+                      <View
+                        style={{ backgroundColor: colors.textInverse }}
+                        className="w-2 h-2 rounded-full"
+                      />
                     )}
                   </View>
                 </TouchableOpacity>
@@ -165,13 +174,12 @@ export default function ThemeSelectorModal({ visible, onClose }: ThemeSelectorMo
               onClose();
             }}
             style={{ 
-              backgroundColor: colors.cardGlass,
-              borderColor: colors.border,
+              backgroundColor: colors.primary,
             }}
-            className="py-3.5 rounded-2xl border items-center justify-center"
+            className="py-3.5 rounded-full items-center justify-center"
           >
             <Text 
-              style={{ color: colors.textPrimary }}
+              style={{ color: colors.textInverse }}
               className="font-bold text-sm"
             >
               Done

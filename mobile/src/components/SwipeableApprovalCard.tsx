@@ -29,11 +29,18 @@ function SwipeableApprovalCard({
 }: SwipeableApprovalCardProps) {
   const { colors } = useTheme();
   const pan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  const disabledRef = useRef(disabled);
+  const approveRef = useRef(onSwipeApprove);
+  const rejectRef = useRef(onSwipeReject);
+
+  disabledRef.current = disabled;
+  approveRef.current = onSwipeApprove;
+  rejectRef.current = onSwipeReject;
 
   const panResponder = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, gestureState) => {
-        if (disabled) return false;
+        if (disabledRef.current) return false;
         return Math.abs(gestureState.dx) > 15 && Math.abs(gestureState.dy) < 15;
       },
       onPanResponderMove: (_, gestureState) => {
@@ -46,14 +53,14 @@ function SwipeableApprovalCard({
             toValue: { x: 0, y: 0 },
             useNativeDriver: true,
           }).start();
-          onSwipeApprove();
+          approveRef.current();
         } else if (gestureState.dx < -SWIPE_THRESHOLD) {
           triggerLightHaptic();
           Animated.spring(pan, {
             toValue: { x: 0, y: 0 },
             useNativeDriver: true,
           }).start();
-          onSwipeReject();
+          rejectRef.current();
         } else {
           Animated.spring(pan, {
             toValue: { x: 0, y: 0 },

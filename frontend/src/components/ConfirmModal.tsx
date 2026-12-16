@@ -31,59 +31,56 @@ export default function ConfirmModal({
 
   return (
     <Portal>
-      <div 
-        className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-fade-in"
+      <div
+        className="fixed inset-0 z-[99999] flex items-center justify-center p-4 ot-modal-backdrop animate-fade-in"
         onClick={(e) => {
           if (e.target === e.currentTarget && !isLoading) onCancel();
         }}
       >
-        <div className="relative bg-[#121215] border border-zinc-800 rounded-2xl shadow-2xl w-full max-w-sm p-6 text-center animate-in zoom-in-95 duration-200">
-          {/* Close icon */}
+        <div className="relative ot-modal-card w-full max-w-sm p-6 text-center">
           <button
+            type="button"
             onClick={onCancel}
             disabled={isLoading}
-            className="absolute top-4 right-4 text-zinc-500 hover:text-white p-1 rounded-lg hover:bg-zinc-850 transition-colors cursor-pointer"
+            className="absolute top-4 right-4 w-8 h-8 rounded-full inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
             aria-label="Close"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
 
-          {/* Icon Badge */}
           <div className="mx-auto flex items-center justify-center w-12 h-12 rounded-2xl mb-4">
             {variant === "danger" ? (
-              <div className="w-full h-full rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
-                <Trash2 className="w-5 h-5" />
+              <div className="w-full h-full rounded-2xl bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-600 dark:text-rose-400">
+                <Trash2 className="w-5 h-5" aria-hidden="true" />
               </div>
             ) : variant === "warning" ? (
-              <div className="w-full h-full rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                <AlertTriangle className="w-5 h-5" />
+              <div className="w-full h-full rounded-2xl bg-[#fde589] flex items-center justify-center text-[#0b0b0c]">
+                <AlertTriangle className="w-5 h-5" aria-hidden="true" />
               </div>
             ) : variant === "success" ? (
-              <div className="w-full h-full rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                <CheckCircle2 className="w-5 h-5" />
+              <div className="w-full h-full rounded-2xl bg-[#9efc65] flex items-center justify-center text-[#0b0b0c]">
+                <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
               </div>
             ) : (
-              <div className="w-full h-full rounded-2xl bg-zinc-900 border border-zinc-700 flex items-center justify-center text-zinc-300">
-                <Info className="w-5 h-5" />
+              <div className="w-full h-full rounded-2xl bg-[#122020] text-[#9efc65] flex items-center justify-center">
+                <Info className="w-5 h-5" aria-hidden="true" />
               </div>
             )}
           </div>
 
-          {/* Title & Message */}
-          <h3 className="text-base font-bold text-white tracking-tight mb-1.5">
+          <h3 className="font-display text-base font-semibold text-[var(--color-text)] tracking-[-0.02em] mb-1.5">
             {title}
           </h3>
-          <p className="text-xs text-zinc-400 leading-relaxed mb-6 px-1">
+          <p className="text-sm text-[var(--color-text-muted)] leading-relaxed mb-6 px-1">
             {message}
           </p>
 
-          {/* Action Buttons */}
           <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={onCancel}
               disabled={isLoading}
-              className="flex-1 py-2 px-3.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+              className="ot-btn-secondary flex-1"
             >
               {cancelText}
             </button>
@@ -91,14 +88,14 @@ export default function ConfirmModal({
               type="button"
               onClick={onConfirm}
               disabled={isLoading}
-              className={`flex-1 py-2 px-3.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-2.5 px-4 rounded-full font-display text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 ${
                 variant === "danger"
-                  ? "bg-rose-600 hover:bg-rose-500 text-white shadow-xs"
+                  ? "bg-rose-600 hover:bg-rose-700 text-white"
                   : variant === "warning"
-                  ? "bg-amber-600 hover:bg-amber-500 text-white shadow-xs"
+                  ? "bg-[#fde589] hover:bg-[#f8c74a] text-[#0b0b0c]"
                   : variant === "success"
-                  ? "bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs"
-                  : "bg-white hover:bg-zinc-200 text-zinc-950 font-semibold shadow-xs"
+                  ? "bg-[#9efc65] hover:bg-[#b1ff80] text-[#0b0b0c]"
+                  : "bg-[var(--color-primary)] text-[var(--color-primary-fg)] hover:opacity-90"
               }`}
             >
               {isLoading ? "Processing..." : confirmText}

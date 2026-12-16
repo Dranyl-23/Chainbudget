@@ -99,11 +99,9 @@ router.get("/providers", authenticate, (req, res) => {
   res.json(getAiProvidersStatus());
 });
 
-// L-04: Enforce dedicated rate limit across all AI inference endpoints
-router.use(["/analyze-proposal", "/scan-receipt", "/forecast"], aiRateLimiter);
-
+// L-04: Enforce dedicated per-user rate limit across all AI inference endpoints (applied AFTER authenticate)
 // ── 1. AI Proposal Analyzer ───────────────────────────────────────────────────
-router.post("/analyze-proposal", authenticate, async (req, res) => {
+router.post("/analyze-proposal", authenticate, aiRateLimiter, async (req, res) => {
   try {
     const { title, description, amount, currentBudget } = req.body;
     
@@ -194,7 +192,7 @@ router.post("/analyze-proposal", authenticate, async (req, res) => {
 });
 
 // ── 2. AI Smart Receipt Scanner ───────────────────────────────────────────────
-router.post("/scan-receipt", authenticate, upload.single("receipt"), async (req, res) => {
+router.post("/scan-receipt", authenticate, aiRateLimiter, upload.single("receipt"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "No receipt image uploaded" });
@@ -253,7 +251,7 @@ router.post("/scan-receipt", authenticate, upload.single("receipt"), async (req,
 
 // ── 3. AI Financial Forecaster ────────────────────────────────────────────────
 // H-07: Enforce organization membership before exposing financial aggregates
-router.get("/forecast", authenticate, requireRole(4), async (req, res) => {
+router.get("/forecast", authenticate, aiRateLimiter, requireRole(4), async (req, res) => {
   try {
     const { orgId } = req.query;
     if (!orgId) return res.status(400).json({ error: "orgId is required" });

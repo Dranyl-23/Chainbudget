@@ -12,14 +12,19 @@ import {
   View, Text, TextInput, TouchableOpacity, ActivityIndicator,
   Alert, ScrollView, StyleSheet, KeyboardAvoidingView, Platform,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ethers } from 'ethers';
 import { restoreWalletFromPhrase, validateMnemonic } from '../lib/wallet';
 import { getWalletAddress, hasWallet } from '../lib/secureStorage';
+import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 
 export default function RestoreWalletScreen({ navigation }: any) {
   const { login } = useAuth();
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const [phrase, setPhrase] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -29,18 +34,23 @@ export default function RestoreWalletScreen({ navigation }: any) {
   const performRestore = async (overwriteExisting: boolean) => {
     setIsLoading(true);
     try {
-      // Re-derive the wallet from the phrase and persist to SecureStore
-      const { address } = await restoreWalletFromPhrase(phrase, { overwriteExisting });
+      // C-18: Derive address in memory and verify registration BEFORE overwriting SecureStore keys
+      const derived = ethers.HDNodeWallet.fromPhrase(phrase.trim(), undefined, "m/44'/60'/0'/0/0");
+      const derivedAddress = ethers.getAddress(derived.address);
+      await api.get(`/auth/nonce/${encodeURIComponent(derivedAddress)}`);
 
-      // Authenticate with the backend using the restored wallet
+      // Account exists on backend — now persist keys to SecureStore and complete login
+      const { address } = await restoreWalletFromPhrase(phrase, { overwriteExisting });
       await login(address);
       // Success — AuthContext will update user and App.tsx will render the main navigator
     } catch (err: any) {
-      const msg = err.message || 'Restore failed. Please check your recovery phrase.';
-      if (msg.includes('not registered')) {
+      const serverMsg = String(err?.response?.data?.error || '');
+      const status = err?.response?.status;
+      const msg = serverMsg || err?.message || 'Restore failed. Please check your recovery phrase.';
+      if (status === 404 || msg.toLowerCase().includes('not registered')) {
         Alert.alert(
           'Wallet Not Found',
-          'This recovery phrase is not linked to any ChainBudget account. Make sure you are using the correct phrase.',
+          'This recovery phrase is not linked to any ChainBudget account. Your existing device keys were left untouched.',
         );
       } else if (msg.includes('Invalid recovery phrase')) {
         Alert.alert('Invalid Phrase', msg);
@@ -84,127 +94,160 @@ export default function RestoreWalletScreen({ navigation }: any) {
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={{ flex: 1 }}
+      behavior="padding"
+      keyboardVerticalOffset={0}
+      style={{ flex: 1, backgroundColor: colors.background }}
     >
-      <LinearGradient colors={['#09090b', '#0d0d12']} style={{ flex: 1 }}>
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingTop: Math.max(insets.top, 16) + 20, paddingBottom: Math.max(insets.bottom, 20) + 24 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <View style={[styles.iconWrap, { backgroundColor: colors.anchorDark }]}>
+            <Ionicons name="key-outline" size={28} color={colors.accentLime} />
+          </View>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Restore Account</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+            Enter your 12-word recovery phrase to restore access to your account on this device.
+          </Text>
+        </View>
+
+        {/* Phrase input card */}
+        <View
+          style={[
+            styles.inputGroup,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: 1,
+              borderRadius: 24,
+              padding: 18,
+            },
+          ]}
         >
-          {/* Header */}
-          <View style={styles.header}>
-            <Text style={styles.title}>Restore Account</Text>
-            <Text style={styles.subtitle}>
-              Enter your 12-word recovery phrase to restore access to your account on this device.
-            </Text>
-          </View>
+          <Text style={[styles.label, { color: colors.textSecondary }]}>Recovery Phrase</Text>
+          <TextInput
+            value={phrase}
+            onChangeText={setPhrase}
+            placeholder="word1 word2 word3 … word12"
+            placeholderTextColor={colors.inputPlaceholder}
+            style={[
+              styles.phraseInput,
+              {
+                backgroundColor: colors.inputBackground,
+                borderColor: colors.inputBorder,
+                color: colors.textPrimary,
+              },
+            ]}
+            multiline
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            textAlignVertical="top"
+          />
 
-
-          {/* Phrase input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Recovery Phrase</Text>
-            <TextInput
-              value={phrase}
-              onChangeText={setPhrase}
-              placeholder="word1 word2 word3 … word12"
-              placeholderTextColor="#555"
-              style={styles.phraseInput}
-              multiline
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              textAlignVertical="top"
-            />
-
-            {/* Word count indicator */}
-            <View style={styles.wordCountRow}>
-              <Text style={[
+          {/* Word count indicator */}
+          <View style={styles.wordCountRow}>
+            <Text
+              style={[
                 styles.wordCount,
-                wordCount === 12 ? styles.wordCountOk : styles.wordCountWarn,
-              ]}>
-                {wordCount}/12 words
-              </Text>
-              {isValid && <Ionicons name="checkmark-circle" size={16} color="#34d399" />}
-            </View>
-          </View>
-
-          {/* Restore button */}
-          <TouchableOpacity
-            style={[(!isValid || isLoading) && styles.restoreBtnDisabled]}
-            onPress={handleRestore}
-            disabled={!isValid || isLoading}
-            activeOpacity={0.85}
-          >
-            <LinearGradient
-              colors={['#4F46E5', '#7C3AED']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.restoreBtn}
+                { color: wordCount === 12 ? colors.success : colors.textMuted },
+              ]}
             >
-              {isLoading ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                  <Ionicons name="lock-open-outline" size={20} color="#fff" style={{ marginRight: 8 }} />
-                  <Text style={styles.restoreBtnText}>Restore Account</Text>
-                </View>
-              )}
-            </LinearGradient>
-          </TouchableOpacity>
+              {wordCount}/12 words
+            </Text>
+            {isValid && <Ionicons name="checkmark-circle" size={16} color={colors.success} />}
+          </View>
+        </View>
 
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>← Back</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </LinearGradient>
+        {/* Restore button */}
+        <TouchableOpacity
+          style={[
+            styles.restoreBtn,
+            { backgroundColor: isDark ? colors.accentLime : colors.anchorDark },
+            (!isValid || isLoading) && styles.restoreBtnDisabled,
+          ]}
+          onPress={handleRestore}
+          disabled={!isValid || isLoading}
+          activeOpacity={0.85}
+        >
+          {isLoading ? (
+            <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
+          ) : (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons
+                name="lock-open-outline"
+                size={20}
+                color={isDark ? '#0b0b0c' : colors.accentLime}
+                style={{ marginRight: 8 }}
+              />
+              <Text style={[styles.restoreBtnText, { color: isDark ? '#0b0b0c' : colors.accentLime }]}>
+                Restore Account
+              </Text>
+            </View>
+          )}
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+          <Text style={[styles.backBtnText, { color: colors.textSecondary }]}>← Back</Text>
+        </TouchableOpacity>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, paddingHorizontal: 28, paddingTop: 60, paddingBottom: 40 },
+  scroll: { flexGrow: 1, paddingHorizontal: 24 },
   header: { alignItems: 'center', marginBottom: 24 },
   iconWrap: {
-    width: 68, height: 68, borderRadius: 20,
-    backgroundColor: 'rgba(56,189,248,0.1)',
-    borderWidth: 1, borderColor: 'rgba(56,189,248,0.25)',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 16,
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
   },
-  title: { fontSize: 26, fontWeight: '800', color: '#fff', marginBottom: 10, textAlign: 'center' },
-  subtitle: { fontSize: 14, color: 'rgba(255,255,255,0.5)', textAlign: 'center', lineHeight: 22 },
-  warningBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: 'rgba(251,191,36,0.07)',
-    borderWidth: 1, borderColor: 'rgba(251,191,36,0.2)',
-    borderRadius: 14, padding: 14, marginBottom: 28,
-  },
-  warningText: { flex: 1, fontSize: 13, color: 'rgba(251,191,36,0.9)', lineHeight: 20 },
-  inputGroup: { marginBottom: 28 },
+  title: { fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginBottom: 8, textAlign: 'center' },
+  subtitle: { fontSize: 14, textAlign: 'center', lineHeight: 21 },
+  inputGroup: { marginBottom: 24 },
   label: {
-    color: 'rgba(255,255,255,0.6)', fontSize: 12, fontWeight: '700',
-    textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8,
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: 8,
   },
   phraseInput: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 14, padding: 16, color: '#fff',
-    fontSize: 15, fontFamily: 'monospace', minHeight: 120,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 16,
+    fontSize: 15,
+    fontFamily: 'monospace',
+    minHeight: 120,
   },
   wordCountRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
   },
-  wordCount: { fontSize: 13, fontWeight: '600' },
-  wordCountOk: { color: '#34d399' },
-  wordCountWarn: { color: 'rgba(255,255,255,0.4)' },
+  wordCount: { fontSize: 13, fontWeight: '700' },
   restoreBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 10, backgroundColor: '#38bdf8', paddingVertical: 16,
-    borderRadius: 16, marginBottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingVertical: 16,
+    borderRadius: 999,
+    marginBottom: 14,
   },
-  restoreBtnDisabled: { opacity: 0.35 },
-  restoreBtnText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  restoreBtnDisabled: { opacity: 0.4 },
+  restoreBtnText: { fontWeight: '800', fontSize: 16 },
   backBtn: { alignItems: 'center', paddingVertical: 8 },
-  backBtnText: { color: 'rgba(255,255,255,0.4)', fontSize: 14 },
+  backBtnText: { fontSize: 14, fontWeight: '600' },
 });

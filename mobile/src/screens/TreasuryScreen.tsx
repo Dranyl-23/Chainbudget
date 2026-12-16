@@ -5,24 +5,31 @@
  */
 import React, { useEffect, useState, useRef } from 'react';
 import {
-  View, Text, ScrollView, TouchableOpacity,
+  View, Text, TouchableOpacity,
   TextInput, ActivityIndicator, Alert, RefreshControl, Image,
-  Modal, Animated,
+  Modal, Animated, KeyboardAvoidingView, Platform,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useRoute } from '@react-navigation/native';
 import { ethers } from 'ethers';
-import api from '../lib/api';
+import api, { resolveBackendAssetUrl } from '../lib/api';
+import { PROTOCOL_CONFIG } from '../config/contracts';
 import { useAuth } from '../context/AuthContext';
 import { useOrg } from '../context/OrgContext';
 import { useTheme } from '../context/ThemeContext';
 import { triggerSuccessHaptic, triggerErrorHaptic, triggerLightHaptic } from '../lib/biometrics';
 
-const AMOY_RPC = 'https://polygon-amoy.gateway.tenderly.co';
+const AMOY_RPC_FALLBACKS = [
+  PROTOCOL_CONFIG.network.rpcUrl,
+  'https://rpc-amoy.polygon.technology',
+  'https://polygon-amoy-bor-rpc.publicnode.com',
+];
 
 export default function TreasuryScreen() {
+  const insets = useSafeAreaInsets();
   const route = useRoute<any>();
   const { user, refreshUser } = useAuth();
   const { activeOrgId, refreshOrgs } = useOrg();
@@ -99,10 +106,18 @@ export default function TreasuryScreen() {
     if (!contractAddr || !contractAddr.startsWith('0x')) return;
     setLoadingBalance(true);
     try {
-      const provider = new ethers.JsonRpcProvider(AMOY_RPC, 80002, { staticNetwork: true });
-      const bal = await provider.getBalance(contractAddr);
-      setChainBalance(ethers.formatEther(bal));
-    } catch {
+      for (const rpcUrl of AMOY_RPC_FALLBACKS) {
+        try {
+          const provider = new ethers.JsonRpcProvider(rpcUrl, PROTOCOL_CONFIG.network.chainId, {
+            staticNetwork: true,
+          });
+          const bal = await provider.getBalance(contractAddr);
+          setChainBalance(ethers.formatEther(bal));
+          return;
+        } catch {
+          // Try next healthy Amoy RPC
+        }
+      }
       setChainBalance(null);
     } finally {
       setLoadingBalance(false);
@@ -251,45 +266,81 @@ export default function TreasuryScreen() {
   const contractAddr = org?.treasuryContractAddress || org?.contractAddress;
 
   return (
-    <ScrollView
+    <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
-      showsVerticalScrollIndicator={false}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh}
-          tintColor={colors.primary} colors={[colors.primary]} />
-      }
+      behavior="padding"
+      keyboardVerticalOffset={Math.max(insets.top, 12) + 57}
     >
-      {/* Live Balance Card */}
+      <KeyboardAwareScrollView
+        style={{ flex: 1, backgroundColor: colors.background }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 80 }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        enableOnAndroid={true}
+        enableAutomaticScroll={true}
+        extraScrollHeight={Platform.OS === 'android' ? 120 : 60}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh}
+            tintColor={colors.primary} colors={[colors.primary]} />
+        }
+      >
+      {/* Live Balance Card (Overtake Anchor Vault Card) */}
       <View style={{
-        backgroundColor: colors.surface, borderColor: colors.border,
-        borderWidth: 1, borderRadius: 24, padding: 20, marginBottom: 20,
+        backgroundColor: colors.anchorDark,
+        borderColor: 'rgba(158, 252, 101, 0.22)',
+        borderWidth: 1,
+        borderRadius: 28,
+        padding: 22,
+        marginBottom: 22,
       }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <Text style={{ color: colors.textMuted, fontSize: 12, fontWeight: '700', textTransform: 'uppercase' }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <Text style={{ color: '#b7bcbc', fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1 }}>
             Live Treasury Balance
           </Text>
-          <TouchableOpacity onPress={() => contractAddr && fetchChainBalance(contractAddr)}>
-            <Ionicons name="refresh-outline" size={18} color={colors.primary} />
+          <TouchableOpacity
+            onPress={() => contractAddr && fetchChainBalance(contractAddr)}
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 999,
+              backgroundColor: colors.anchorDarkMuted,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="refresh-outline" size={16} color={colors.accentLime} />
           </TouchableOpacity>
         </View>
 
         {loadingBalance ? (
-          <ActivityIndicator color={colors.primary} />
+          <ActivityIndicator color={colors.accentLime} />
         ) : chainBalance !== null ? (
-          <Text style={{ color: colors.primary, fontSize: 28, fontWeight: '800' }}>
+          <Text style={{ color: colors.accentLime, fontSize: 32, fontWeight: '900' }}>
             {parseFloat(chainBalance).toFixed(4)} POL
           </Text>
         ) : (
-          <Text style={{ color: colors.textMuted, fontSize: 14 }}>
+          <Text style={{ color: '#b7bcbc', fontSize: 14 }}>
             {contractAddr ? 'Unable to fetch balance' : 'No contract linked'}
           </Text>
         )}
 
         {contractAddr && (
-          <Text style={{ color: colors.textMuted, fontSize: 11, marginTop: 8, fontFamily: 'monospace' }}>
-            {contractAddr.slice(0, 10)}...{contractAddr.slice(-8)}
-          </Text>
+          <View
+            style={{
+              marginTop: 12,
+              alignSelf: 'flex-start',
+              backgroundColor: colors.anchorDarkMuted,
+              borderColor: 'rgba(255, 255, 255, 0.10)',
+              borderWidth: 1,
+              borderRadius: 999,
+              paddingHorizontal: 12,
+              paddingVertical: 5,
+            }}
+          >
+            <Text style={{ color: '#ffffff', fontSize: 11, fontFamily: 'monospace', fontWeight: '600' }}>
+              {contractAddr.slice(0, 10)}...{contractAddr.slice(-8)}
+            </Text>
+          </View>
         )}
       </View>
 
@@ -330,9 +381,9 @@ export default function TreasuryScreen() {
         >
           {uploadingLogo ? (
             <ActivityIndicator size="small" color={colors.primary} />
-          ) : org?.logoUrl ? (
+          ) : resolveBackendAssetUrl(org?.logoUrl) ? (
             <Image
-              source={{ uri: org.logoUrl }}
+              source={{ uri: resolveBackendAssetUrl(org?.logoUrl)! }}
               style={{ width: '100%', height: '100%' }}
               resizeMode="cover"
             />
@@ -356,7 +407,7 @@ export default function TreasuryScreen() {
                 borderColor: colors.surface,
               }}
             >
-              <Ionicons name="camera" size={10} color="#FFFFFF" />
+              <Ionicons name="camera" size={10} color={colors.textInverse} />
             </View>
           )}
         </TouchableOpacity>
@@ -445,17 +496,20 @@ export default function TreasuryScreen() {
       <TouchableOpacity
         onPress={handleSave}
         disabled={saving}
+        activeOpacity={0.85}
         style={{
-          backgroundColor: colors.primary, padding: 16,
-          borderRadius: 16, alignItems: 'center',
+          backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+          padding: 16,
+          borderRadius: 999,
+          alignItems: 'center',
         }}
       >
         {saving
-          ? <ActivityIndicator color="#fff" />
+          ? <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
           : (
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Ionicons name="save-outline" size={18} color="#fff" style={{ marginRight: 8 }} />
-              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>Save Changes</Text>
+              <Ionicons name="save-outline" size={18} color={isDark ? '#0b0b0c' : colors.accentLime} style={{ marginRight: 8 }} />
+              <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 16 }}>Save Changes</Text>
             </View>
           )
         }
@@ -472,7 +526,7 @@ export default function TreasuryScreen() {
         <View
           style={{
             flex: 1,
-            backgroundColor: 'rgba(0, 0, 0, 0.75)',
+            backgroundColor: colors.modalBackdrop,
             alignItems: 'center',
             justifyContent: 'center',
             padding: 24,
@@ -481,19 +535,14 @@ export default function TreasuryScreen() {
           <Animated.View
             style={{
               transform: [{ scale: emblemScaleAnim }],
-              backgroundColor: isDark ? '#13121d' : '#ffffff',
+              backgroundColor: colors.card,
               borderColor: colors.border,
-              borderWidth: 1.5,
+              borderWidth: 1,
               borderRadius: 28,
               padding: 24,
               width: '100%',
               maxWidth: 340,
               alignItems: 'center',
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 10 },
-              shadowOpacity: 0.35,
-              shadowRadius: 20,
-              elevation: 10,
             }}
           >
             {/* Glowing Pulse Ring + Emblem Avatar */}
@@ -504,9 +553,9 @@ export default function TreasuryScreen() {
                   width: 96,
                   height: 96,
                   borderRadius: 48,
-                  backgroundColor: colors.successBg || 'rgba(34, 197, 94, 0.15)',
+                  backgroundColor: colors.successBg,
                   borderWidth: 1.5,
-                  borderColor: colors.successBorder || 'rgba(34, 197, 94, 0.3)',
+                  borderColor: colors.successBorder,
                   transform: [{ scale: emblemPulseAnim }],
                 }}
               />
@@ -515,18 +564,13 @@ export default function TreasuryScreen() {
                   width: 76,
                   height: 76,
                   borderRadius: 26,
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
-                  borderColor: '#10B981',
-                  borderWidth: 2.5,
+                  backgroundColor: colors.anchorDark,
+                  borderColor: colors.accentLime,
+                  borderWidth: 2,
                   alignItems: 'center',
                   justifyContent: 'center',
                   overflow: 'hidden',
                   position: 'relative',
-                  shadowColor: '#10B981',
-                  shadowOffset: { width: 0, height: 4 },
-                  shadowOpacity: 0.3,
-                  shadowRadius: 10,
-                  elevation: 6,
                 }}
               >
                 {uploadedEmblemUrl || org?.logoUrl ? (
@@ -536,27 +580,27 @@ export default function TreasuryScreen() {
                     resizeMode="cover"
                   />
                 ) : (
-                  <Ionicons name="business" size={36} color="#10B981" />
+                  <Ionicons name="business" size={34} color={colors.accentLime} />
                 )}
               </View>
 
-              {/* Success Green Check Badge */}
+              {/* Success Lime Check Badge */}
               <View
                 style={{
                   position: 'absolute',
                   bottom: -4,
                   right: -4,
-                  backgroundColor: '#10B981',
+                  backgroundColor: colors.anchorDark,
                   width: 26,
                   height: 26,
                   borderRadius: 13,
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderWidth: 2,
-                  borderColor: isDark ? '#13121d' : '#ffffff',
+                  borderColor: colors.card,
                 }}
               >
-                <Ionicons name="checkmark" size={16} color="#ffffff" />
+                <Ionicons name="checkmark" size={15} color={colors.accentLime} />
               </View>
             </View>
 
@@ -575,18 +619,16 @@ export default function TreasuryScreen() {
 
             <View
               style={{
-                backgroundColor: colors.primaryMuted,
-                borderColor: colors.primary + '30',
-                borderWidth: 1,
+                backgroundColor: colors.anchorDark,
                 paddingHorizontal: 12,
-                paddingVertical: 3,
-                borderRadius: 12,
+                paddingVertical: 4,
+                borderRadius: 999,
                 marginBottom: 14,
               }}
             >
               <Text
                 style={{
-                  color: colors.primary,
+                  color: colors.accentLime,
                   fontSize: 12,
                   fontWeight: '800',
                 }}
@@ -616,30 +658,26 @@ export default function TreasuryScreen() {
                 setShowEmblemSuccessModal(false);
               }}
               activeOpacity={0.85}
-              style={{ width: '100%' }}
+              style={{
+                width: '100%',
+                borderRadius: 999,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                paddingVertical: 15,
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexDirection: 'row',
+                gap: 8,
+              }}
             >
-              <LinearGradient
-                colors={['#10B981', '#059669']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{
-                  borderRadius: 16,
-                  paddingVertical: 14,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexDirection: 'row',
-                  gap: 8,
-                }}
-              >
-                <Ionicons name="checkmark-circle" size={18} color="#ffffff" />
-                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 15 }}>
-                  Done & Synchronized
-                </Text>
-              </LinearGradient>
+              <Ionicons name="checkmark-circle" size={18} color={isDark ? '#0b0b0c' : colors.accentLime} />
+              <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 15 }}>
+                Done & Synchronized
+              </Text>
             </TouchableOpacity>
           </Animated.View>
         </View>
       </Modal>
-    </ScrollView>
+      </KeyboardAwareScrollView>
+    </KeyboardAvoidingView>
   );
 }

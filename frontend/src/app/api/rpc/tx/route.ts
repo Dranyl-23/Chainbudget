@@ -78,8 +78,9 @@ export async function GET(req: NextRequest) {
       }
 
       let gasFeeInMatic = "0";
-      if (receipt.gasUsed && tx?.gasPrice) {
-        const feeWei = receipt.gasUsed * tx.gasPrice;
+      const effectiveGasPrice = receipt.gasPrice ?? tx?.gasPrice;
+      if (receipt.gasUsed && effectiveGasPrice) {
+        const feeWei = receipt.gasUsed * effectiveGasPrice;
         gasFeeInMatic = ethers.formatEther(feeWei);
       }
 

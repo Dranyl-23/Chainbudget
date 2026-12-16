@@ -28,21 +28,21 @@ import { useToast } from '../context/ToastContext';
 import { triggerLightHaptic, triggerSuccessHaptic } from '../lib/biometrics';
 
 const ORG_TYPE_MAP: Record<string, { label: string; icon: any; color: string }> = {
-  student_org: { label: 'Student Org', icon: 'school-outline', color: '#C084FC' },
-  barangay: { label: 'Barangay LGU', icon: 'business-outline', color: '#38BDF8' },
-  homeowners_association: { label: 'Homeowners (HOA)', icon: 'key-outline', color: '#F59E0B' },
-  ngo: { label: 'Non-Profit / NGO', icon: 'heart-outline', color: '#F43F5E' },
-  cooperative: { label: 'Cooperative', icon: 'people-outline', color: '#10B981' },
-  church: { label: 'Church / Religious', icon: 'home-outline', color: '#818CF8' },
-  sports_club: { label: 'Sports & Club', icon: 'trophy-outline', color: '#E11D48' },
-  startup: { label: 'Startup & Company', icon: 'rocket-outline', color: '#06B6D4' },
-  family: { label: 'Family / Estate', icon: 'people-circle-outline', color: '#84CC16' },
-  fundraising: { label: 'Fundraising Campaign', icon: 'gift-outline', color: '#EC4899' },
+  student_org: { label: 'Student Org', icon: 'school-outline', color: '#9efc65' },
+  barangay: { label: 'Barangay LGU', icon: 'business-outline', color: '#fde589' },
+  homeowners_association: { label: 'Homeowners (HOA)', icon: 'key-outline', color: '#fde589' },
+  ngo: { label: 'Non-Profit / NGO', icon: 'heart-outline', color: '#ffbcfc' },
+  cooperative: { label: 'Cooperative', icon: 'people-outline', color: '#9efc65' },
+  church: { label: 'Church / Religious', icon: 'home-outline', color: '#ffbcfc' },
+  sports_club: { label: 'Sports & Club', icon: 'trophy-outline', color: '#fde589' },
+  startup: { label: 'Startup & Company', icon: 'rocket-outline', color: '#9efc65' },
+  family: { label: 'Family / Estate', icon: 'people-circle-outline', color: '#9efc65' },
+  fundraising: { label: 'Fundraising Campaign', icon: 'gift-outline', color: '#ffbcfc' },
 };
 
 function getOrgTypeInfo(type?: string) {
-  if (!type) return { label: 'Organization', icon: 'business-outline' as const, color: '#A855F7' };
-  return ORG_TYPE_MAP[type] || { label: type.replace('_', ' '), icon: 'business-outline' as const, color: '#A855F7' };
+  if (!type) return { label: 'Organization', icon: 'business-outline' as const, color: '#9efc65' };
+  return ORG_TYPE_MAP[type] || { label: type.replace('_', ' '), icon: 'business-outline' as const, color: '#9efc65' };
 }
 
 function formatMobileAvatarUrl(uri?: string) {
@@ -208,20 +208,15 @@ export default function PublicOrgDetailScreen() {
           </View>
         ) : (
           <View>
-            {/* ── Organization Hero Profile Card ── */}
+            {/* ── Organization Hero Profile Card (Overtake Anchor Dark) ── */}
             <View
               style={{
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
+                backgroundColor: colors.anchorDark,
+                borderColor: 'rgba(158, 252, 101, 0.22)',
                 borderWidth: 1,
-                borderRadius: 24,
+                borderRadius: 28,
                 padding: 20,
                 marginBottom: 16,
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: isDark ? 0.2 : 0.05,
-                shadowRadius: 6,
-                elevation: 3,
               }}
             >
               <View className="flex-row items-center gap-3.5 mb-3">
@@ -231,8 +226,8 @@ export default function PublicOrgDetailScreen() {
                     width: 58,
                     height: 58,
                     borderRadius: 18,
-                    backgroundColor: typeInfo.color + '20',
-                    borderColor: typeInfo.color + '50',
+                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                    borderColor: 'rgba(158, 252, 101, 0.35)',
                     borderWidth: 1.5,
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -252,7 +247,7 @@ export default function PublicOrgDetailScreen() {
 
                 <View className="flex-1">
                   <Text
-                    style={{ color: colors.textPrimary }}
+                    style={{ color: '#ffffff' }}
                     className="text-lg font-black leading-tight"
                     numberOfLines={2}
                   >
@@ -260,19 +255,19 @@ export default function PublicOrgDetailScreen() {
                   </Text>
                   
                   {/* Category & Private Tags */}
-                  <View className="flex-row items-center gap-2 mt-1 flex-wrap">
+                  <View className="flex-row items-center gap-2 mt-1.5 flex-wrap">
                     <View
                       style={{
-                        backgroundColor: typeInfo.color + '15',
-                        borderColor: typeInfo.color + '30',
+                        backgroundColor: 'rgba(255, 255, 255, 0.10)',
+                        borderColor: 'rgba(255, 255, 255, 0.16)',
                         borderWidth: 1,
-                        paddingHorizontal: 8,
-                        paddingVertical: 2.5,
-                        borderRadius: 10,
+                        paddingHorizontal: 9,
+                        paddingVertical: 3,
+                        borderRadius: 999,
                         alignSelf: 'flex-start',
                       }}
                     >
-                      <Text style={{ color: typeInfo.color, fontSize: 10.5, fontWeight: '700' }}>
+                      <Text style={{ color: typeInfo.color, fontSize: 10.5, fontWeight: '800' }}>
                         {typeInfo.label}
                       </Text>
                     </View>
@@ -280,19 +275,19 @@ export default function PublicOrgDetailScreen() {
                     {org?.verification?.status === 'verified' && (
                       <View
                         style={{
-                          backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                          borderColor: 'rgba(16, 185, 129, 0.4)',
+                          backgroundColor: 'rgba(158, 252, 101, 0.16)',
+                          borderColor: 'rgba(158, 252, 101, 0.4)',
                           borderWidth: 1,
-                          paddingHorizontal: 8,
-                          paddingVertical: 2.5,
-                          borderRadius: 10,
+                          paddingHorizontal: 9,
+                          paddingVertical: 3,
+                          borderRadius: 999,
                           flexDirection: 'row',
                           alignItems: 'center',
                           gap: 3.5,
                         }}
                       >
-                        <Ionicons name="checkmark-circle" size={11} color="#10B981" />
-                        <Text style={{ color: '#10B981', fontSize: 10, fontWeight: '800' }}>
+                        <Ionicons name="checkmark-circle" size={11} color={colors.accentLime} />
+                        <Text style={{ color: colors.accentLime, fontSize: 10, fontWeight: '800' }}>
                           VERIFIED {org?.verification?.tier === 'light' ? '(LIGHT)' : ''}
                         </Text>
                       </View>
@@ -301,19 +296,19 @@ export default function PublicOrgDetailScreen() {
                     {org?.isPrivate && (
                       <View
                         style={{
-                          backgroundColor: 'rgba(192, 132, 252, 0.15)',
-                          borderColor: 'rgba(192, 132, 252, 0.35)',
+                          backgroundColor: 'rgba(255, 188, 252, 0.16)',
+                          borderColor: 'rgba(255, 188, 252, 0.4)',
                           borderWidth: 1,
-                          paddingHorizontal: 8,
-                          paddingVertical: 2.5,
-                          borderRadius: 10,
+                          paddingHorizontal: 9,
+                          paddingVertical: 3,
+                          borderRadius: 999,
                           flexDirection: 'row',
                           alignItems: 'center',
                           gap: 4,
                         }}
                       >
-                        <Ionicons name="lock-closed" size={11} color="#C084FC" />
-                        <Text style={{ color: '#C084FC', fontSize: 10, fontWeight: '800', textTransform: 'uppercase' }}>
+                        <Ionicons name="lock-closed" size={11} color={colors.accentPink} />
+                        <Text style={{ color: colors.accentPink, fontSize: 10, fontWeight: '800', textTransform: 'uppercase' }}>
                           Private
                         </Text>
                       </View>
@@ -324,11 +319,11 @@ export default function PublicOrgDetailScreen() {
 
               {/* Description */}
               {org?.description ? (
-                <Text style={{ color: colors.textSecondary }} className="text-xs leading-5 mb-4">
+                <Text style={{ color: '#b7bcbc' }} className="text-xs leading-5 mb-4">
                   {org.description}
                 </Text>
               ) : (
-                <Text style={{ color: colors.textMuted }} className="text-xs italic mb-4">
+                <Text style={{ color: '#8b8f8f' }} className="text-xs italic mb-4">
                   {org?.isPrivate ? 'Confidential organization on ChainBudget.' : 'Public decentralized autonomous organization on ChainBudget.'}
                 </Text>
               )}
@@ -338,15 +333,15 @@ export default function PublicOrgDetailScreen() {
                 {/* Transparency Metric */}
                 <View
                   style={{
-                    backgroundColor: isDark ? 'rgba(0,0,0,0.35)' : colors.backgroundSecondary,
-                    borderColor: colors.borderSubtle,
+                    backgroundColor: colors.anchorDarkMuted,
+                    borderColor: 'rgba(255, 255, 255, 0.10)',
                     borderWidth: 1,
                   }}
                   className="flex-1 p-3.5 rounded-2xl items-center"
                 >
                   <Text
                     style={{
-                      color: colors.textMuted,
+                      color: '#b7bcbc',
                       fontSize: 9.5,
                       fontWeight: '700',
                       letterSpacing: 0.5,
@@ -356,8 +351,8 @@ export default function PublicOrgDetailScreen() {
                     Transparency
                   </Text>
                   <View className="flex-row items-center gap-1.5 mt-1">
-                    <Ionicons name="shield-checkmark" size={16} color={scoreColor} />
-                    <Text style={{ color: scoreColor, fontWeight: '900', fontSize: 18 }}>
+                    <Ionicons name="shield-checkmark" size={16} color={score >= 80 ? colors.accentLime : colors.accentYellow} />
+                    <Text style={{ color: score >= 80 ? colors.accentLime : colors.accentYellow, fontWeight: '900', fontSize: 18 }}>
                       {score}%
                     </Text>
                   </View>
@@ -366,15 +361,15 @@ export default function PublicOrgDetailScreen() {
                 {/* Network Metric */}
                 <View
                   style={{
-                    backgroundColor: isDark ? 'rgba(0,0,0,0.35)' : colors.backgroundSecondary,
-                    borderColor: colors.borderSubtle,
+                    backgroundColor: colors.anchorDarkMuted,
+                    borderColor: 'rgba(255, 255, 255, 0.10)',
                     borderWidth: 1,
                   }}
                   className="flex-1 p-3.5 rounded-2xl items-center"
                 >
                   <Text
                     style={{
-                      color: colors.textMuted,
+                      color: '#b7bcbc',
                       fontSize: 9.5,
                       fontWeight: '700',
                       letterSpacing: 0.5,
@@ -384,8 +379,8 @@ export default function PublicOrgDetailScreen() {
                     Network
                   </Text>
                   <View className="flex-row items-center gap-1.5 mt-1">
-                    <Ionicons name="globe-outline" size={16} color={colors.accentCyan} />
-                    <Text style={{ color: colors.accentCyan, fontWeight: '800', fontSize: 13 }}>
+                    <Ionicons name="globe-outline" size={16} color={colors.accentLime} />
+                    <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>
                       Polygon Amoy
                     </Text>
                   </View>
@@ -405,11 +400,6 @@ export default function PublicOrgDetailScreen() {
                   alignItems: 'center',
                   marginTop: 4,
                   marginBottom: 24,
-                  shadowColor: '#000',
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: isDark ? 0.2 : 0.05,
-                  shadowRadius: 6,
-                  elevation: 2,
                 }}
               >
                 <View
@@ -417,15 +407,15 @@ export default function PublicOrgDetailScreen() {
                     width: 60,
                     height: 60,
                     borderRadius: 20,
-                    backgroundColor: 'rgba(192, 132, 252, 0.15)',
-                    borderColor: 'rgba(192, 132, 252, 0.35)',
+                    backgroundColor: colors.anchorDark,
+                    borderColor: 'rgba(255, 188, 252, 0.4)',
                     borderWidth: 1.5,
                     alignItems: 'center',
                     justifyContent: 'center',
                     marginBottom: 14,
                   }}
                 >
-                  <Ionicons name="lock-closed" size={28} color="#C084FC" />
+                  <Ionicons name="lock-closed" size={28} color={colors.accentPink} />
                 </View>
 
                 <Text
@@ -442,19 +432,17 @@ export default function PublicOrgDetailScreen() {
 
                 <View
                   style={{
-                    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : colors.backgroundSecondary,
-                    borderColor: colors.borderSubtle,
-                    borderWidth: 1,
-                    paddingHorizontal: 12,
-                    paddingVertical: 6,
-                    borderRadius: 20,
+                    backgroundColor: colors.anchorDark,
+                    paddingHorizontal: 14,
+                    paddingVertical: 7,
+                    borderRadius: 999,
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 6,
                   }}
                 >
-                  <Ionicons name="shield-checkmark" size={14} color="#38BDF8" />
-                  <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '700' }}>
+                  <Ionicons name="shield-checkmark" size={14} color={colors.accentLime} />
+                  <Text style={{ color: colors.accentLime, fontSize: 11, fontWeight: '800' }}>
                     Member Access Only
                   </Text>
                 </View>
@@ -511,16 +499,15 @@ export default function PublicOrgDetailScreen() {
 
                       <TouchableOpacity
                         onPress={() => handleOpenPolygonscan(org.contractAddress, false)}
-                        activeOpacity={0.8}
+                        activeOpacity={0.85}
                         style={{
-                          backgroundColor: colors.primaryMuted,
-                          borderColor: colors.primary + '40',
-                          borderWidth: 1,
+                          backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                          borderRadius: 999,
                         }}
-                        className="flex-row items-center justify-center py-2.5 rounded-xl mt-3 gap-1.5"
+                        className="flex-row items-center justify-center py-3 mt-3 gap-1.5"
                       >
-                        <Ionicons name="open-outline" size={14} color={colors.primary} />
-                        <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>
+                        <Ionicons name="open-outline" size={14} color={isDark ? '#0b0b0c' : colors.accentLime} />
+                        <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontSize: 12, fontWeight: '800' }}>
                           Verify on PolygonScan Explorer
                         </Text>
                       </TouchableOpacity>
@@ -630,15 +617,15 @@ export default function PublicOrgDetailScreen() {
                         {tx.blockchainTxHash && (
                           <TouchableOpacity
                             onPress={() => handleOpenPolygonscan(tx.blockchainTxHash, true)}
-                            activeOpacity={0.7}
+                            activeOpacity={0.75}
                             style={{
-                              backgroundColor: colors.infoBg,
-                              borderColor: colors.infoBorder,
+                              backgroundColor: colors.anchorDark,
+                              borderColor: 'rgba(158, 252, 101, 0.25)',
                               borderWidth: 1,
                               alignSelf: 'flex-start',
-                              paddingHorizontal: 8,
-                              paddingVertical: 4,
-                              borderRadius: 8,
+                              paddingHorizontal: 10,
+                              paddingVertical: 5,
+                              borderRadius: 999,
                               flexDirection: 'row',
                               alignItems: 'center',
                               marginTop: 6,
@@ -647,12 +634,12 @@ export default function PublicOrgDetailScreen() {
                             <Ionicons
                               name="checkmark-circle"
                               size={11}
-                              color={colors.accentBlue}
+                              color={colors.accentLime}
                               style={{ marginRight: 4 }}
                             />
                             <Text
                               style={{
-                                color: colors.accentBlue,
+                                color: colors.accentLime,
                                 fontSize: 10,
                                 fontFamily: 'monospace',
                                 fontWeight: '700',
@@ -664,7 +651,7 @@ export default function PublicOrgDetailScreen() {
                             <Ionicons
                               name="open-outline"
                               size={10}
-                              color={colors.accentBlue}
+                              color={colors.accentLime}
                               style={{ marginLeft: 4 }}
                             />
                           </TouchableOpacity>

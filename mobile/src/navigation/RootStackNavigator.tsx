@@ -29,6 +29,8 @@ import CreateOrganizationScreen from '../screens/CreateOrganizationScreen';
 import ChatInboxScreen from '../screens/ChatInboxScreen';
 import OrgChatScreen from '../screens/OrgChatScreen';
 import OrgChatInfoScreen from '../screens/OrgChatInfoScreen';
+import VerifyTransactionScreen from '../screens/VerifyTransactionScreen';
+import VerificationReportScreen from '../screens/VerificationReportScreen';
 import { RootStackParamList } from '../types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -131,6 +133,16 @@ export default function RootStackNavigator() {
         name="PublicOrgDetail"
         component={PublicOrgDetailScreen}
         options={{ title: 'Organization Ledger' }}
+      />
+      <Stack.Screen
+        name="VerifyTransaction"
+        component={VerifyTransactionScreen}
+        options={{ title: 'Verify Transaction' }}
+      />
+      <Stack.Screen
+        name="VerificationReport"
+        component={VerificationReportScreen}
+        options={{ title: 'Verification Report' }}
       />
       <Stack.Screen
         name="Feedback"

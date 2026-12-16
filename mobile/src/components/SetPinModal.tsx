@@ -204,10 +204,10 @@ export default function SetPinModal({
       statusBarTranslucent={true}
       onRequestClose={onClose}
     >
-      <View style={{ flex: 1, backgroundColor: '#090616', width: '100%', height: '100%' }}>
-        {/* Background Gradient */}
+      <View style={{ flex: 1, backgroundColor: '#0b0b0c', width: '100%', height: '100%' }}>
+        {/* Overtake Forest-Slate to Obsidian Vault Gradient */}
         <LinearGradient
-          colors={['#1e1045', '#0f0a26', '#090616']}
+          colors={['#122020', '#0e1717', '#0b0b0c']}
           start={{ x: 0, y: 0 }}
           end={{ x: 0.5, y: 1 }}
           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' }}
@@ -250,21 +250,21 @@ export default function SetPinModal({
                 width: 58,
                 height: 58,
                 borderRadius: 20,
-                backgroundColor: 'rgba(99, 102, 241, 0.2)',
-                borderColor: 'rgba(99, 102, 241, 0.4)',
+                backgroundColor: 'rgba(158, 252, 101, 0.14)',
+                borderColor: 'rgba(158, 252, 101, 0.35)',
                 borderWidth: 1.5,
                 alignItems: 'center',
                 justifyContent: 'center',
                 marginBottom: 14,
               }}
             >
-              <Ionicons name="key" size={28} color="#818cf8" />
+              <Ionicons name="key" size={28} color="#9efc65" />
             </View>
 
             <Text style={{ color: '#FFFFFF', fontSize: 21, fontWeight: '800', marginBottom: 4, textAlign: 'center' }}>
               {titleText}
             </Text>
-            <Text style={{ color: '#94A3B8', fontSize: 12.5, textAlign: 'center', paddingHorizontal: 16, marginBottom: 16 }}>
+            <Text style={{ color: '#b7bcbc', fontSize: 12.5, textAlign: 'center', paddingHorizontal: 16, marginBottom: 16 }}>
               {subtitleText}
             </Text>
 
@@ -289,11 +289,11 @@ export default function SetPinModal({
                       height: 18,
                       borderRadius: 9,
                       backgroundColor: isFilled
-                        ? '#818cf8'
+                        ? '#9efc65'
                         : 'rgba(255, 255, 255, 0.08)',
                       borderColor: isFilled
-                        ? '#c7d2fe'
-                        : 'rgba(255, 255, 255, 0.2)',
+                        ? '#9efc65'
+                        : 'rgba(255, 255, 255, 0.22)',
                       borderWidth: 1.5,
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -302,10 +302,10 @@ export default function SetPinModal({
                     {isFilled && (
                       <View
                         style={{
-                          width: 8,
-                          height: 8,
+                          width: 7,
+                          height: 7,
                           borderRadius: 4,
-                          backgroundColor: '#FFFFFF',
+                          backgroundColor: '#0b0b0c',
                         }}
                       />
                     )}
@@ -435,7 +435,7 @@ export default function SetPinModal({
                 width: step === 'create' ? 24 : 8,
                 height: 8,
                 borderRadius: 4,
-                backgroundColor: step === 'create' ? '#818cf8' : 'rgba(255, 255, 255, 0.2)',
+                backgroundColor: step === 'create' ? '#9efc65' : 'rgba(255, 255, 255, 0.2)',
               }}
             />
             <View
@@ -443,7 +443,7 @@ export default function SetPinModal({
                 width: step === 'confirm' ? 24 : 8,
                 height: 8,
                 borderRadius: 4,
-                backgroundColor: step === 'confirm' ? '#818cf8' : 'rgba(255, 255, 255, 0.2)',
+                backgroundColor: step === 'confirm' ? '#9efc65' : 'rgba(255, 255, 255, 0.2)',
               }}
             />
           </View>

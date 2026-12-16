@@ -360,21 +360,21 @@ export default function AuditScreen() {
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              backgroundColor: colors.primaryMuted,
-              borderColor: colors.primary + '40',
+              backgroundColor: colors.anchorDark,
+              borderColor: 'rgba(158, 252, 101, 0.28)',
               borderWidth: 1,
-              borderRadius: 12,
-              paddingHorizontal: 10,
+              borderRadius: 999,
+              paddingHorizontal: 11,
               paddingVertical: 6,
               marginTop: 4,
               alignSelf: 'flex-start',
             }}
           >
-            <Ionicons name="cube" size={13} color={colors.primary} style={{ marginRight: 6 }} />
-            <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700', fontFamily: 'monospace' }}>
+            <Ionicons name="cube" size={13} color={colors.accentLime} style={{ marginRight: 6 }} />
+            <Text style={{ color: colors.accentLime, fontSize: 11, fontWeight: '700', fontFamily: 'monospace' }}>
               {item.blockchainTxHash.slice(0, 8)}...{item.blockchainTxHash.slice(-6)}
             </Text>
-            <Ionicons name="open-outline" size={12} color={colors.primary} style={{ marginLeft: 6 }} />
+            <Ionicons name="open-outline" size={12} color={colors.accentLime} style={{ marginLeft: 6 }} />
           </TouchableOpacity>
         )}
       </View>
@@ -402,13 +402,13 @@ export default function AuditScreen() {
                   backgroundColor: active ? colors.primary : colors.surface,
                   borderColor: active ? colors.primary : colors.border,
                   borderWidth: 1,
-                  paddingHorizontal: 12,
-                  paddingVertical: 6,
-                  borderRadius: 14,
+                  paddingHorizontal: 14,
+                  paddingVertical: 7,
+                  borderRadius: 999,
                   marginRight: 8,
                 }}
               >
-                <Text style={{ color: active ? '#fff' : colors.textSecondary, fontSize: 11, fontWeight: '700' }}>
+                <Text style={{ color: active ? colors.textInverse : colors.textSecondary, fontSize: 11.5, fontWeight: '800' }}>
                   {item.label}
                 </Text>
               </TouchableOpacity>

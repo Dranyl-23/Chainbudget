@@ -213,33 +213,33 @@ function getRoleBadge(roleLevel: number, roleLabel?: string, isDark: boolean = t
       // President / Founder
       return {
         label: cleanLabel || 'President',
-        color: isDark ? '#D8B4FE' : '#6B21A8',
-        bg: isDark ? 'rgba(192, 132, 252, 0.20)' : 'rgba(126, 34, 206, 0.12)',
-        border: isDark ? 'rgba(192, 132, 252, 0.40)' : 'rgba(126, 34, 206, 0.30)',
+        color: '#9efc65',
+        bg: '#122020',
+        border: 'rgba(158, 252, 101, 0.35)',
       };
     case 2:
       // Auditor
       return {
         label: cleanLabel || 'Auditor',
-        color: isDark ? '#38BDF8' : '#0369A1',
-        bg: isDark ? 'rgba(56, 189, 248, 0.20)' : 'rgba(3, 105, 161, 0.12)',
-        border: isDark ? 'rgba(56, 189, 248, 0.40)' : 'rgba(3, 105, 161, 0.30)',
+        color: isDark ? '#fde589' : '#0b0b0c',
+        bg: isDark ? 'rgba(253, 229, 137, 0.16)' : '#fde589',
+        border: isDark ? 'rgba(253, 229, 137, 0.35)' : 'rgba(18, 32, 32, 0.15)',
       };
     case 3:
       // Treasurer
       return {
         label: cleanLabel || 'Treasurer',
-        color: isDark ? '#34D399' : '#047857',
-        bg: isDark ? 'rgba(52, 211, 153, 0.20)' : 'rgba(4, 120, 87, 0.12)',
-        border: isDark ? 'rgba(52, 211, 153, 0.40)' : 'rgba(4, 120, 87, 0.30)',
+        color: isDark ? '#ffbcfc' : '#0b0b0c',
+        bg: isDark ? 'rgba(255, 188, 252, 0.16)' : '#ffbcfc',
+        border: isDark ? 'rgba(255, 188, 252, 0.35)' : 'rgba(18, 32, 32, 0.15)',
       };
     default:
       // Member
       return {
         label: cleanLabel || 'Member',
-        color: isDark ? '#94A3B8' : '#334155',
-        bg: isDark ? 'rgba(148, 163, 184, 0.18)' : 'rgba(71, 85, 105, 0.10)',
-        border: isDark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(71, 85, 105, 0.25)',
+        color: isDark ? '#b7bcbc' : '#525656',
+        bg: isDark ? 'rgba(255, 255, 255, 0.08)' : '#f0f0f0',
+        border: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(11, 11, 12, 0.10)',
       };
   }
 }
@@ -282,14 +282,14 @@ function OrgHeaderAvatar({
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: '#9333EA',
+          backgroundColor: '#122020',
           justifyContent: 'center',
           alignItems: 'center',
           borderWidth: 1,
-          borderColor: 'rgba(255,255,255,0.2)',
+          borderColor: 'rgba(158, 252, 101, 0.30)',
         }}
       >
-        <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: size * 0.44 }}>{initial}</Text>
+        <Text style={{ color: '#9efc65', fontWeight: '800', fontSize: size * 0.44 }}>{initial}</Text>
       </View>
     );
   }
@@ -327,14 +327,14 @@ function ChatMobileAvatar({
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: '#9333EA',
+          backgroundColor: '#122020',
           justifyContent: 'center',
           alignItems: 'center',
           borderWidth: 1,
-          borderColor: 'rgba(255,255,255,0.2)',
+          borderColor: 'rgba(158, 252, 101, 0.30)',
         }}
       >
-        <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: size * 0.42 }}>{initial}</Text>
+        <Text style={{ color: '#9efc65', fontWeight: '800', fontSize: size * 0.42 }}>{initial}</Text>
       </View>
     );
   }
@@ -388,6 +388,7 @@ export default function OrgChatScreen() {
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [replyingToMessage, setReplyingToMessage] = useState<ChatMessageItem | null>(null);
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
 
   const flatListRef = useRef<FlatList>(null);
   const textInputRef = useRef<any>(null);
@@ -496,19 +497,27 @@ export default function OrgChatScreen() {
     }
   }, [currentOrg?.logo]);
 
-  // Keyboard show listeners for smooth chat auto-scrolling
+  // Keyboard show/hide listeners for smooth chat auto-scrolling and flush composer spacing
   useEffect(() => {
     const showSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
       () => {
+        setIsKeyboardVisible(true);
         setTimeout(() => {
           flatListRef.current?.scrollToEnd({ animated: true });
         }, 100);
       }
     );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setIsKeyboardVisible(false);
+      }
+    );
 
     return () => {
       showSub.remove();
+      hideSub.remove();
     };
   }, []);
 
@@ -732,9 +741,9 @@ export default function OrgChatScreen() {
     };
   }, [targetOrgId, emit, isConnected, flushMobileOutbox]);
 
-  // Live background polling sync (every 3s) ensuring messages arrive even if WebSocket drops or reconnects
+  // Fallback polling sync (every 3s) ONLY while WebSocket is disconnected (P2-1)
   useEffect(() => {
-    if (!targetOrgId) return;
+    if (!targetOrgId || isConnected) return;
     const syncInterval = setInterval(() => {
       api
         .get(`/chat/${targetOrgId}/messages?limit=25`)
@@ -782,7 +791,7 @@ export default function OrgChatScreen() {
     }, 3000);
 
     return () => clearInterval(syncInterval);
-  }, [targetOrgId]);
+  }, [targetOrgId, isConnected]);
 
   // Live WebSocket subscriptions for real-time messages, reactions, seen receipts, and online users
   useEffect(() => {
@@ -879,9 +888,7 @@ export default function OrgChatScreen() {
     const unsubDelete = on('org_message_deleted', (data: { orgId: string; messageId: string }) => {
       if (data.orgId === targetOrgId) {
         setMessages((prev) => prev.filter((m) => m._id !== data.messageId));
-        if (pinnedMessage?._id === data.messageId) {
-          setPinnedMessage(null);
-        }
+        setPinnedMessage((prev) => (prev?._id === data.messageId ? null : prev));
       }
     });
 
@@ -901,7 +908,7 @@ export default function OrgChatScreen() {
       unsubDelete();
       unsubOrgUpdated();
     };
-  }, [targetOrgId, pinnedMessage, currentUserId, on, markMessagesAsSeen]);
+  }, [targetOrgId, currentUserId, on, markMessagesAsSeen]);
 
   // Handle Changing Organization Profile Picture
   const handleChangeOrgLogo = async () => {
@@ -1238,7 +1245,7 @@ export default function OrgChatScreen() {
 
     const avatarUrl =
       item.sender?.avatarUrl ||
-      `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=9333ea&color=fff&size=100`;
+      `https://ui-avatars.com/api/?name=${encodeURIComponent(senderName)}&background=122020&color=9efc65&size=100`;
 
     const otherSeenUsers = (item.seenBy || []).filter(
       (u) => u._id !== currentUserId && u._id !== item.sender?._id
@@ -1289,34 +1296,37 @@ export default function OrgChatScreen() {
               </TouchableOpacity>
             )}
 
-            {/* ── MAIN REPLY MESSAGE BUBBLE ── */}
+            {/* ── MAIN REPLY MESSAGE BUBBLE (Overtake Signature) ── */}
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => setSelectedTimestampMessageId((prev) => (prev === item._id ? null : item._id))}
               onLongPress={() => setSelectedMessageForAction(item)}
               style={{
-                backgroundColor: '#9333EA',
-                borderRadius: 18,
-                borderTopRightRadius: item.replyTo ? 4 : 18,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                borderRadius: 20,
+                borderTopRightRadius: item.replyTo ? 4 : 20,
                 borderBottomRightRadius: 4,
                 paddingHorizontal: 14,
                 paddingVertical: 9,
                 borderWidth: highlightedMessageId === item._id ? 2 : item.status === 'failed' ? 1.5 : 0,
-                borderColor: highlightedMessageId === item._id ? '#FDE047' : '#EF4444',
-                shadowColor: '#9333EA',
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.2,
-                shadowRadius: 3,
-                elevation: 2,
+                borderColor: highlightedMessageId === item._id ? colors.accentYellow : colors.error,
               }}
             >
               {item.isPinned && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 }}>
-                  <MaterialCommunityIcons name="pin" size={13} color="#FDE047" style={{ transform: [{ rotate: '-45deg' }] }} />
-                  <Text style={{ color: '#FDE047', fontSize: 10, fontWeight: '700' }}>PINNED</Text>
+                  <MaterialCommunityIcons name="pin" size={13} color={isDark ? '#122020' : colors.accentLime} style={{ transform: [{ rotate: '-45deg' }] }} />
+                  <Text style={{ color: isDark ? '#122020' : colors.accentLime, fontSize: 10, fontWeight: '800' }}>PINNED</Text>
                 </View>
               )}
-              <Text style={{ color: '#FFFFFF', fontSize: 14, lineHeight: 20 }}>{item.content}</Text>
+              {item.messageType === 'image' && resolveBackendAssetUrl(item.content) ? (
+                <Image
+                  source={{ uri: resolveBackendAssetUrl(item.content)! }}
+                  style={{ width: 210, height: 160, borderRadius: 12, marginTop: 2 }}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Text style={{ color: isDark ? '#0b0b0c' : '#ffffff', fontSize: 14, lineHeight: 20, fontWeight: '500' }}>{item.content}</Text>
+              )}
             </TouchableOpacity>
 
             {/* ── ALWAYS-VISIBLE STATUS ROW: time + tick + retry ── */}
@@ -1358,17 +1368,17 @@ export default function OrgChatScreen() {
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        backgroundColor: hasReacted ? 'rgba(147, 51, 234, 0.25)' : isDark ? '#1E293B' : '#F1F5F9',
-                        borderColor: hasReacted ? '#A855F7' : isDark ? '#334155' : '#CBD5E1',
+                        backgroundColor: hasReacted ? colors.anchorDark : colors.surface,
+                        borderColor: hasReacted ? colors.accentLime : colors.border,
                         borderWidth: 1,
-                        borderRadius: 12,
-                        paddingHorizontal: 6,
+                        borderRadius: 999,
+                        paddingHorizontal: 7,
                         paddingVertical: 2,
                         gap: 3,
                       }}
                     >
                       <Text style={{ fontSize: 12 }}>{r.emoji}</Text>
-                      <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textPrimary }}>{r.users.length}</Text>
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: hasReacted ? colors.accentLime : colors.textPrimary }}>{r.users.length}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -1540,7 +1550,15 @@ export default function OrgChatScreen() {
                 <Text style={{ color: '#EAB308', fontSize: 10, fontWeight: '700' }}>PINNED ANNOUNCEMENT</Text>
               </View>
             )}
-            <Text style={{ color: colors.textPrimary, fontSize: 14, lineHeight: 20 }}>{item.content}</Text>
+            {item.messageType === 'image' && resolveBackendAssetUrl(item.content) ? (
+              <Image
+                source={{ uri: resolveBackendAssetUrl(item.content)! }}
+                style={{ width: 210, height: 160, borderRadius: 12, marginTop: 2 }}
+                resizeMode="cover"
+              />
+            ) : (
+              <Text style={{ color: colors.textPrimary, fontSize: 14, lineHeight: 20 }}>{item.content}</Text>
+            )}
           </TouchableOpacity>
 
           {/* ── TAP-TO-SHOW TIMESTAMP FOR INCOMING MESSAGES ── */}
@@ -1562,17 +1580,17 @@ export default function OrgChatScreen() {
                     style={{
                       flexDirection: 'row',
                       alignItems: 'center',
-                      backgroundColor: hasReacted ? 'rgba(147, 51, 234, 0.25)' : isDark ? '#1E293B' : '#F1F5F9',
-                      borderColor: hasReacted ? '#A855F7' : isDark ? '#334155' : '#CBD5E1',
+                      backgroundColor: hasReacted ? colors.anchorDark : colors.surface,
+                      borderColor: hasReacted ? colors.accentLime : colors.border,
                       borderWidth: 1,
-                      borderRadius: 12,
-                      paddingHorizontal: 6,
+                      borderRadius: 999,
+                      paddingHorizontal: 7,
                       paddingVertical: 2,
                       gap: 3,
                     }}
                   >
                     <Text style={{ fontSize: 12 }}>{r.emoji}</Text>
-                    <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textPrimary }}>{r.users.length}</Text>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: hasReacted ? colors.accentLime : colors.textPrimary }}>{r.users.length}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -1754,20 +1772,22 @@ export default function OrgChatScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* ── MESSENGER-STYLE (i) INFO BUTTON ── */}
+          {/* ── INFO BUTTON ── */}
           <TouchableOpacity
             onPress={() => navigation.navigate('OrgChatInfo', { orgId: targetOrgId })}
-            activeOpacity={0.7}
+            activeOpacity={0.75}
             style={{
-              width: 34,
-              height: 34,
-              borderRadius: 17,
-              backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF',
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: 1,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Ionicons name="information-circle" size={22} color="#6366F1" />
+            <Ionicons name="information-circle-outline" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
       )}
@@ -1809,8 +1829,8 @@ export default function OrgChatScreen() {
       {/* ── CHAT MESSAGES STREAM ── */}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+        behavior="padding"
+        keyboardVerticalOffset={0}
       >
         {loadingInitial ? (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -1829,8 +1849,19 @@ export default function OrgChatScreen() {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-            onLayout={() => flatListRef.current?.scrollToEnd({ animated: false })}
+            onScrollToIndexFailed={(info) => {
+              setTimeout(() => {
+                flatListRef.current?.scrollToOffset({
+                  offset: Math.max(0, info.averageItemLength * info.index),
+                  animated: true,
+                });
+              }, 100);
+            }}
+            onContentSizeChange={() => {
+              if (!loadingOlder && !isSearchActive) {
+                flatListRef.current?.scrollToEnd({ animated: false });
+              }
+            }}
             ListHeaderComponent={
               loadingOlder ? (
                 <View style={{ paddingVertical: 10, alignItems: 'center', justifyContent: 'center' }}>
@@ -1876,7 +1907,7 @@ export default function OrgChatScreen() {
           style={{
             paddingHorizontal: 14,
             paddingTop: 10,
-            paddingBottom: Math.max(insets.bottom + 8, 20),
+            paddingBottom: isKeyboardVisible ? 10 : Math.max(insets.bottom + 8, 20),
             backgroundColor: isDark ? colors.surface : '#FFFFFF',
             borderTopWidth: 1,
             borderTopColor: colors.borderSubtle,
@@ -1889,14 +1920,14 @@ export default function OrgChatScreen() {
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                backgroundColor: isDark ? 'rgba(147, 51, 234, 0.12)' : '#F3E8FF',
+                backgroundColor: colors.surface,
                 borderLeftWidth: 4,
-                borderLeftColor: '#9333EA',
+                borderLeftColor: colors.primary,
                 borderTopWidth: 1,
                 borderRightWidth: 1,
                 borderBottomWidth: 1,
-                borderColor: isDark ? 'rgba(168, 85, 247, 0.25)' : '#E9D5FF',
-                borderRadius: 12,
+                borderColor: colors.border,
+                borderRadius: 14,
                 paddingHorizontal: 12,
                 paddingVertical: 7,
                 marginBottom: 8,
@@ -1904,12 +1935,12 @@ export default function OrgChatScreen() {
             >
               <View style={{ flex: 1, marginRight: 8 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 1 }}>
-                  <Ionicons name="arrow-undo" size={11} color="#A855F7" />
-                  <Text style={{ color: isDark ? '#D8B4FE' : '#6B21A8', fontSize: 11, fontWeight: '800' }}>
+                  <Ionicons name="arrow-undo" size={11} color={colors.textPrimary} />
+                  <Text style={{ color: colors.textPrimary, fontSize: 11, fontWeight: '800' }}>
                     Replying to {replyingToMessage.sender?.displayName || 'Member'}
                   </Text>
                 </View>
-                <Text style={{ color: isDark ? '#CBD5E1' : '#475569', fontSize: 12 }} numberOfLines={1}>
+                <Text style={{ color: colors.textSecondary, fontSize: 12 }} numberOfLines={1}>
                   {replyingToMessage.content}
                 </Text>
               </View>
@@ -1922,7 +1953,7 @@ export default function OrgChatScreen() {
                   width: 24,
                   height: 24,
                   borderRadius: 12,
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)',
+                  backgroundColor: colors.cardGlass,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
@@ -1936,12 +1967,12 @@ export default function OrgChatScreen() {
             <View
               style={{
                 flex: 1,
-                backgroundColor: isDark ? 'rgba(0,0,0,0.35)' : '#F1F5F9',
-                borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E2E8F0',
+                backgroundColor: colors.inputBackground,
+                borderColor: colors.inputBorder,
                 borderWidth: 1,
-                borderRadius: 22,
-                paddingHorizontal: 14,
-                paddingVertical: Platform.OS === 'ios' ? 8 : 4,
+                borderRadius: 999,
+                paddingHorizontal: 16,
+                paddingVertical: Platform.OS === 'ios' ? 9 : 5,
                 maxHeight: 100,
                 minHeight: 42,
                 justifyContent: 'center',
@@ -1959,10 +1990,16 @@ export default function OrgChatScreen() {
                     ? `Reply to ${replyingToMessage.sender?.displayName || 'message'}...`
                     : `Message ${currentOrg?.name || 'organization'}...`
                 }
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.inputPlaceholder}
                 value={inputText}
                 onChangeText={setInputText}
+                onFocus={() => {
+                  setTimeout(() => {
+                    flatListRef.current?.scrollToEnd({ animated: true });
+                  }, 120);
+                }}
                 multiline={true}
+                scrollEnabled={true}
                 maxLength={2000}
               />
             </View>
@@ -1970,25 +2007,29 @@ export default function OrgChatScreen() {
           <TouchableOpacity
             onPress={handleSendMessage}
             disabled={!inputText.trim() || isSending}
-            activeOpacity={0.7}
+            activeOpacity={0.8}
             style={{
               width: 42,
               height: 42,
               borderRadius: 21,
-              backgroundColor: inputText.trim() ? '#9333EA' : isDark ? '#334155' : '#CBD5E1',
+              backgroundColor: inputText.trim()
+                ? isDark
+                  ? colors.accentLime
+                  : colors.anchorDark
+                : colors.border,
               alignItems: 'center',
               justifyContent: 'center',
-              shadowColor: '#9333EA',
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: inputText.trim() ? 0.3 : 0,
-              shadowRadius: 4,
-              elevation: inputText.trim() ? 3 : 0,
             }}
           >
             {isSending ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={isDark ? '#0b0b0c' : colors.accentLime} />
             ) : (
-              <Ionicons name="send" size={18} color="#FFFFFF" style={{ marginLeft: 2 }} />
+              <Ionicons
+                name="send"
+                size={17}
+                color={inputText.trim() ? (isDark ? '#0b0b0c' : colors.accentLime) : colors.textMuted}
+                style={{ marginLeft: 2 }}
+              />
             )}
           </TouchableOpacity>
           </View>
@@ -2018,16 +2059,11 @@ export default function OrgChatScreen() {
               style={{
                 width: '100%',
                 maxWidth: 320,
-                backgroundColor: isDark ? '#1E1B2E' : '#FFFFFF',
-                borderRadius: 24,
+                backgroundColor: colors.card,
+                borderRadius: 28,
                 padding: 18,
                 borderWidth: 1,
-                borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E2E8F0',
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 10 },
-                shadowOpacity: 0.3,
-                shadowRadius: 20,
-                elevation: 10,
+                borderColor: colors.border,
               }}
             >
               {/* Emoji Reaction Bar */}
@@ -2084,16 +2120,14 @@ export default function OrgChatScreen() {
                     flexDirection: 'row',
                     alignItems: 'center',
                     paddingVertical: 11,
-                    paddingHorizontal: 12,
-                    borderRadius: 12,
-                    backgroundColor: isDark ? 'rgba(147, 51, 234, 0.15)' : '#F3E8FF',
-                    borderColor: isDark ? 'rgba(168, 85, 247, 0.35)' : '#E9D5FF',
-                    borderWidth: 1,
+                    paddingHorizontal: 14,
+                    borderRadius: 999,
+                    backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
                     gap: 10,
                   }}
                 >
-                  <Ionicons name="arrow-undo-outline" size={18} color="#A855F7" />
-                  <Text style={{ color: isDark ? '#D8B4FE' : '#7E22CE', fontWeight: '700', fontSize: 13 }}>
+                  <Ionicons name="arrow-undo-outline" size={18} color={isDark ? '#0b0b0c' : colors.accentLime} />
+                  <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 13 }}>
                     Reply to Message
                   </Text>
                 </TouchableOpacity>

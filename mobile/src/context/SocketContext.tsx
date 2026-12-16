@@ -30,6 +30,7 @@ export function useSocket() {
 
 export function SocketProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
+  const userId = user?.id ?? null;
   const [socketInstance, setSocketInstance] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
 
@@ -37,23 +38,27 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     let isMounted = true;
     let cleanupFn: (() => void) | null = null;
 
-    if (user) {
-      getSocket().then((s) => {
-        if (!isMounted || !s) return;
-        setSocketInstance(s);
-        setIsConnected(s.connected);
+    if (userId) {
+      getSocket()
+        .then((s) => {
+          if (!isMounted || !s) return;
+          setSocketInstance(s);
+          setIsConnected(s.connected);
 
-        const onConnect = () => { if (isMounted) setIsConnected(true); };
-        const onDisconnect = () => { if (isMounted) setIsConnected(false); };
+          const onConnect = () => { if (isMounted) setIsConnected(true); };
+          const onDisconnect = () => { if (isMounted) setIsConnected(false); };
 
-        s.on('connect', onConnect);
-        s.on('disconnect', onDisconnect);
+          s.on('connect', onConnect);
+          s.on('disconnect', onDisconnect);
 
-        cleanupFn = () => {
-          s.off('connect', onConnect);
-          s.off('disconnect', onDisconnect);
-        };
-      });
+          cleanupFn = () => {
+            s.off('connect', onConnect);
+            s.off('disconnect', onDisconnect);
+          };
+        })
+        .catch(() => {
+          if (isMounted) setIsConnected(false);
+        });
     } else {
       disconnectSocket();
       setSocketInstance(null);
@@ -64,32 +69,38 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       isMounted = false;
       cleanupFn?.();
     };
-  }, [user]);
+  }, [userId]);
 
   /**
-   * Helper to subscribe to socket events with automatic cleanup
+   * Helper to subscribe to socket events with automatic cleanup (guards async unmount race)
    */
   const on = useCallback((event: string, callback: (...args: any[]) => void) => {
     let activeSocket: Socket | null = socketInstance;
+    let cancelled = false;
 
     if (activeSocket) {
       activeSocket.on(event, callback);
     } else {
-      getSocket().then((s) => {
-        if (s) {
-          activeSocket = s;
-          s.on(event, callback);
-        }
-      });
+      getSocket()
+        .then((s) => {
+          if (!cancelled && s) {
+            activeSocket = s;
+            s.on(event, callback);
+          }
+        })
+        .catch(() => {});
     }
 
     return () => {
+      cancelled = true;
       if (activeSocket) {
         activeSocket.off(event, callback);
       } else {
-        getSocket().then((s) => {
-          s?.off(event, callback);
-        });
+        getSocket()
+          .then((s) => {
+            s?.off(event, callback);
+          })
+          .catch(() => {});
       }
     };
   }, [socketInstance]);
@@ -101,11 +112,13 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     if (socketInstance && socketInstance.connected) {
       socketInstance.emit(event, ...args);
     } else {
-      getSocket().then((s) => {
-        if (s && s.connected) {
-          s.emit(event, ...args);
-        }
-      });
+      getSocket()
+        .then((s) => {
+          if (s && s.connected) {
+            s.emit(event, ...args);
+          }
+        })
+        .catch(() => {});
     }
   }, [socketInstance]);
 

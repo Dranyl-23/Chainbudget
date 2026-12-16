@@ -15,12 +15,13 @@ import {
   View, Text, TouchableOpacity, Alert, ScrollView,
   ActivityIndicator, StyleSheet, AppState, AppStateStatus,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as ScreenCapture from 'expo-screen-capture';
 import { getMnemonic } from '../lib/secureStorage';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import api from '../lib/api';
 import ScaleButton from '../components/ScaleButton';
 
@@ -33,6 +34,8 @@ export default function RecoveryPhraseScreen({ route, navigation }: Props) {
   const walletAddress = route?.params?.walletAddress;
   const autoLogin = route?.params?.autoLogin;
   const { login } = useAuth();
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [words, setWords] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -122,11 +125,30 @@ export default function RecoveryPhraseScreen({ route, navigation }: Props) {
     );
   };
 
-  const handleDone = useCallback(async () => {
+  const clearClipboardNow = useCallback(async () => {
     if (clipboardTimeoutRef.current) {
       clearTimeout(clipboardTimeoutRef.current);
       clearInterval(countdownIntervalRef.current);
       await Clipboard.setStringAsync('');
+    }
+  }, []);
+
+  const handleConfirmBackup = useCallback(async () => {
+    await clearClipboardNow();
+
+    // C-17: Authenticate BEFORE calling /auth/confirm-backup so the JWT exists on first onboarding
+    if (autoLogin && walletAddress) {
+      try {
+        await login(walletAddress);
+        try {
+          await api.post('/auth/confirm-backup');
+        } catch {
+          // Non-fatal
+        }
+      } catch (err: any) {
+        Alert.alert('Login Failed', err.message || 'Could not complete sign in.');
+      }
+      return;
     }
 
     try {
@@ -134,58 +156,65 @@ export default function RecoveryPhraseScreen({ route, navigation }: Props) {
     } catch {
       // Non-fatal
     }
+    navigation?.goBack();
+  }, [autoLogin, walletAddress, login, navigation, clearClipboardNow]);
 
-    if (autoLogin && walletAddress) {
-      try {
-        await login(walletAddress);
-      } catch (err: any) {
-        Alert.alert('Login Failed', err.message || 'Could not complete sign in.');
-      }
-    } else {
-      navigation?.goBack();
-    }
-  }, [autoLogin, walletAddress, login, navigation]);
+  const handleRemindLater = useCallback(async () => {
+    await clearClipboardNow();
+    // Do NOT mark phrase as backed up when user taps "Remind me later"
+    navigation?.goBack();
+  }, [navigation, clearClipboardNow]);
 
   if (isLoading) {
     return (
-      <LinearGradient colors={['#09090b', '#0d0d12']} style={styles.center}>
-        <ActivityIndicator size="large" color="#e879f9" />
-        <Text style={styles.loadingText}>Authenticating with secure enclave…</Text>
-      </LinearGradient>
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>
+          Authenticating with secure enclave…
+        </Text>
+      </View>
     );
   }
 
   return (
-    <LinearGradient colors={['#09090b', '#0d0d12']} style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Background Multitasking Privacy Shield */}
       {isBackgroundShieldActive && (
         <View style={styles.privacyShield}>
-          <Ionicons name="shield-checkmark" size={64} color="#e879f9" />
+          <Ionicons name="shield-checkmark" size={64} color="#9efc65" />
           <Text style={styles.privacyShieldTitle}>ChainBudget Security Shield</Text>
           <Text style={styles.privacyShieldText}>Sensitive key material protected</Text>
         </View>
       )}
 
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingTop: Math.max(insets.top, 16) + 20, paddingBottom: Math.max(insets.bottom, 20) + 28 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* Header */}
         <View style={styles.header}>
-          <View style={styles.iconWrap}>
-            <Ionicons name="document-text" size={32} color="#f97316" />
+          <View style={[styles.iconWrap, { backgroundColor: colors.anchorDark }]}>
+            <Ionicons name="document-text" size={28} color={colors.accentYellow} />
           </View>
-          <Text style={styles.title}>Backup Recovery Phrase</Text>
-          <Text style={styles.subtitle}>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Backup Recovery Phrase</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
             Write down these 12 words in order and store them somewhere safe.
             This is the only way to restore your account on a new device.
           </Text>
         </View>
 
         {/* Warning */}
-        <View style={styles.warningBanner}>
-          <Ionicons name="warning" size={16} color="#fbbf24" />
-          <Text style={styles.warningText}>
+        <View
+          style={[
+            styles.warningBanner,
+            { backgroundColor: colors.warningBg, borderColor: colors.warningBorder },
+          ]}
+        >
+          <Ionicons name="warning" size={16} color={colors.warning} />
+          <Text style={[styles.warningText, { color: isDark ? colors.accentYellow : '#122020' }]}>
             Never share this phrase with anyone. ChainBudget staff will never ask for it.
           </Text>
         </View>
@@ -193,17 +222,31 @@ export default function RecoveryPhraseScreen({ route, navigation }: Props) {
         {/* 12-word grid */}
         <View style={styles.wordGrid}>
           {words.map((word, idx) => (
-            <View key={idx} style={styles.wordCard}>
-              <Text style={styles.wordNum}>{idx + 1}.</Text>
-              <Text style={styles.wordText}>{word}</Text>
+            <View
+              key={idx}
+              style={[
+                styles.wordCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.wordNum, { color: isDark ? colors.accentLime : colors.textMuted }]}>
+                {idx + 1}.
+              </Text>
+              <Text style={[styles.wordText, { color: colors.textPrimary }]}>{word}</Text>
             </View>
           ))}
         </View>
 
         {/* Copy button */}
-        <ScaleButton onPress={copyPhrase} style={styles.copyBtn}>
-          <Ionicons name={isCopied ? 'checkmark' : 'copy-outline'} size={18} color="#f97316" />
-          <Text style={styles.copyBtnText}>
+        <ScaleButton
+          onPress={copyPhrase}
+          style={[
+            styles.copyBtn,
+            { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+          ]}
+        >
+          <Ionicons name={isCopied ? 'checkmark' : 'copy-outline'} size={18} color={colors.textPrimary} />
+          <Text style={[styles.copyBtnText, { color: colors.textPrimary }]}>
             {isCopied
               ? clearTimerSeconds !== null
                 ? `Copied (Wipes in ${clearTimerSeconds}s)`
@@ -214,9 +257,14 @@ export default function RecoveryPhraseScreen({ route, navigation }: Props) {
 
         {/* 60s Clipboard Notification */}
         {clearTimerSeconds !== null && (
-          <View style={styles.timerBadge}>
-            <Ionicons name="timer-outline" size={14} color="#38bdf8" />
-            <Text style={styles.timerBadgeText}>
+          <View
+            style={[
+              styles.timerBadge,
+              { backgroundColor: colors.anchorDark, borderColor: 'rgba(158, 252, 101, 0.28)' },
+            ]}
+          >
+            <Ionicons name="timer-outline" size={14} color={colors.accentLime} />
+            <Text style={[styles.timerBadgeText, { color: colors.accentLime }]}>
               Clipboard auto-clear active: {clearTimerSeconds} seconds remaining
             </Text>
           </View>
@@ -228,114 +276,152 @@ export default function RecoveryPhraseScreen({ route, navigation }: Props) {
           onPress={() => setIsConfirmed(!isConfirmed)}
           activeOpacity={0.7}
         >
-          <View style={[styles.checkbox, isConfirmed && styles.checkboxChecked]}>
-            {isConfirmed && <Ionicons name="checkmark" size={14} color="#fff" />}
+          <View
+            style={[
+              styles.checkbox,
+              {
+                borderColor: isConfirmed ? colors.primary : colors.borderStrong,
+                backgroundColor: isConfirmed ? colors.primary : 'transparent',
+              },
+            ]}
+          >
+            {isConfirmed && <Ionicons name="checkmark" size={14} color={colors.textInverse} />}
           </View>
-          <Text style={styles.confirmText}>
+          <Text style={[styles.confirmText, { color: colors.textSecondary }]}>
             I have written down or saved my recovery phrase.
           </Text>
         </TouchableOpacity>
 
         {/* Done / Skip */}
         <ScaleButton
-          style={[styles.doneBtn, !isConfirmed && styles.doneBtnDisabled]}
-          onPress={handleDone}
+          style={[
+            styles.doneBtn,
+            { backgroundColor: isDark ? colors.accentLime : colors.anchorDark },
+            !isConfirmed && styles.doneBtnDisabled,
+          ]}
+          onPress={handleConfirmBackup}
           disabled={!isConfirmed}
         >
-          <Text style={styles.doneBtnText}>
+          <Text style={[styles.doneBtnText, { color: isDark ? '#0b0b0c' : colors.accentLime }]}>
             {autoLogin ? 'Done — Enter App' : 'Done'}
           </Text>
         </ScaleButton>
 
         {!autoLogin && (
-          <TouchableOpacity onPress={handleDone} style={styles.skipBtn}>
-            <Text style={styles.skipBtnText}>Remind me later</Text>
+          <TouchableOpacity onPress={handleRemindLater} style={styles.skipBtn}>
+            <Text style={[styles.skipBtnText, { color: colors.textMuted }]}>Remind me later</Text>
           </TouchableOpacity>
         )}
       </ScrollView>
-    </LinearGradient>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 56, paddingBottom: 48 },
+  scroll: { flexGrow: 1, paddingHorizontal: 24 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  loadingText: { color: 'rgba(255,255,255,0.5)', fontSize: 14 },
+  loadingText: { fontSize: 14 },
   header: { alignItems: 'center', marginBottom: 20 },
   iconWrap: {
-    width: 68, height: 68, borderRadius: 20,
-    backgroundColor: 'rgba(249,115,22,0.1)',
-    borderWidth: 1, borderColor: 'rgba(249,115,22,0.25)',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 16,
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
   },
-  title: { fontSize: 24, fontWeight: '800', color: '#fff', textAlign: 'center', marginBottom: 10 },
-  subtitle: { fontSize: 14, color: 'rgba(255,255,255,0.5)', textAlign: 'center', lineHeight: 22 },
+  title: { fontSize: 24, fontWeight: '900', letterSpacing: -0.4, textAlign: 'center', marginBottom: 8 },
+  subtitle: { fontSize: 13.5, textAlign: 'center', lineHeight: 21 },
   warningBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: 'rgba(251,191,36,0.07)',
-    borderWidth: 1, borderColor: 'rgba(251,191,36,0.2)',
-    borderRadius: 14, padding: 14, marginBottom: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 20,
   },
-  warningText: { flex: 1, fontSize: 13, color: 'rgba(251,191,36,0.9)', lineHeight: 20 },
+  warningText: { flex: 1, fontSize: 12.5, fontWeight: '600', lineHeight: 19 },
   wordGrid: {
-    flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between',
-    gap: 8, marginBottom: 20,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 18,
   },
   wordCard: {
-    width: '47%', flexDirection: 'row', alignItems: 'center', gap: 8,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 12, paddingHorizontal: 12, paddingVertical: 12,
+    width: '48%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
   },
-  wordNum: { color: '#f97316', fontFamily: 'monospace', fontSize: 12, fontWeight: '700', minWidth: 22 },
-  wordText: { color: '#fff', fontFamily: 'monospace', fontSize: 14, fontWeight: '600' },
+  wordNum: { fontFamily: 'monospace', fontSize: 12, fontWeight: '800', minWidth: 22 },
+  wordText: { fontFamily: 'monospace', fontSize: 14, fontWeight: '700' },
   copyBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    backgroundColor: 'rgba(249,115,22,0.1)',
-    borderWidth: 1.5, borderColor: 'rgba(249,115,22,0.4)',
-    borderRadius: 14, paddingVertical: 14, marginBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 14,
+    marginBottom: 12,
   },
-  copyBtnText: { color: '#f97316', fontWeight: '700', fontSize: 14 },
+  copyBtnText: { fontWeight: '800', fontSize: 14 },
   timerBadge: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    backgroundColor: 'rgba(56,189,248,0.1)',
-    borderWidth: 1, borderColor: 'rgba(56,189,248,0.3)',
-    borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12, marginBottom: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    marginBottom: 18,
   },
-  timerBadgeText: { color: '#38bdf8', fontSize: 12, fontWeight: '600' },
-  confirmRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 24 },
+  timerBadgeText: { fontSize: 12, fontWeight: '700' },
+  confirmRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 22 },
   checkbox: {
-    width: 22, height: 22, borderRadius: 6,
-    borderWidth: 2, borderColor: 'rgba(255,255,255,0.3)',
-    alignItems: 'center', justifyContent: 'center', marginTop: 2,
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
   },
-  checkboxChecked: { backgroundColor: '#a855f7', borderColor: '#a855f7' },
-  confirmText: { flex: 1, color: 'rgba(255,255,255,0.7)', fontSize: 14, lineHeight: 22 },
+  confirmText: { flex: 1, fontSize: 13.5, lineHeight: 20 },
   doneBtn: {
-    backgroundColor: '#a855f7', borderRadius: 16, paddingVertical: 16,
-    alignItems: 'center', marginBottom: 12,
+    borderRadius: 999,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginBottom: 12,
   },
   doneBtnDisabled: { opacity: 0.35 },
-  doneBtnText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  doneBtnText: { fontWeight: '800', fontSize: 16 },
   skipBtn: { alignItems: 'center', paddingVertical: 8 },
-  skipBtnText: { color: 'rgba(255,255,255,0.35)', fontSize: 14 },
+  skipBtnText: { fontSize: 14 },
   privacyShield: {
     ...(StyleSheet.absoluteFill as object),
-    backgroundColor: '#09090b',
+    backgroundColor: '#0b0b0c',
     zIndex: 9999,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 32,
   },
   privacyShieldTitle: {
-    color: '#fff',
+    color: '#ffffff',
     fontSize: 20,
     fontWeight: '800',
     marginTop: 20,
     marginBottom: 8,
   },
   privacyShieldText: {
-    color: 'rgba(255,255,255,0.6)',
+    color: 'rgba(255,255,255,0.65)',
     fontSize: 14,
     textAlign: 'center',
   },

@@ -51,16 +51,16 @@ function timeAgo(dateString: string) {
 }
 
 const ORG_TYPE_MAP: Record<string, { label: string; icon: any; color: string }> = {
-  student_org: { label: 'Student Org', icon: 'school-outline', color: '#C084FC' },
-  barangay: { label: 'Barangay LGU', icon: 'business-outline', color: '#38BDF8' },
-  homeowners_association: { label: 'Homeowners (HOA)', icon: 'key-outline', color: '#F59E0B' },
-  ngo: { label: 'Non-Profit / NGO', icon: 'heart-outline', color: '#F43F5E' },
-  cooperative: { label: 'Cooperative', icon: 'people-outline', color: '#10B981' },
-  church: { label: 'Church / Religious', icon: 'home-outline', color: '#818CF8' },
-  sports_club: { label: 'Sports Club', icon: 'trophy-outline', color: '#FBBF24' },
-  startup: { label: 'Startup / Company', icon: 'rocket-outline', color: '#60A5FA' },
-  family: { label: 'Family / Estate', icon: 'people-circle-outline', color: '#2DD4BF' },
-  fundraising: { label: 'Charity Drive', icon: 'gift-outline', color: '#A3E635' },
+  student_org: { label: 'Student Org', icon: 'school-outline', color: '#15803d' },
+  barangay: { label: 'Barangay LGU', icon: 'business-outline', color: '#0f766e' },
+  homeowners_association: { label: 'Homeowners (HOA)', icon: 'key-outline', color: '#b45309' },
+  ngo: { label: 'Non-Profit / NGO', icon: 'heart-outline', color: '#be123c' },
+  cooperative: { label: 'Cooperative', icon: 'people-outline', color: '#15803d' },
+  church: { label: 'Church / Religious', icon: 'home-outline', color: '#122020' },
+  sports_club: { label: 'Sports Club', icon: 'trophy-outline', color: '#a16207' },
+  startup: { label: 'Startup / Company', icon: 'rocket-outline', color: '#1e2b2b' },
+  family: { label: 'Family / Estate', icon: 'people-circle-outline', color: '#0f766e' },
+  fundraising: { label: 'Charity Drive', icon: 'gift-outline', color: '#15803d' },
 };
 
 const MOBILE_CATEGORIES = [
@@ -77,12 +77,20 @@ const MOBILE_CATEGORIES = [
   { id: 'fundraising', label: 'Charity', icon: 'gift-outline' },
 ];
 
-function getOrgTypeInfo(type?: string) {
-  if (!type) return { label: 'DAO Workspace', icon: 'cube-outline', color: '#C084FC' };
-  return ORG_TYPE_MAP[type.toLowerCase()] || {
+function getOrgTypeInfo(type?: string, isDark = false) {
+  const fallbackColor = isDark ? '#9efc65' : '#122020';
+  if (!type) return { label: 'DAO Workspace', icon: 'cube-outline', color: fallbackColor };
+  const entry = ORG_TYPE_MAP[type.toLowerCase()];
+  if (entry) {
+    return {
+      ...entry,
+      color: isDark ? '#9efc65' : entry.color,
+    };
+  }
+  return {
     label: type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
     icon: 'business-outline',
-    color: '#C084FC',
+    color: fallbackColor,
   };
 }
 
@@ -195,10 +203,10 @@ export default function PublicLedgerScreen() {
       <View
         style={{
           paddingTop: (insets.top || 0) + 8,
-          backgroundColor: colors.surface,
+          backgroundColor: colors.headerBackground,
           borderBottomColor: colors.borderSubtle,
         }}
-        className="border-b px-4 pb-3 shadow-sm"
+        className="border-b px-4 pb-3"
       >
         <View className="flex-row items-center justify-between h-12">
           <TouchableOpacity
@@ -206,25 +214,34 @@ export default function PublicLedgerScreen() {
               triggerLightHaptic();
               navigation.goBack();
             }}
-            className="w-10 h-10 items-center justify-center -ml-2 rounded-full"
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 999,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
             activeOpacity={0.7}
           >
-            <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
+            <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
           <Text style={{ color: colors.textPrimary }} className="font-extrabold text-lg">
             Public Ledger
           </Text>
-          <View className="w-10" />
+          <View style={{ width: 38 }} />
         </View>
 
         {/* Tab Switcher */}
         <View
           style={{
             flexDirection: 'row',
-            backgroundColor: isDark ? 'rgba(0,0,0,0.45)' : colors.backgroundSecondary,
-            borderColor: colors.borderSubtle,
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
             borderWidth: 1,
-            borderRadius: 16,
+            borderRadius: 999,
             padding: 4,
             marginTop: 8,
           }}
@@ -240,7 +257,7 @@ export default function PublicLedgerScreen() {
               alignItems: 'center',
               justifyContent: 'center',
               paddingVertical: 10,
-              borderRadius: 12,
+              borderRadius: 999,
               backgroundColor: activeTab === 'feed' ? colors.primary : 'transparent',
             }}
             activeOpacity={0.8}
@@ -248,13 +265,13 @@ export default function PublicLedgerScreen() {
             <Ionicons
               name="pulse"
               size={15}
-              color={activeTab === 'feed' ? '#ffffff' : colors.textMuted}
+              color={activeTab === 'feed' ? colors.textInverse : colors.textSecondary}
               style={{ marginRight: 6 }}
             />
             <Text
               style={{
-                color: activeTab === 'feed' ? '#ffffff' : colors.textMuted,
-                fontWeight: '700',
+                color: activeTab === 'feed' ? colors.textInverse : colors.textSecondary,
+                fontWeight: '800',
                 fontSize: 13,
                 textAlign: 'center',
                 includeFontPadding: false,
@@ -275,7 +292,7 @@ export default function PublicLedgerScreen() {
               alignItems: 'center',
               justifyContent: 'center',
               paddingVertical: 10,
-              borderRadius: 12,
+              borderRadius: 999,
               backgroundColor: activeTab === 'directory' ? colors.primary : 'transparent',
             }}
             activeOpacity={0.8}
@@ -283,13 +300,13 @@ export default function PublicLedgerScreen() {
             <Ionicons
               name="grid"
               size={14}
-              color={activeTab === 'directory' ? '#ffffff' : colors.textMuted}
+              color={activeTab === 'directory' ? colors.textInverse : colors.textSecondary}
               style={{ marginRight: 6 }}
             />
             <Text
               style={{
-                color: activeTab === 'directory' ? '#ffffff' : colors.textMuted,
-                fontWeight: '700',
+                color: activeTab === 'directory' ? colors.textInverse : colors.textSecondary,
+                fontWeight: '800',
                 fontSize: 13,
                 textAlign: 'center',
                 includeFontPadding: false,
@@ -303,11 +320,12 @@ export default function PublicLedgerScreen() {
         {/* Search Input Bar */}
         <View
           style={{
-            backgroundColor: isDark ? 'rgba(0,0,0,0.35)' : colors.backgroundSecondary,
-            borderColor: colors.border,
+            backgroundColor: colors.inputBackground,
+            borderColor: colors.inputBorder,
             borderWidth: 1,
+            borderRadius: 999,
           }}
-          className="flex-row items-center px-3.5 py-2.5 rounded-xl mt-3"
+          className="flex-row items-center px-4 py-2.5 mt-3"
         >
           <Ionicons name="search-outline" size={16} color={colors.textMuted} style={{ marginRight: 8 }} />
           <TextInput
@@ -354,29 +372,25 @@ export default function PublicLedgerScreen() {
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    paddingHorizontal: 12,
+                    paddingHorizontal: 13,
                     paddingVertical: 7,
-                    borderRadius: 14,
-                    backgroundColor: isSelected
-                      ? colors.primary
-                      : isDark
-                      ? 'rgba(255, 255, 255, 0.06)'
-                      : colors.backgroundSecondary,
-                    borderColor: isSelected ? colors.primary : colors.borderSubtle,
+                    borderRadius: 999,
+                    backgroundColor: isSelected ? colors.primary : colors.surface,
+                    borderColor: isSelected ? colors.primary : colors.border,
                     borderWidth: 1,
                   }}
                 >
                   <Ionicons
                     name={cat.icon as any}
                     size={13}
-                    color={isSelected ? '#ffffff' : colors.textSecondary}
+                    color={isSelected ? colors.textInverse : colors.textSecondary}
                     style={{ marginRight: 6 }}
                   />
                   <Text
                     style={{
-                      color: isSelected ? '#ffffff' : colors.textSecondary,
+                      color: isSelected ? colors.textInverse : colors.textSecondary,
                       fontSize: 12,
-                      fontWeight: isSelected ? '700' : '600',
+                      fontWeight: isSelected ? '800' : '600',
                       includeFontPadding: false,
                     }}
                   >
@@ -385,21 +399,21 @@ export default function PublicLedgerScreen() {
                   <View
                     style={{
                       backgroundColor: isSelected
-                        ? 'rgba(0, 0, 0, 0.25)'
-                        : isDark
-                        ? 'rgba(255, 255, 255, 0.1)'
-                        : 'rgba(0, 0, 0, 0.06)',
-                      paddingHorizontal: 5,
+                        ? isDark
+                          ? 'rgba(11, 11, 12, 0.20)'
+                          : 'rgba(255, 255, 255, 0.22)'
+                        : colors.cardGlass,
+                      paddingHorizontal: 6,
                       paddingVertical: 1,
-                      borderRadius: 8,
+                      borderRadius: 999,
                       marginLeft: 6,
                     }}
                   >
                     <Text
                       style={{
-                        color: isSelected ? '#ffffff' : colors.textMuted,
+                        color: isSelected ? colors.textInverse : colors.textMuted,
                         fontSize: 10,
-                        fontWeight: '700',
+                        fontWeight: '800',
                         includeFontPadding: false,
                       }}
                     >
@@ -430,6 +444,8 @@ export default function PublicLedgerScreen() {
       <ScrollView
         className="flex-1"
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -461,7 +477,7 @@ export default function PublicLedgerScreen() {
               </View>
             ) : (
               filteredFeed.map((tx: any, idx) => {
-                const orgInfo = getOrgTypeInfo(tx.organization?.type);
+                const orgInfo = getOrgTypeInfo(tx.organization?.type, isDark);
                 const isExpense = tx.type === 'expense';
 
                 return (
@@ -472,7 +488,7 @@ export default function PublicLedgerScreen() {
                       if (tx.blockchainTxHash) {
                         handleOpenPolygonscan(tx.blockchainTxHash, true);
                       } else if (tx._id) {
-                        navigation.navigate('TransactionDetail', { txId: tx._id });
+                        navigation.navigate('VerificationReport', { hash: tx._id });
                       }
                     }}
                     activeOpacity={0.8}
@@ -538,26 +554,27 @@ export default function PublicLedgerScreen() {
                     {tx.blockchainTxHash ? (
                       <View
                         style={{
-                          backgroundColor: colors.infoBg,
-                          borderColor: colors.infoBorder,
+                          backgroundColor: colors.anchorDark,
+                          borderColor: 'rgba(158, 252, 101, 0.25)',
                           borderWidth: 1,
+                          borderRadius: 999,
                         }}
-                        className="flex-row items-center self-start px-2.5 py-1 rounded-lg"
+                        className="flex-row items-center self-start px-3 py-1"
                       >
                         <Ionicons
                           name="checkmark-circle"
                           size={12}
-                          color={colors.accentBlue}
+                          color={colors.accentLime}
                           style={{ marginRight: 4 }}
                         />
-                        <Text style={{ color: colors.accentBlue }} className="text-[10px] font-mono font-bold">
+                        <Text style={{ color: colors.accentLime }} className="text-[10px] font-mono font-bold">
                           Polygon Proof: {tx.blockchainTxHash.substring(0, 8)}...
                           {tx.blockchainTxHash.substring(tx.blockchainTxHash.length - 4)}
                         </Text>
                         <Ionicons
                           name="open-outline"
                           size={11}
-                          color={colors.accentBlue}
+                          color={colors.accentLime}
                           style={{ marginLeft: 4 }}
                         />
                       </View>
@@ -613,7 +630,7 @@ export default function PublicLedgerScreen() {
               </View>
             ) : (
               filteredOrgs.map((org: any) => {
-                const typeInfo = getOrgTypeInfo(org.type);
+                const typeInfo = getOrgTypeInfo(org.type, isDark);
                 const score = org.transparencyScore ?? (org.contractAddress ? 100 : 50);
                 const scoreColor = score >= 80 ? colors.success : colors.warning;
 
@@ -704,19 +721,19 @@ export default function PublicLedgerScreen() {
                       {org.verification?.status === 'verified' && (
                         <View
                           style={{
-                            backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                            borderColor: 'rgba(16, 185, 129, 0.35)',
+                            backgroundColor: colors.anchorDark,
+                            borderColor: 'rgba(158, 252, 101, 0.35)',
                             borderWidth: 1,
-                            paddingHorizontal: 6,
+                            paddingHorizontal: 7,
                             paddingVertical: 2.5,
-                            borderRadius: 10,
+                            borderRadius: 999,
                             flexDirection: 'row',
                             alignItems: 'center',
                             gap: 3,
                           }}
                         >
-                          <Ionicons name="checkmark-circle" size={9} color="#10B981" />
-                          <Text style={{ color: '#10B981', fontSize: 9, fontWeight: '800' }}>
+                          <Ionicons name="checkmark-circle" size={9} color={colors.accentLime} />
+                          <Text style={{ color: colors.accentLime, fontSize: 9, fontWeight: '800' }}>
                             VERIFIED
                           </Text>
                         </View>
@@ -725,19 +742,19 @@ export default function PublicLedgerScreen() {
                       {org.isPrivate && (
                         <View
                           style={{
-                            backgroundColor: 'rgba(192, 132, 252, 0.15)',
-                            borderColor: 'rgba(192, 132, 252, 0.35)',
+                            backgroundColor: isDark ? 'rgba(255, 188, 252, 0.16)' : colors.accentPink,
+                            borderColor: isDark ? 'rgba(255, 188, 252, 0.35)' : 'rgba(18, 32, 32, 0.15)',
                             borderWidth: 1,
-                            paddingHorizontal: 6,
+                            paddingHorizontal: 7,
                             paddingVertical: 2.5,
-                            borderRadius: 10,
+                            borderRadius: 999,
                             flexDirection: 'row',
                             alignItems: 'center',
                             gap: 3,
                           }}
                         >
-                          <Ionicons name="lock-closed" size={9} color="#C084FC" />
-                          <Text style={{ color: '#C084FC', fontSize: 9, fontWeight: '800', textTransform: 'uppercase' }}>
+                          <Ionicons name="lock-closed" size={9} color={isDark ? colors.accentPink : '#0b0b0c'} />
+                          <Text style={{ color: isDark ? colors.accentPink : '#0b0b0c', fontSize: 9, fontWeight: '800', textTransform: 'uppercase' }}>
                             Private
                           </Text>
                         </View>

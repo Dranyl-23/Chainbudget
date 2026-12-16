@@ -12,7 +12,7 @@
  * Asgardeo / OAuth2 / expo-auth-session are no longer used in mobile.
  */
 
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { fetchCurrentUser, loginWithWallet, logout as authLogout, AuthUser } from '../lib/auth';
 import { hasWallet, getWalletAddress, clearAll } from '../lib/secureStorage';
@@ -65,55 +65,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // unnecessary revalidation during initial load or when already logged out.
   const isLoggedInRef = useRef(false);
 
-  // On mount: check for existing session / wallet
-  useEffect(() => {
-    initSession();
+  const performLogout = useCallback(async () => {
+    await authLogout();
+    setUser(null);
+    isLoggedInRef.current = false;
   }, []);
 
-  // ── AppState: Revalidate JWT when app returns to foreground ────────────────
-  // If the JWT expired while the app was backgrounded (e.g. left open overnight),
-  // the next API call would fail silently with 401. We proactively check on resume
-  // and log the user out gracefully if the token is no longer valid.
-  useEffect(() => {
-    let cancelled = false;
-    const subscription = AppState.addEventListener('change', async (nextState: AppStateStatus) => {
-      if (nextState === 'active' && isLoggedInRef.current) {
-        try {
-          const currentUser = await fetchCurrentUser();
-          if (cancelled) return;
-          if (!currentUser) {
-            // JWT expired while backgrounded — log out cleanly
-            console.log('[AuthContext] JWT expired in background — logging out');
-            await performLogout();
-          } else {
-            // Refresh user data in case org memberships or profile changed
-            setUser(currentUser);
-          }
-        } catch {
-          // Network error on resume — don't log out, let the next action surface the error
-        }
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      subscription.remove();
-    };
-  }, []);
-
-  // ── 401 Interceptor Registration ───────────────────────────────────────────
-  // Register our logout function with the api.ts response interceptor so any
-  // 401 from any API call (even deep in a screen) triggers a clean session expiry.
-  useEffect(() => {
-    setSessionExpiredHandler(() => {
-      if (isLoggedInRef.current) {
-        console.log('[AuthContext] 401 received — session expired, logging out');
-        performLogout();
-      }
-    });
-  }, []);
-
-  const initSession = async () => {
+  const initSession = useCallback(async () => {
     setIsLoading(true);
     try {
       // Check if wallet keys exist on this device
@@ -138,54 +96,107 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         isLoggedInRef.current = false;
       }
-    } catch (err) {
+    } catch {
       setUser(null);
       isLoggedInRef.current = false;
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const performLogout = async () => {
-    await authLogout();
-    setUser(null);
-    isLoggedInRef.current = false;
-  };
+  // On mount: check for existing session / wallet
+  useEffect(() => {
+    initSession();
+  }, [initSession]);
 
-  const login = async (walletAddress: string) => {
+  // ── AppState: Revalidate JWT when app returns to foreground ────────────────
+  // If the JWT expired while the app was backgrounded (e.g. left open overnight),
+  // the next API call would fail silently with 401. We proactively check on resume
+  // and log the user out ONLY when fetchCurrentUser() confirms 401/missing token.
+  useEffect(() => {
+    let cancelled = false;
+    const subscription = AppState.addEventListener('change', async (nextState: AppStateStatus) => {
+      if (nextState === 'active' && isLoggedInRef.current) {
+        try {
+          const currentUser = await fetchCurrentUser();
+          if (cancelled) return;
+          if (!currentUser) {
+            // JWT expired while backgrounded — log out cleanly
+            console.log('[AuthContext] JWT expired in background — logging out');
+            await performLogout();
+          } else {
+            // Refresh user data in case org memberships or profile changed
+            setUser(currentUser);
+          }
+        } catch {
+          // Network or 5xx error on resume — preserve current session while offline
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
+  }, [performLogout]);
+
+  // ── 401 Interceptor Registration ───────────────────────────────────────────
+  // Register our logout function with the api.ts response interceptor so any
+  // 401 from any API call (even deep in a screen) triggers a clean session expiry.
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      if (isLoggedInRef.current) {
+        console.log('[AuthContext] 401 received — session expired, logging out');
+        performLogout();
+      }
+    });
+  }, [performLogout]);
+
+  const login = useCallback(async (walletAddress: string) => {
     const loggedInUser = await loginWithWallet(walletAddress);
     setUser(loggedInUser);
     isLoggedInRef.current = true;
     registerForPushNotifications().catch(() => {});
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     await performLogout();
-  };
+  }, [performLogout]);
 
-  const refreshUser = async () => {
-    const updatedUser = await fetchCurrentUser();
-    setUser(updatedUser);
-  };
+  const refreshUser = useCallback(async () => {
+    try {
+      const updatedUser = await fetchCurrentUser();
+      if (updatedUser) {
+        setUser(updatedUser);
+      } else {
+        await performLogout();
+      }
+    } catch {
+      // Transient offline/5xx error — preserve current user state
+    }
+  }, [performLogout]);
 
-  const resetWalletState = () => {
+  const resetWalletState = useCallback(() => {
     setHasLocalWallet(false);
     setUser(null);
     isLoggedInRef.current = false;
-  };
+  }, []);
+
+  const contextValue = useMemo<AuthContextType>(
+    () => ({
+      user,
+      isLoading,
+      hasLocalWallet,
+      login,
+      logout,
+      refreshUser,
+      resetWalletState,
+    }),
+    [user, isLoading, hasLocalWallet, login, logout, refreshUser, resetWalletState]
+  );
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isLoading,
-        hasLocalWallet,
-        login,
-        logout,
-        refreshUser,
-        resetWalletState,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

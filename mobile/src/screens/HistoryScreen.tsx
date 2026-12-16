@@ -278,11 +278,12 @@ export default function HistoryScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
           <View
             style={{
-              backgroundColor: isDark ? 'rgba(0,0,0,0.4)' : colors.backgroundSecondary,
-              borderColor: colors.border,
+              backgroundColor: colors.inputBackground,
+              borderColor: colors.inputBorder,
+              borderRadius: 999,
               flex: 1,
             }}
-            className="flex-row items-center px-3 py-2.5 rounded-2xl border"
+            className="flex-row items-center px-4 py-2.5 border"
           >
             <Ionicons name="search-outline" size={18} color={colors.textMuted} style={{ marginRight: 8 }} />
             <TextInput
@@ -303,21 +304,19 @@ export default function HistoryScreen() {
           <TouchableOpacity
             onPress={handleExportCSV}
             style={{
-              backgroundColor: isDark ? colors.surface : colors.backgroundSecondary,
-              borderColor: colors.border,
-              borderWidth: 1,
-              borderRadius: 16,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
+              backgroundColor: colors.anchorDark,
+              borderRadius: 999,
+              paddingHorizontal: 14,
+              paddingVertical: 11,
               marginLeft: 8,
               flexDirection: 'row',
               alignItems: 'center',
               gap: 5,
             }}
-            activeOpacity={0.7}
+            activeOpacity={0.8}
           >
-            <Ionicons name="share-outline" size={16} color={colors.primary} />
-            <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Export</Text>
+            <Ionicons name="share-outline" size={15} color={colors.accentLime} />
+            <Text style={{ color: colors.accentLime, fontSize: 12, fontWeight: '800' }}>Export</Text>
           </TouchableOpacity>
         </View>
 
@@ -336,9 +335,9 @@ export default function HistoryScreen() {
                   backgroundColor: isActive ? colors.primary : colors.surface,
                   borderColor: isActive ? colors.primary : colors.border,
                   borderWidth: 1,
-                  borderRadius: 20,
+                  borderRadius: 999,
                   paddingHorizontal: 14,
-                  paddingVertical: 6,
+                  paddingVertical: 7,
                   marginRight: 8,
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -348,14 +347,14 @@ export default function HistoryScreen() {
                   <Ionicons
                     name={f.icon}
                     size={14}
-                    color={isActive ? '#fff' : colors.textMuted}
+                    color={isActive ? colors.textInverse : colors.textSecondary}
                     style={{ marginRight: 5 }}
                   />
                 )}
                 <Text
                   style={{
-                    color: isActive ? '#fff' : colors.textSecondary,
-                    fontWeight: isActive ? '700' : '500',
+                    color: isActive ? colors.textInverse : colors.textSecondary,
+                    fontWeight: isActive ? '800' : '600',
                     fontSize: 12,
                   }}
                 >
@@ -412,6 +411,8 @@ export default function HistoryScreen() {
           keyExtractor={(item) => item._id}
           renderItem={renderItem}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40 }}
           refreshControl={
             <RefreshControl 

@@ -15,6 +15,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useOrg } from '../context/OrgContext';
 import { triggerLightHaptic } from '../lib/biometrics';
+import { resolveBackendAssetUrl } from '../lib/api';
 import ScaleButton from './ScaleButton';
 
 type OrgBottomSheetProps = {
@@ -38,12 +39,15 @@ function OrgBottomSheet({
   const { refreshUser } = useAuth();
   const { refreshOrgs } = useOrg();
 
-  // Auto-refresh organizations list whenever bottom sheet opens
+  const wasVisibleRef = React.useRef(false);
+
+  // Auto-refresh organizations list once on the false -> true transition of visible (C-12)
   React.useEffect(() => {
-    if (visible) {
+    if (visible && !wasVisibleRef.current) {
       refreshOrgs();
       if (refreshUser) refreshUser();
     }
+    wasVisibleRef.current = visible;
   }, [visible, refreshOrgs, refreshUser]);
 
   if (!visible) return null;
@@ -64,7 +68,7 @@ function OrgBottomSheet({
           <TouchableWithoutFeedback>
             <View
               style={{
-                backgroundColor: colors.surface,
+                backgroundColor: colors.card,
                 borderTopColor: colors.border,
                 paddingBottom: Math.max(insets.bottom, 20) + 16,
                 maxHeight: '80%',
@@ -111,22 +115,22 @@ function OrgBottomSheet({
                         onClose();
                       }}
                       style={{
-                        backgroundColor: isActive ? colors.primaryMuted : colors.cardGlass,
-                        borderColor: isActive ? colors.primary : colors.borderSubtle,
+                        backgroundColor: isActive ? colors.anchorDark : colors.surface,
+                        borderColor: isActive ? colors.anchorDark : colors.border,
                       }}
                       className="flex-row items-center p-4 rounded-2xl mb-3 border shadow-sm"
                     >
                       {/* Org Avatar */}
                       <View
                         style={{
-                          backgroundColor: isActive ? colors.primaryMuted : (isDark ? 'rgba(0,0,0,0.4)' : colors.backgroundSecondary),
-                          borderColor: isActive ? colors.primary : colors.border,
+                          backgroundColor: isActive ? colors.anchorDarkMuted : colors.card,
+                          borderColor: isActive ? 'rgba(158, 252, 101, 0.35)' : colors.border,
                         }}
                         className="w-12 h-12 rounded-2xl items-center justify-center mr-4 border overflow-hidden"
                       >
-                        {org.logoUrl ? (
+                        {resolveBackendAssetUrl(org.logoUrl) ? (
                           <Image
-                            source={{ uri: org.logoUrl }}
+                            source={{ uri: resolveBackendAssetUrl(org.logoUrl)! }}
                             style={{ width: '100%', height: '100%' }}
                             resizeMode="cover"
                           />
@@ -134,7 +138,7 @@ function OrgBottomSheet({
                           <Ionicons
                             name="business"
                             size={22}
-                            color={isActive ? colors.primary : colors.textMuted}
+                            color={isActive ? colors.accentLime : colors.textMuted}
                           />
                         )}
                       </View>
@@ -143,7 +147,7 @@ function OrgBottomSheet({
                       <View className="flex-1 mr-2">
                         <View className="flex-row items-center gap-2">
                           <Text
-                            style={{ color: isActive ? colors.primary : colors.textPrimary }}
+                            style={{ color: isActive ? '#ffffff' : colors.textPrimary }}
                             className="font-bold text-base"
                             numberOfLines={1}
                           >
@@ -151,17 +155,24 @@ function OrgBottomSheet({
                           </Text>
                           {org.isDao && (
                             <View 
-                              style={{ backgroundColor: colors.successBg, borderColor: colors.successBorder }}
+                              style={{
+                                backgroundColor: isActive ? 'rgba(158, 252, 101, 0.16)' : colors.anchorDark,
+                                borderColor: isActive ? 'rgba(158, 252, 101, 0.35)' : colors.anchorDark,
+                              }}
                               className="px-2 py-0.5 rounded-full border"
                             >
-                              <Text style={{ color: colors.success }} className="text-[9px] font-extrabold uppercase">
+                              <Text style={{ color: colors.accentLime }} className="text-[9px] font-extrabold uppercase">
                                 DAO
                               </Text>
                             </View>
                           )}
                         </View>
 
-                        <Text style={{ color: colors.textMuted }} className="text-xs font-mono mt-0.5" numberOfLines={1}>
+                        <Text
+                          style={{ color: isActive ? 'rgba(255,255,255,0.65)' : colors.textMuted }}
+                          className="text-xs font-mono mt-0.5"
+                          numberOfLines={1}
+                        >
                           {org.vaultAddress || org.contractAddress
                             ? `${(org.vaultAddress || org.contractAddress).slice(0, 8)}...${(
                                 org.vaultAddress || org.contractAddress
@@ -174,7 +185,7 @@ function OrgBottomSheet({
                       <Ionicons
                         name={isActive ? 'checkmark-circle' : 'chevron-forward'}
                         size={22}
-                        color={isActive ? colors.primary : colors.textMuted}
+                        color={isActive ? colors.accentLime : colors.textMuted}
                       />
                     </TouchableOpacity>
                   );
@@ -188,10 +199,8 @@ function OrgBottomSheet({
                     navigation.navigate('CreateOrganization');
                   }}
                   style={{
-                    backgroundColor: colors.primaryMuted,
-                    borderColor: colors.primary + '50',
-                    borderWidth: 1.5,
-                    borderRadius: 18,
+                    backgroundColor: colors.primary,
+                    borderRadius: 999,
                     paddingVertical: 14,
                     flexDirection: 'row',
                     alignItems: 'center',
@@ -201,8 +210,8 @@ function OrgBottomSheet({
                     gap: 8,
                   }}
                 >
-                  <Ionicons name="add-circle-outline" size={20} color={colors.primary} />
-                  <Text style={{ color: colors.primary, fontWeight: '800', fontSize: 14 }}>
+                  <Ionicons name="add-circle-outline" size={20} color={colors.textInverse} />
+                  <Text style={{ color: colors.textInverse, fontWeight: '800', fontSize: 14 }}>
                     Create New Organization
                   </Text>
                 </ScaleButton>

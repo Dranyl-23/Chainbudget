@@ -16,7 +16,6 @@ import {
   Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
 import { useTheme } from '../context/ThemeContext';
 import { useOrg } from '../context/OrgContext';
@@ -37,6 +36,7 @@ export default function NetworkStatusScreen() {
 
   const [protocolInfo, setProtocolInfo] = useState<LiveProtocolResponse | null>(null);
   const [pingLatency, setPingLatency] = useState<number | null>(null);
+  const [rpcOnline, setRpcOnline] = useState<boolean | null>(null);
   const [checkingPing, setCheckingPing] = useState<boolean>(false);
 
   useEffect(() => {
@@ -60,12 +60,18 @@ export default function NetworkStatusScreen() {
         body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_blockNumber', params: [], id: 1 }),
       });
       if (res.ok) {
-        setPingLatency(Date.now() - start);
-      } else {
-        setPingLatency(Date.now() - start);
+        const body = await res.json().catch(() => null);
+        if (body && typeof body.result === 'string' && body.result.startsWith('0x')) {
+          setPingLatency(Date.now() - start);
+          setRpcOnline(true);
+          return;
+        }
       }
+      setPingLatency(null);
+      setRpcOnline(false);
     } catch {
-      setPingLatency(Date.now() - start);
+      setPingLatency(null);
+      setRpcOnline(false);
     } finally {
       setCheckingPing(false);
     }
@@ -94,20 +100,15 @@ export default function NetworkStatusScreen() {
       contentContainerStyle={{ padding: 20, paddingBottom: 50 }}
       showsVerticalScrollIndicator={false}
     >
-      {/* Network Hero Card */}
+      {/* Network Hero Card (Overtake Anchor Dark) */}
       <View
         style={{
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
+          backgroundColor: colors.anchorDark,
+          borderColor: 'rgba(158, 252, 101, 0.22)',
           borderWidth: 1,
-          borderRadius: 24,
+          borderRadius: 28,
           padding: 20,
           marginBottom: 20,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: isDark ? 0.25 : 0.05,
-          shadowRadius: 10,
-          elevation: 3,
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
@@ -117,30 +118,30 @@ export default function NetworkStatusScreen() {
                 width: 44,
                 height: 44,
                 borderRadius: 14,
-                backgroundColor: 'rgba(147, 51, 234, 0.15)',
-                borderColor: '#9333EA40',
+                backgroundColor: 'rgba(158, 252, 101, 0.14)',
+                borderColor: 'rgba(158, 252, 101, 0.30)',
                 borderWidth: 1,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <Ionicons name="cube" size={24} color="#9333EA" />
+              <Ionicons name="cube" size={24} color={colors.accentLime} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '800' }} numberOfLines={1}>
+              <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '900' }} numberOfLines={1}>
                 {network.name}
               </Text>
-              <Text style={{ color: colors.textSecondary, fontSize: 12 }} numberOfLines={1}>
+              <Text style={{ color: '#b7bcbc', fontSize: 12 }} numberOfLines={1}>
                 Chain ID: {network.chainId} • Proof-of-Stake (PoS)
               </Text>
             </View>
           </View>
           <View
             style={{
-              backgroundColor: '#10B98118',
-              borderColor: '#10B98140',
+              backgroundColor: rpcOnline === false ? 'rgba(239, 68, 68, 0.16)' : 'rgba(158, 252, 101, 0.16)',
+              borderColor: rpcOnline === false ? 'rgba(239, 68, 68, 0.35)' : 'rgba(158, 252, 101, 0.35)',
               borderWidth: 1,
-              borderRadius: 20,
+              borderRadius: 999,
               paddingHorizontal: 10,
               paddingVertical: 4,
               flexDirection: 'row',
@@ -148,12 +149,27 @@ export default function NetworkStatusScreen() {
               gap: 5,
             }}
           >
-            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#10B981' }} />
-            <Text style={{ color: '#10B981', fontSize: 11, fontWeight: '800' }}>ONLINE</Text>
+            <View
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: 4,
+                backgroundColor: rpcOnline === false ? '#EF4444' : colors.accentLime,
+              }}
+            />
+            <Text
+              style={{
+                color: rpcOnline === false ? '#EF4444' : colors.accentLime,
+                fontSize: 11,
+                fontWeight: '800',
+              }}
+            >
+              {checkingPing ? 'CHECKING' : rpcOnline === false ? 'OFFLINE' : 'ONLINE'}
+            </Text>
           </View>
         </View>
 
-        <Text style={{ color: colors.textSecondary, fontSize: 12.5, lineHeight: 18 }}>
+        <Text style={{ color: '#b7bcbc', fontSize: 12.5, lineHeight: 18 }}>
           ChainBudget smart contracts execute on Polygon with instant finality, tamper-proof state transitions, and subsidized gas.
         </Text>
       </View>
@@ -331,32 +347,19 @@ export default function NetworkStatusScreen() {
           }}
           activeOpacity={0.85}
           style={{
-            borderRadius: 14,
-            shadowColor: '#6366F1',
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.35,
-            shadowRadius: 6,
-            elevation: 4,
+            borderRadius: 999,
+            backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+            paddingVertical: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
           }}
         >
-          <LinearGradient
-            colors={['#4F46E5', '#7C3AED']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={{
-              borderRadius: 14,
-              paddingVertical: 13,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-            }}
-          >
-            <Ionicons name="open-outline" size={16} color="#FFFFFF" />
-            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
-              View Contract on PolygonScan
-            </Text>
-          </LinearGradient>
+          <Ionicons name="open-outline" size={16} color={isDark ? '#0b0b0c' : colors.accentLime} />
+          <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontSize: 13.5, fontWeight: '800' }}>
+            View Contract on PolygonScan
+          </Text>
         </TouchableOpacity>
       </View>
 

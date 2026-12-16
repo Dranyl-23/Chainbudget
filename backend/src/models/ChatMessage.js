@@ -98,7 +98,6 @@ const chatMessageSchema = new mongoose.Schema(
     clientMessageId: {
       type: String,
       trim: true,
-      default: null,
       index: true,
     },
   },
@@ -110,8 +109,11 @@ const chatMessageSchema = new mongoose.Schema(
 // Compound index for fast chronological pagination by organization
 chatMessageSchema.index({ organization: 1, createdAt: -1 });
 chatMessageSchema.index({ organization: 1, isPinned: 1, pinnedAt: -1 });
-// Compound index for idempotency duplicate prevention
-chatMessageSchema.index({ organization: 1, clientMessageId: 1 }, { unique: true, sparse: true });
+// Compound partial unique index for idempotency duplicate prevention (only when clientMessageId is a string)
+chatMessageSchema.index(
+  { organization: 1, clientMessageId: 1 },
+  { unique: true, partialFilterExpression: { clientMessageId: { $type: "string" } } }
+);
 // L-43: Data retention TTL index (default 365 days)
 chatMessageSchema.index(
   { createdAt: 1 },

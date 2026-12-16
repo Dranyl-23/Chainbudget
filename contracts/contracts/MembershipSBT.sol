@@ -66,7 +66,15 @@ contract MembershipSBT is ERC721, Ownable2Step {
         returns (uint256)
     {
         require(to != address(0), "MembershipSBT: zero address");
-        require(bytes(orgId).length > 0, "MembershipSBT: empty orgId");
+        bytes memory orgBytes = bytes(orgId);
+        require(orgBytes.length > 0 && orgBytes.length <= 128, "MembershipSBT: invalid orgId length");
+        for (uint256 i = 0; i < orgBytes.length; i++) {
+            bytes1 b = orgBytes[i];
+            require(
+                b >= 0x20 && b <= 0x7E && b != "<" && b != ">" && b != "&" && b != '"' && b != "'",
+                "MembershipSBT: invalid orgId character"
+            );
+        }
         require(
             !hasOrgMembership[to][orgId],
             "MembershipSBT: user already holds SBT for this organization"

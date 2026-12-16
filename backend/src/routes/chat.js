@@ -156,7 +156,7 @@ router.get("/:orgId/bootstrap", authenticate, requireOrgMembership, async (req, 
       // Fast path (<2ms): Cached messages in Redis
       [org, pinned] = await Promise.all([
         Organization.findById(orgId)
-          .select("_id name logo logoUrl category memberCount treasuryWallet walletAddress highValueThreshold requiredApprovals description")
+          .select("_id name logo logoUrl category memberCount contractAddress treasuryWallet walletAddress highValueThreshold requiredApprovals description")
           .lean(),
         ChatMessage.find({ organization: orgId, isPinned: true })
           .sort({ pinnedAt: -1 })
@@ -170,7 +170,7 @@ router.get("/:orgId/bootstrap", authenticate, requireOrgMembership, async (req, 
       // Slow path: MongoDB collection query & lean populate
       const [dbOrg, dbMessages, dbPinned] = await Promise.all([
         Organization.findById(orgId)
-          .select("_id name logo logoUrl category memberCount treasuryWallet walletAddress highValueThreshold requiredApprovals description")
+          .select("_id name logo logoUrl category memberCount contractAddress treasuryWallet walletAddress highValueThreshold requiredApprovals description")
           .lean(),
         ChatMessage.find(filter)
           .sort({ createdAt: -1 })
@@ -379,15 +379,27 @@ router.post("/:orgId/messages", authenticate, requireOrgMembership, async (req, 
     const { orgId } = req.params;
     const { content, messageType = "text", replyTo, clientMessageId } = req.body;
 
+    // P1-6: Read-only Level 4 viewers cannot post messages to organization chat
+    const roleLevel = req.user.isSuperAdmin ? 1 : (req.membership.roleLevel || 4);
+    if (!req.user.isSuperAdmin && roleLevel > 3) {
+      return res.status(403).json({ error: "Public viewers have read-only access to organization chat." });
+    }
+
+    // P1-6: Prevent spoofing "system" messages from client payloads
+    const ALLOWED_CLIENT_MESSAGE_TYPES = new Set(["text", "image"]);
+    const safeMessageType = ALLOWED_CLIENT_MESSAGE_TYPES.has(messageType) ? messageType : "text";
+    const normalizedClientMsgId =
+      typeof clientMessageId === "string" && clientMessageId.trim() ? clientMessageId.trim() : undefined;
+
     if (!content || typeof content !== "string" || !content.trim()) {
       return res.status(400).json({ error: "Message content cannot be empty" });
     }
 
     // Idempotency check: if clientMessageId already exists for this org, return existing message
-    if (clientMessageId) {
+    if (normalizedClientMsgId) {
       const existing = await ChatMessage.findOne({
         organization: orgId,
-        clientMessageId,
+        clientMessageId: normalizedClientMsgId,
       })
         .populate("sender", "displayName avatarUrl walletAddress")
         .populate("seenBy", "displayName avatarUrl")
@@ -428,29 +440,35 @@ router.post("/:orgId/messages", authenticate, requireOrgMembership, async (req, 
       validatedReplyTo = parentMsg._id;
     }
 
-    const roleLevel = req.membership.roleLevel || 4;
     const roleLabel =
       req.membership.roleLabel ||
-      (roleLevel === 1 ? "President" : roleLevel === 2 ? "Treasurer" : roleLevel === 3 ? "Member" : "Viewer");
+      (roleLevel === 1 ? "President" : roleLevel === 2 ? "Finance Officer" : roleLevel === 3 ? "Member" : "Viewer");
 
-    const message = new ChatMessage({
+    const messagePayload = {
       organization: orgId,
       sender: req.user.id,
       content: content.trim(),
-      messageType,
+      messageType: safeMessageType,
       roleLevel,
       roleLabel,
       seenBy: [req.user.id],
       replyTo: validatedReplyTo,
-      clientMessageId: clientMessageId || null,
-    });
+    };
+    if (normalizedClientMsgId) {
+      messagePayload.clientMessageId = normalizedClientMsgId;
+    }
+
+    const message = new ChatMessage(messagePayload);
 
     try {
       await message.save();
     } catch (saveErr) {
-      if (saveErr.code === 11000 && clientMessageId) {
+      if (saveErr.code === 11000 && normalizedClientMsgId) {
         // Race condition: concurrent retry saved first
-        const racedExisting = await ChatMessage.findOne({ organization: orgId, clientMessageId })
+        const racedExisting = await ChatMessage.findOne({
+          organization: orgId,
+          clientMessageId: normalizedClientMsgId,
+        })
           .populate("sender", "displayName avatarUrl walletAddress")
           .populate("seenBy", "displayName avatarUrl")
           .lean();

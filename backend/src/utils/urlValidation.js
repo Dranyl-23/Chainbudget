@@ -2,7 +2,7 @@
 
 const SAFE_RASTER_DATA_URI =
   /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
-const SAFE_LOCAL_UPLOAD_PATH = /^\/uploads\/[a-zA-Z0-9._-]+$/;
+const SAFE_LOCAL_UPLOAD_PATH = /^\/uploads\/[a-zA-Z0-9._-]+(?:\?exp=\d+&sig=[a-f0-9]{64})?$/;
 
 /**
  * H-11: Validates document/receipt URLs to prevent stored XSS (javascript:, vbscript:,

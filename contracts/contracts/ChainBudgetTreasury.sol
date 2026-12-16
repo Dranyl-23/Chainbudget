@@ -33,6 +33,7 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
 
     event VaultDeposited(address indexed sender, uint256 amount);
     event TransactionExecuted(string indexed txId, address indexed to, uint256 amount);
+    event TransactionCancelled(string indexed txId, address indexed cancelledBy);
     event ApproverAdded(address indexed approver);
     event ApproverRemoved(address indexed approver);
     event RequiredApprovalsUpdated(uint256 newRequired);
@@ -70,6 +71,14 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
         _unpause();
     }
 
+    /// @notice Permanently invalidates an unexecuted txId (e.g., to revoke mistaken pre-deadline signatures)
+    function cancelTransaction(string calldata txId) external onlyOwner {
+        require(bytes(txId).length > 0, "Treasury: empty txId");
+        require(!executedTransactions[txId], "Treasury: Transaction already finalized");
+        executedTransactions[txId] = true;
+        emit TransactionCancelled(txId, msg.sender);
+    }
+
     /// @notice Executes a transfer after verifying >= requiredApprovals unique EIP-712 approver signatures.
     function executeWithSignatures(
         string memory action,
@@ -81,6 +90,11 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
         uint256 deadline,
         bytes[] calldata signatures
     ) external nonReentrant whenNotPaused {
+        bytes32 actionHash = keccak256(bytes(action));
+        require(
+            actionHash == keccak256(bytes("approved")) || actionHash == keccak256(bytes("APPROVED")),
+            "Treasury: action must be approved"
+        );
         require(bytes(txId).length > 0, "Treasury: empty txId");
         require(amountWei > 0, "Treasury: amount must be > 0");
         require(block.timestamp <= deadline, "Treasury: signature expired");

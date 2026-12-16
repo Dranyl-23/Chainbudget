@@ -135,22 +135,22 @@ export default function GovernanceStepPage() {
 
   const err = (key: string) =>
     fieldErrors[key] ? (
-      <p className="text-xs text-rose-400 mt-1">{fieldErrors[key]}</p>
+      <p className="text-xs text-rose-600 dark:text-rose-400 mt-1">{fieldErrors[key]}</p>
     ) : null;
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* Multi-Sig Rules Card */}
-      <div className="bg-surface border border-zinc-800 rounded-2xl p-6 space-y-5">
-        <div className="flex items-center gap-3 border-b border-zinc-800 pb-4">
-          <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
-            <ShieldCheck className="w-4 h-4 text-indigo-400" />
+      <div className="ot-card rounded-3xl p-6 space-y-5">
+        <div className="flex items-center gap-3 border-b border-[var(--color-border)] pb-4">
+          <div className="w-10 h-10 rounded-xl bg-[#122020] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-4 h-4 text-[#9efc65]" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-white">
+            <h2 className="text-base font-bold text-[var(--color-text-primary)] tracking-tight">
               Step 4 · {isFamily ? "Family Treasury Governance & Multi-Sig Rules" : "Treasury Governance & Multi-Sig Rules"}
             </h2>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-[var(--color-text-secondary)]">
               {isFamily
                 ? "Configure how many family co-signers must approve household disbursements."
                 : "Configure the approval quorum and high-value disbursement threshold."}
@@ -160,7 +160,7 @@ export default function GovernanceStepPage() {
 
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
               Required Approvals (M-of-N Quorum) *
             </label>
             <input
@@ -170,16 +170,16 @@ export default function GovernanceStepPage() {
               max={requirements.governance.maxRequiredApprovals}
               value={requiredApprovals}
               onChange={(e) => setRequiredApprovals(Number(e.target.value))}
-              className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white focus:outline-none focus:border-indigo-500"
+              className="ot-input w-full text-sm"
             />
-            <p className="text-[11px] text-zinc-500 mt-1">
+            <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
               Number of officer sign-offs needed before a transaction is anchored on-chain.
             </p>
             {err("requiredApprovals")}
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
               High-Value Threshold (₱ PHP) *
             </label>
             <input
@@ -188,34 +188,39 @@ export default function GovernanceStepPage() {
               min={1}
               value={highValueThreshold}
               onChange={(e) => setHighValueThreshold(Number(e.target.value))}
-              className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white focus:outline-none focus:border-indigo-500"
+              className="ot-input w-full text-sm"
             />
-            <p className="text-[11px] text-zinc-500 mt-1">
+            <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
               Disbursements above this amount require full executive quorum and escrow controls.
             </p>
             {err("highValueThreshold")}
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-zinc-900/70 border border-zinc-800 flex items-center justify-between gap-4">
+        <div className="p-4 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center justify-between gap-4">
           <div>
-            <div className="text-xs font-semibold text-white">
+            <div className="text-xs font-bold text-[var(--color-text-primary)]">
               Private Organization Ledger
             </div>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
+            <p className="text-[11px] text-[var(--color-text-secondary)] mt-0.5">
               When enabled, detailed transaction descriptions are visible only to authenticated members.
             </p>
           </div>
           <button
             type="button"
+            role="switch"
+            aria-checked={isPrivate}
+            aria-label="Toggle Private Organization Ledger"
             onClick={() => setIsPrivate(!isPrivate)}
             className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
-              isPrivate ? "bg-indigo-500" : "bg-zinc-700"
+              isPrivate ? "bg-[#122020] dark:bg-[#9efc65]" : "bg-[var(--color-border)]"
             }`}
           >
             <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                isPrivate ? "translate-x-6" : "translate-x-1"
+              className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                isPrivate
+                  ? "translate-x-6 bg-[#9efc65] dark:bg-[#0b0b0c]"
+                  : "translate-x-1 bg-white"
               }`}
             />
           </button>
@@ -223,17 +228,17 @@ export default function GovernanceStepPage() {
       </div>
 
       {/* Initial Co-Officers Card */}
-      <div className="bg-surface border border-zinc-800 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center justify-between gap-3 border-b border-zinc-800 pb-4">
+      <div className="ot-card rounded-3xl p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--color-border)] pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
-              <Users className="w-4 h-4 text-indigo-400" />
+            <div className="w-10 h-10 rounded-xl bg-[#122020] flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4 text-[#fde589]" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white">
+              <h3 className="text-base font-bold text-[var(--color-text-primary)] tracking-tight">
                 {isFamily ? "Initial Family Approvers & Members" : "Initial Co-Officers & Approvers"}
               </h3>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-[var(--color-text-secondary)]">
                 You are automatically Approver #1 (Founder).{" "}
                 {minOfficersNeeded > 0
                   ? `Add at least ${minOfficersNeeded} additional ${isFamily ? "family co-approver(s)" : "officer(s)"} to satisfy your ${requiredApprovals}-approval quorum.`
@@ -247,9 +252,9 @@ export default function GovernanceStepPage() {
           <button
             type="button"
             onClick={addOfficer}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors shrink-0 cursor-pointer"
+            className="ot-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs shrink-0 self-start sm:self-center cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             {isFamily ? "Add Family Member" : "Add Officer"}
           </button>
         </div>
@@ -257,10 +262,10 @@ export default function GovernanceStepPage() {
         {err("officers")}
 
         {officers.length === 0 ? (
-          <div className="p-6 rounded-xl bg-zinc-900/50 border border-dashed border-zinc-800 text-center text-xs text-zinc-400">
+          <div className="p-6 rounded-2xl bg-[var(--color-surface)] border border-dashed border-[var(--color-border)] text-center text-xs text-[var(--color-text-secondary)]">
             {isFamily ? "No additional family members listed yet." : "No additional officers listed yet."}{" "}
             {minOfficersNeeded > 0 && (
-              <span className="text-amber-300 font-medium">
+              <span className="text-amber-700 dark:text-[#fde589] font-semibold">
                 Click &ldquo;{isFamily ? "Add Family Member" : "Add Officer"}&rdquo; above to add at least {minOfficersNeeded}{" "}
                 co-approver(s).
               </span>
@@ -271,18 +276,18 @@ export default function GovernanceStepPage() {
             {officers.map((officer, i) => (
               <div
                 key={i}
-                className="p-4 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-3"
+                className="p-4 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] space-y-3"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-zinc-300">
+                  <span className="text-xs font-bold text-[var(--color-text-primary)]">
                     {isFamily ? `Family Member #${i + 2}` : `Officer #${i + 2}`}
                   </span>
                   <button
                     type="button"
                     onClick={() => removeOfficer(i)}
-                    className="text-xs text-zinc-400 hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
+                    className="text-xs font-medium text-[var(--color-text-muted)] hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     Remove
                   </button>
                 </div>
@@ -297,7 +302,7 @@ export default function GovernanceStepPage() {
                       onChange={(e) =>
                         updateOfficer(i, { name: e.target.value })
                       }
-                      className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-white placeholder-zinc-500"
+                      className="ot-input w-full text-xs py-2"
                     />
                     {err(`officers.${i}.name`)}
                   </div>
@@ -311,7 +316,7 @@ export default function GovernanceStepPage() {
                       onChange={(e) =>
                         updateOfficer(i, { email: e.target.value })
                       }
-                      className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-white placeholder-zinc-500"
+                      className="ot-input w-full text-xs py-2"
                     />
                     {err(`officers.${i}.email`)}
                   </div>
@@ -324,7 +329,7 @@ export default function GovernanceStepPage() {
                       onChange={(e) =>
                         updateOfficer(i, { roleLabel: e.target.value })
                       }
-                      className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-white placeholder-zinc-500"
+                      className="ot-input w-full text-xs py-2"
                     />
                     {err(`officers.${i}.roleLabel`)}
                   </div>
@@ -357,19 +362,19 @@ export default function GovernanceStepPage() {
           onClick={() =>
             router.push(`/organizations/new/${application.id}/documents`)
           }
-          className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-zinc-300 inline-flex items-center gap-2 cursor-pointer"
+          className="ot-btn-secondary px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
         >
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           Previous Step
         </button>
 
         <button
           type="submit"
           disabled={saving}
-          className="px-6 py-3 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 font-semibold text-sm inline-flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+          className="ot-btn-primary px-6 py-3 text-sm inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
         >
           <span>{saving ? "Saving..." : "Save & Review Application"}</span>
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
     </form>

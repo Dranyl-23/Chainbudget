@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Plus_Jakarta_Sans, DM_Sans, JetBrains_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
@@ -7,21 +7,40 @@ import InstallPrompt from "@/components/InstallPrompt";
 import CookiePrivacyBanner from "@/components/CookiePrivacyBanner";
 import { APP_URL } from "@/lib/config";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+const dmSans = DM_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
-  title: "ChainBudget — Blockchain Budget Management",
+  title: "ChainBudget — Transparent Blockchain Budget Management",
   description:
-    "A blockchain-based budget management system for transparent organizational fund monitoring.",
-  keywords: ["blockchain", "budget", "transparency", "organization", "audit"],
+    "Multi-signature blockchain treasury and transparent fund disbursement built for institutions, student organizations, LGUs, and cooperatives.",
+  keywords: ["blockchain", "budget", "transparency", "organization", "audit", "polygon", "multi-sig"],
   alternates: {
     canonical: "/",
   },
   openGraph: {
-    title: "ChainBudget — Blockchain Budget Management",
+    title: "ChainBudget — Transparent Blockchain Budget Management",
     description:
-      "A blockchain-based budget management system for transparent organizational fund monitoring.",
+      "Multi-signature blockchain treasury and transparent fund disbursement built for institutions, student organizations, LGUs, and cooperatives.",
     url: APP_URL,
     siteName: "ChainBudget",
     type: "website",
@@ -40,11 +59,14 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport = {
-  themeColor: "#6B55D9",
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0b0c" },
+  ],
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
+  interactiveWidget: "resizes-content",
 };
 
 export default async function RootLayout({
@@ -60,10 +82,11 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={inter.variable}
+      className={`${plusJakartaSans.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
       data-scroll-behavior="smooth"
-      data-theme="dark"
+      data-theme="light"
       data-csp-nonce={nonce ? "active" : undefined}
+      suppressHydrationWarning
     >
       <body className="bg-[var(--color-bg)] text-[var(--color-text)] antialiased">
         <Providers>

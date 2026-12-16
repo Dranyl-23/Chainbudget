@@ -214,8 +214,10 @@ router.get("/nonce/:walletAddress", optionalAuthenticate, nonceRateLimiter, asyn
       return res.json({ nonce, expiresAt });
     }
 
-    // ── Case B: Unauthenticated Mobile / Web Login ──────────────────────────
-    const user = await User.findOne({ walletAddress: wallet });
+    // ── Case B: Unauthenticated Mobile / Web Login (primary OR linked secondary wallet) ──
+    const user = await User.findOne({
+      $or: [{ walletAddress: wallet }, { linkedWallets: wallet }],
+    });
     if (!user) {
       return res.status(404).json({ error: "Wallet not registered. Please register first." });
     }
@@ -247,7 +249,10 @@ router.post("/verify-signature", verifyRateLimiter, async (req, res) => {
 
     const addr = walletAddress.toLowerCase();
     // L-27: Explicitly select nonce & nonceExpiresAt since they are select: false on User
-    const user = await User.findOne({ walletAddress: addr }).select("+nonce +nonceExpiresAt");
+    // Allow login with either the primary walletAddress or any verified secondary linkedWallet
+    const user = await User.findOne({
+      $or: [{ walletAddress: addr }, { linkedWallets: addr }],
+    }).select("+nonce +nonceExpiresAt");
 
     if (!user) {
       return res.status(404).json({ error: "Wallet not registered" });
@@ -648,28 +653,51 @@ router.post("/link-wallet", authenticate, verifyRateLimiter, async (req, res) =>
       return res.status(401).json({ error: "Signature does not match wallet address" });
     }
 
+    // Validate linked-wallet cap BEFORE merging or modifying any other account (P1-3)
+    const maxLinked = User.MAX_LINKED_WALLETS || 10;
+    const currentLinked = Array.isArray(authUser.linkedWallets) ? authUser.linkedWallets : [];
+    if (authUser.walletAddress && authUser.walletAddress.toLowerCase() !== wallet) {
+      if (req.body.replacePrimary === true) {
+        const previousPrimary = authUser.walletAddress.toLowerCase();
+        if (!currentLinked.includes(previousPrimary) && currentLinked.length >= maxLinked) {
+          return res.status(400).json({ error: `Cannot link more than ${maxLinked} secondary wallets.` });
+        }
+      } else if (!currentLinked.includes(wallet) && currentLinked.length >= maxLinked) {
+        return res.status(400).json({ error: `Cannot link more than ${maxLinked} secondary wallets.` });
+      }
+    }
+
     // Check if wallet is already linked to another user
     const existing = await User.findOne({
       $or: [{ walletAddress: wallet }, { linkedWallets: wallet }],
     });
     if (existing && existing._id.toString() !== authUser._id.toString()) {
-      // If it's a dummy user (created via invite without Asgardeo ID), merge it!
+      // P1-3: Never resurrect suspended/inactive mobile accounts via wallet merge
+      if (existing.isActive === false) {
+        return res.status(403).json({ error: "This wallet belongs to a suspended account and cannot be merged." });
+      }
+      // If it's an invited/mobile user without Asgardeo ID, merge active memberships & soft-deactivate
+      // (releasing unique walletAddress without deleting the User record and orphaning audit/vote FKs)
       if (!existing.asgardeoId) {
-        // Merge memberships
-        existing.memberships.forEach(newMem => {
-          const alreadyHas = authUser.memberships.find(m => m.organization.toString() === newMem.organization.toString());
+        existing.memberships.forEach((newMem) => {
+          if (newMem.isActive === false) return;
+          const alreadyHas = authUser.memberships.find(
+            (m) => m.organization.toString() === newMem.organization.toString()
+          );
           if (!alreadyHas) {
             authUser.memberships.push(newMem);
           }
         });
-        await User.findByIdAndDelete(existing._id);
+        existing.walletAddress = undefined;
+        existing.linkedWallets = (existing.linkedWallets || []).filter((w) => w !== wallet);
+        existing.isActive = false;
+        await existing.save();
       } else {
         return res.status(400).json({ error: "Wallet already linked to another registered account" });
       }
     }
 
     // Link wallet: preserve existing primary walletAddress unless none is set or replacePrimary is requested
-    const maxLinked = User.MAX_LINKED_WALLETS || 10;
     if (!authUser.walletAddress) {
       authUser.walletAddress = wallet;
     } else if (authUser.walletAddress.toLowerCase() !== wallet) {
@@ -679,17 +707,11 @@ router.post("/link-wallet", authenticate, verifyRateLimiter, async (req, res) =>
       if (req.body.replacePrimary === true) {
         const previousPrimary = authUser.walletAddress.toLowerCase();
         if (!authUser.linkedWallets.includes(previousPrimary)) {
-          if (authUser.linkedWallets.length >= maxLinked) {
-            return res.status(400).json({ error: `Cannot link more than ${maxLinked} secondary wallets.` });
-          }
           authUser.linkedWallets.push(previousPrimary);
         }
         authUser.walletAddress = wallet;
         authUser.linkedWallets = authUser.linkedWallets.filter((w) => w !== wallet);
       } else if (!authUser.linkedWallets.includes(wallet)) {
-        if (authUser.linkedWallets.length >= maxLinked) {
-          return res.status(400).json({ error: `Cannot link more than ${maxLinked} secondary wallets.` });
-        }
         authUser.linkedWallets.push(wallet);
       }
     }

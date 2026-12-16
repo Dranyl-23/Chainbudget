@@ -151,9 +151,11 @@ const OrgApplicationSchema = new mongoose.Schema(
     dossierSalt: { type: String, select: false },
     dossierHash: { type: String },
     anchor: {
-      status: { type: String, enum: ["none", "pending", "confirmed", "failed"], default: "none" },
+      status: { type: String, enum: ["none", "pending", "confirmed", "anchored", "failed"], default: "none" },
       txHash: String,
       blockNumber: Number,
+      anchoredAt: Date,
+      lastError: String,
       attempts: { type: Number, default: 0 },
     },
   },

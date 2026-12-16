@@ -187,7 +187,7 @@ router.patch("/organizations/:orgId/suspend", async (req, res) => {
 router.get("/users", async (req, res) => {
   try {
     const { search = "" } = req.query;
-    const { page: safePage, limit: safeLimit, skip } = parsePagination(req.query, 20);
+    const { safePage, safeLimit, skip } = parsePagination(req.query, 20);
 
     const filter = {};
     if (search) {
@@ -238,7 +238,7 @@ router.get("/activity", async (req, res) => {
 router.get("/org-applications", async (req, res) => {
   try {
     const { status = "queue", search = "" } = req.query;
-    const { page: safePage, limit: safeLimit, skip } = parsePagination(req.query, 20);
+    const { safePage, safeLimit, skip } = parsePagination(req.query, 20);
 
     const filter = {};
     if (status === "queue") {

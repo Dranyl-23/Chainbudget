@@ -541,5 +541,69 @@ describe("Phase 6: Smart Contract Hardening & Governance Security Suite", functi
         )
       ).to.be.revertedWithCustomError(treasury, "ECDSAInvalidSignatureS");
     });
+
+    it("C-01: rejects ChainBudgetTreasury.executeWithSignatures when action is 'rejected'", async function () {
+      const network = await ethers.provider.getNetwork();
+      const domain = {
+        name: "ChainBudget",
+        version: "1",
+        chainId: network.chainId,
+        verifyingContract: await treasury.getAddress(),
+      };
+      const types = {
+        Approval: [
+          { name: "action", type: "string" },
+          { name: "txId", type: "string" },
+          { name: "amount", type: "string" },
+          { name: "description", type: "string" },
+          { name: "to", type: "address" },
+          { name: "amountWei", type: "uint256" },
+          { name: "deadline", type: "uint256" },
+        ],
+      };
+      const latestBlock = await ethers.provider.getBlock("latest");
+      const val = {
+        action: "rejected",
+        txId: "tx-rejected-drain-attempt",
+        amount: "5000",
+        description: "Malicious claim rejected by officers",
+        to: supplier.address,
+        amountWei: ethers.parseEther("0.5"),
+        deadline: latestBlock.timestamp + 3600,
+      };
+      const sig1 = await approver1.signTypedData(domain, types, val);
+      const sig2 = await approver2.signTypedData(domain, types, val);
+
+      await expect(
+        treasury.executeWithSignatures(
+          val.action,
+          val.txId,
+          val.amount,
+          val.amountWei,
+          val.description,
+          val.to,
+          val.deadline,
+          [sig1, sig2]
+        )
+      ).to.be.revertedWith("Treasury: action must be approved");
+    });
+
+    it("C-02: allows owner to cancel pending transactions to free MAX_PENDING_TXS slots", async function () {
+      const h = ethers.keccak256(ethers.toUtf8Bytes("cancel-pending-test"));
+      await vault.connect(relayer).recordTransaction(h, ethers.parseEther("0.2"), supplier.address, true, false);
+      expect((await vault.getPendingTransactionIds()).length).to.equal(1);
+
+      await vault.connect(safeOwner).cancelPendingTransaction(1);
+      expect((await vault.getPendingTransactionIds()).length).to.equal(0);
+      expect(await vault.cancelledTransactions(1)).to.equal(true);
+
+      await expect(vault.connect(approver1).submitApproval(1)).to.be.revertedWith("ChainBudget: transaction cancelled");
+    });
+
+    it("P2-2: MembershipSBT rejects XML/SVG-injecting orgId strings", async function () {
+      await expect(
+        sbt.connect(relayer).mintMembership(supplier.address, "<script>alert(1)</script>")
+      ).to.be.revertedWith("MembershipSBT: invalid orgId character");
+    });
   });
 });

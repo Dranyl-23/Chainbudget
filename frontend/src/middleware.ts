@@ -186,17 +186,18 @@ export async function middleware(request: NextRequest) {
   // 1. Server-side session & role verification for protected routes (L-14, M-27)
   if (isProtectedPath(pathname)) {
     const sessionToken = request.cookies.get(COOKIE_NAME)?.value;
+    const redirectTarget = `${pathname}${request.nextUrl.search || ""}`;
 
     if (!sessionToken) {
       const loginUrl = new URL("/", request.url);
-      loginUrl.searchParams.set("redirect", pathname);
+      loginUrl.searchParams.set("redirect", redirectTarget);
       return NextResponse.redirect(loginUrl);
     }
 
     const verification = await verifySessionWithBackend(sessionToken);
     if (!verification.valid) {
       const loginUrl = new URL("/", request.url);
-      loginUrl.searchParams.set("redirect", pathname);
+      loginUrl.searchParams.set("redirect", redirectTarget);
       const redirectRes = NextResponse.redirect(loginUrl);
       if (verification.clearCookie) {
         redirectRes.cookies.delete(COOKIE_NAME);
@@ -239,18 +240,12 @@ export const config = {
   matcher: [
     /*
      * Match all page routes (including /dashboard, /admin, /organizations, /chat,
-     * and public pages for nonce-based CSP), excluding:
+     * and public pages for nonce-based CSP) unconditionally — never skip on
+     * client-controlled prefetch headers (C-07). Excludes only:
      * - /api/* (handled by Next.js API Route Handlers)
      * - /_next/static, /_next/image
      * - static public files (images, icons, manifest, sw.js, fonts)
      */
-    {
-      source:
-        "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|json|js|css|woff|woff2|map|txt|xml)$).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
-    },
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|json|js|css|woff|woff2|map|txt|xml)$).*)",
   ],
 };

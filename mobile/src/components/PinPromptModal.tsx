@@ -13,6 +13,7 @@ import {
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
@@ -79,10 +80,11 @@ export default function PinPromptModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <View
+      <KeyboardAvoidingView
+        behavior="padding"
         style={{
           flex: 1,
-          backgroundColor: 'rgba(0,0,0,0.72)',
+          backgroundColor: colors.modalBackdrop,
           justifyContent: 'center',
           alignItems: 'center',
           padding: 24,
@@ -92,16 +94,28 @@ export default function PinPromptModal({
           style={{
             width: '100%',
             maxWidth: 360,
-            backgroundColor: colors.surface,
-            borderRadius: 24,
+            backgroundColor: colors.card,
+            borderRadius: 28,
             borderWidth: 1,
             borderColor: colors.border,
-            padding: 22,
+            padding: 24,
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
-            <Ionicons name="keypad-outline" size={22} color={colors.primary} style={{ marginRight: 8 }} />
-            <Text style={{ color: colors.textPrimary, fontSize: 17, fontWeight: '700' }}>
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 12,
+                backgroundColor: colors.anchorDark,
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginRight: 10,
+              }}
+            >
+              <Ionicons name="keypad-outline" size={18} color={colors.accentLime} />
+            </View>
+            <Text style={{ color: colors.textPrimary, fontSize: 17, fontWeight: '800' }}>
               {title}
             </Text>
           </View>
@@ -116,13 +130,13 @@ export default function PinPromptModal({
             secureTextEntry
             maxLength={PIN_LENGTH}
             placeholder="••••••"
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={colors.inputPlaceholder}
             autoFocus
             style={{
-              backgroundColor: colors.cardGlass,
-              borderColor: error ? colors.error : colors.border,
+              backgroundColor: colors.inputBackground,
+              borderColor: error ? colors.error : colors.inputBorder,
               borderWidth: 1,
-              borderRadius: 14,
+              borderRadius: 16,
               color: colors.textPrimary,
               fontSize: 22,
               letterSpacing: 10,
@@ -143,35 +157,43 @@ export default function PinPromptModal({
               onPress={onCancel}
               style={{
                 flex: 1,
-                paddingVertical: 12,
-                borderRadius: 12,
+                paddingVertical: 13,
+                borderRadius: 999,
                 borderWidth: 1,
                 borderColor: colors.border,
+                backgroundColor: colors.surface,
                 alignItems: 'center',
               }}
             >
-              <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Cancel</Text>
+              <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>Cancel</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={handleSubmit}
               disabled={pin.length !== PIN_LENGTH || verifying}
               style={{
                 flex: 1,
-                paddingVertical: 12,
-                borderRadius: 12,
-                backgroundColor: pin.length === PIN_LENGTH ? colors.primary : colors.cardGlass,
+                paddingVertical: 13,
+                borderRadius: 999,
+                backgroundColor: pin.length === PIN_LENGTH ? colors.primary : colors.surface,
                 alignItems: 'center',
               }}
             >
               {verifying ? (
-                <ActivityIndicator color="#ffffff" size="small" />
+                <ActivityIndicator color={colors.textInverse} size="small" />
               ) : (
-                <Text style={{ color: '#ffffff', fontWeight: '700' }}>Confirm</Text>
+                <Text
+                  style={{
+                    color: pin.length === PIN_LENGTH ? colors.textInverse : colors.textMuted,
+                    fontWeight: '800',
+                  }}
+                >
+                  Confirm
+                </Text>
               )}
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

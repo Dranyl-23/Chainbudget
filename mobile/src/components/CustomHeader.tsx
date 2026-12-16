@@ -16,7 +16,7 @@ import { triggerLightHaptic } from '../lib/biometrics';
 
 export default function CustomHeader({ navigation, route, options, back }: NativeStackHeaderProps) {
   const insets = useSafeAreaInsets();
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
 
   const title = options.title || route.name;
 
@@ -39,10 +39,10 @@ export default function CustomHeader({ navigation, route, options, back }: Nativ
               navigation.goBack();
             }}
             style={[
-              styles.backButton,
+              styles.iconButton,
               {
-                backgroundColor: colors.cardGlass,
-                borderColor: colors.borderSubtle,
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
               },
             ]}
             accessible={true}
@@ -83,7 +83,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     height: 40,
   },
-  backButton: {
+  iconButton: {
     width: 38,
     height: 38,
     borderRadius: 19,

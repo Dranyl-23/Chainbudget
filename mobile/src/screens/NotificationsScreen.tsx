@@ -127,10 +127,10 @@ export default function NotificationsScreen() {
       onPress={() => handleNotificationPress(notif)}
       activeOpacity={0.75}
       style={{
-        backgroundColor: notif.isRead ? colors.surface : isDark ? '#181824' : '#f8faff',
-        borderColor: notif.isRead ? colors.borderSubtle : colors.primary + '50',
+        backgroundColor: notif.isRead ? colors.surface : colors.card,
+        borderColor: notif.isRead ? colors.borderSubtle : colors.primary,
       }}
-      className="mb-3 p-4 rounded-2xl border shadow-sm"
+      className="mb-3 p-4 rounded-3xl border"
       accessible={true}
       accessibilityRole="button"
       accessibilityLabel={`Notification: ${notif.title}. ${notif.message}`}

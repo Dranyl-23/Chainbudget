@@ -104,17 +104,17 @@ function formatBytes(bytes?: number): string {
 function getStatusBadgeClass(status: OrgApplicationStatus): string {
   switch (status) {
     case "approved":
-      return "bg-emerald-500/10 text-emerald-300 border-emerald-500/30";
+      return "bg-[#122020] text-[#9efc65] border-[#122020] dark:bg-[#9efc65]/15 dark:border-[#9efc65]/35";
     case "submitted":
     case "under_review":
-      return "bg-sky-500/10 text-sky-300 border-sky-500/30";
+      return "bg-[#ffbcfc]/40 text-[#122020] border-[#ffbcfc] dark:bg-[#ffbcfc]/15 dark:text-[#ffbcfc] dark:border-[#ffbcfc]/35";
     case "needs_info":
-      return "bg-amber-500/10 text-amber-300 border-amber-500/30";
+      return "bg-[#fde589]/50 text-[#122020] border-[#f8c74a] dark:bg-[#fde589]/15 dark:text-[#fde589] dark:border-[#fde589]/35";
     case "rejected":
     case "revoked":
-      return "bg-rose-500/10 text-rose-300 border-rose-500/30";
+      return "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30";
     default:
-      return "bg-zinc-900 text-zinc-400 border-zinc-800";
+      return "bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)]";
   }
 }
 
@@ -309,7 +309,7 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
     <div className="space-y-4">
       {/* ── Filters & Search ─────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center gap-2.5">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-zinc-900 border border-zinc-800 overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--color-surface-card)] border border-[var(--color-border)] overflow-x-auto">
           {[
             { id: "queue", label: "Review Queue" },
             { id: "needs_info", label: "Needs Info" },
@@ -320,14 +320,15 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
           ].map((f) => (
             <button
               key={f.id}
+              type="button"
               onClick={() => {
                 setStatusFilter(f.id);
                 setPage(1);
               }}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 statusFilter === f.id
-                  ? "bg-white text-zinc-950 font-semibold"
-                  : "text-zinc-400 hover:text-white"
+                  ? "bg-[#122020] text-[#9efc65] dark:bg-[#9efc65] dark:text-[#0b0b0c]"
+                  : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
               }`}
             >
               {f.label}
@@ -336,10 +337,11 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
         </div>
 
         <div className="relative flex-1 min-w-52">
-          <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[var(--color-text-muted)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <input
-            className="w-full pl-9 pr-3.5 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
+            className="ot-input w-full pl-11 pr-4 py-2 text-xs rounded-full"
             placeholder="Search by org name, registration #, or representative..."
+            aria-label="Search verification applications"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -349,41 +351,44 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
         </div>
 
         <button
+          type="button"
           onClick={loadApplications}
-          className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg text-xs font-medium text-zinc-300 hover:text-white flex items-center gap-1.5 transition-colors"
+          className="ot-btn-secondary px-3.5 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
         >
-          <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> Refresh
         </button>
 
-        <span className="text-xs text-zinc-500 ml-auto">{total} applications</span>
+        <span className="text-xs text-[var(--color-text-muted)] font-medium ml-auto">
+          {total} applications
+        </span>
       </div>
 
       {/* ── Applications Table ───────────────────────────────────────────── */}
-      <div className="bg-[#121215] border border-zinc-800 rounded-xl overflow-hidden shadow-sm">
+      <div className="ot-table-container">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-[#0e0e11] border-b border-zinc-800 text-zinc-400 text-[11px] font-medium uppercase tracking-wider">
-                <th className="p-3 pl-4">Organization</th>
-                <th className="p-3">Category & Tier</th>
-                <th className="p-3">Representative</th>
-                <th className="p-3">Evidence</th>
-                <th className="p-3">Risk Flags</th>
-                <th className="p-3">Submitted</th>
-                <th className="p-3">Status</th>
-                <th className="p-3 pr-4 text-right">Action</th>
+              <tr className="bg-[var(--color-surface)] border-b border-[var(--color-border)] text-[var(--color-text-muted)] text-[11px] font-bold uppercase tracking-wider">
+                <th className="p-3.5 pl-4">Organization</th>
+                <th className="p-3.5">Category & Tier</th>
+                <th className="p-3.5">Representative</th>
+                <th className="p-3.5">Evidence</th>
+                <th className="p-3.5">Risk Flags</th>
+                <th className="p-3.5">Submitted</th>
+                <th className="p-3.5">Status</th>
+                <th className="p-3.5 pr-4 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-800/80">
+            <tbody className="divide-y divide-[var(--color-border)]">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-10 text-zinc-500 text-xs">
+                  <td colSpan={8} className="text-center py-10 text-[var(--color-text-muted)] text-xs">
                     Loading verification applications...
                   </td>
                 </tr>
               ) : applications.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="text-center py-10 text-zinc-500 text-xs">
+                  <td colSpan={8} className="text-center py-10 text-[var(--color-text-muted)] text-xs">
                     No organization applications match this filter.
                   </td>
                 </tr>
@@ -393,72 +398,73 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                   return (
                     <tr
                       key={app.id}
-                      className="hover:bg-zinc-900/50 transition-colors cursor-pointer"
+                      className="hover:bg-[var(--color-surface)]/70 transition-colors cursor-pointer"
                       onClick={() => inspectApplication(app.id)}
                     >
-                      <td className="p-3 pl-4">
-                        <p className="font-medium text-white text-xs">
+                      <td className="p-3.5 pl-4">
+                        <p className="font-semibold text-[var(--color-text-primary)] text-xs">
                           {app.basics.displayName || "Untitled Draft"}
                         </p>
-                        <p className="text-[11px] text-zinc-500 truncate max-w-52">
+                        <p className="text-[11px] text-[var(--color-text-muted)] truncate max-w-52">
                           {app.basics.legalName || app.basics.registrationNumber || `ID: ${app.id.slice(-8)}`}
                         </p>
                       </td>
-                      <td className="p-3">
+                      <td className="p-3.5">
                         <div className="flex items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-zinc-800 text-[10px] uppercase font-medium">
+                          <span className="px-2.5 py-0.5 rounded-full bg-[var(--color-surface)] text-[var(--color-text-secondary)] border border-[var(--color-border)] text-[10px] uppercase font-semibold">
                             {app.typeLabel || ORG_TYPE_LABELS[app.type] || app.type}
                           </span>
-                          <span className="text-[10px] text-zinc-500 uppercase">
+                          <span className="text-[10px] text-[var(--color-text-muted)] uppercase font-medium">
                             {app.tier || "standard"}
                           </span>
                         </div>
                       </td>
-                      <td className="p-3">
-                        <p className="text-xs text-zinc-200">
+                      <td className="p-3.5">
+                        <p className="text-xs font-medium text-[var(--color-text-primary)]">
                           {app.representative.fullName || app.applicant?.displayName || "—"}
                         </p>
-                        <p className="text-[10px] text-zinc-500">
+                        <p className="text-[10px] text-[var(--color-text-muted)]">
                           {app.representative.position || shortAddr(app.applicant?.walletAddress)}
                         </p>
                       </td>
-                      <td className="p-3">
-                        <span className="inline-flex items-center gap-1 text-zinc-300">
-                          <FileText className="w-3.5 h-3.5 text-zinc-500" />
+                      <td className="p-3.5">
+                        <span className="inline-flex items-center gap-1 text-[var(--color-text-primary)] font-medium">
+                          <FileText className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
                           {app.documents?.length || 0} file{(app.documents?.length || 0) === 1 ? "" : "s"}
                         </span>
                       </td>
-                      <td className="p-3">
+                      <td className="p-3.5">
                         {app.flags && app.flags.length > 0 ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 text-[10px] font-medium">
-                            <AlertTriangle className="w-3 h-3" />
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#fde589]/50 text-[#122020] border border-[#f8c74a] dark:bg-[#fde589]/15 dark:text-[#fde589] dark:border-[#fde589]/35 text-[10px] font-bold">
+                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
                             {app.flags.length} flag{app.flags.length > 1 ? "s" : ""}
                           </span>
                         ) : (
-                          <span className="text-[11px] text-zinc-500">Clean</span>
+                          <span className="text-[11px] text-emerald-700 dark:text-[#9efc65] font-medium">Clean</span>
                         )}
                       </td>
-                      <td className="p-3 text-zinc-400 font-mono text-[11px] whitespace-nowrap">
+                      <td className="p-3.5 text-[var(--color-text-muted)] font-mono text-[11px] whitespace-nowrap">
                         {dateVal ? new Date(dateVal).toLocaleDateString() : "—"}
                       </td>
-                      <td className="p-3">
+                      <td className="p-3.5">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded border text-[10px] font-medium ${getStatusBadgeClass(
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${getStatusBadgeClass(
                             app.status
                           )}`}
                         >
                           {formatStatusLabel(app.status)}
                         </span>
                       </td>
-                      <td className="p-3 pr-4 text-right">
+                      <td className="p-3.5 pr-4 text-right">
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             inspectApplication(app.id);
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-medium text-white transition-colors"
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#122020] hover:bg-[#1e2b2b] text-[#9efc65] dark:bg-[#9efc65] dark:hover:bg-[#b8fd8c] dark:text-[#0b0b0c] text-xs font-bold transition-colors cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5" /> Inspect
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" /> Inspect
                         </button>
                       </td>
                     </tr>
@@ -474,39 +480,41 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
       {totalPages > 1 && (
         <div className="flex items-center justify-center gap-3 pt-2">
           <button
+            type="button"
             disabled={page === 1}
             onClick={() => setPage((p) => p - 1)}
-            className="px-3 py-1 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-zinc-400 hover:text-white disabled:opacity-40 flex items-center gap-1"
+            className="ot-btn-secondary px-3.5 py-1.5 text-xs disabled:opacity-40 flex items-center gap-1 cursor-pointer"
           >
-            <ChevronLeft className="w-3.5 h-3.5" /> Prev
+            <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" /> Prev
           </button>
-          <span className="text-xs text-zinc-500">
+          <span className="text-xs text-[var(--color-text-muted)] font-mono">
             Page {page} of {totalPages}
           </span>
           <button
+            type="button"
             disabled={page === totalPages}
             onClick={() => setPage((p) => p + 1)}
-            className="px-3 py-1 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-zinc-400 hover:text-white disabled:opacity-40 flex items-center gap-1"
+            className="ot-btn-secondary px-3.5 py-1.5 text-xs disabled:opacity-40 flex items-center gap-1 cursor-pointer"
           >
-            Next <ChevronRight className="w-3.5 h-3.5" />
+            Next <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       )}
 
       {/* ── Dossier Inspection Modal / Drawer ────────────────────────────── */}
       {(selectedApp || detailLoading) && createPortal(
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-xs">
-          <div className="w-full max-w-3xl bg-[#0e0e11] border-l border-zinc-800 h-full overflow-y-auto flex flex-col">
+        <div className="fixed inset-0 z-50 flex justify-end bg-[#0b0b0c]/75 backdrop-blur-xs">
+          <div className="w-full max-w-3xl bg-[var(--color-bg)] border-l border-[var(--color-border)] text-[var(--color-text-primary)] h-full overflow-y-auto flex flex-col shadow-2xl">
             {/* Drawer Header */}
-            <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-[#0e0e11]/95 backdrop-blur-md border-b border-zinc-800">
+            <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-[var(--color-surface-card)]/95 backdrop-blur-md border-b border-[var(--color-border)]">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-white">
+                  <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
                     {selectedApp?.basics.displayName || "Loading Application..."}
                   </h2>
                   {selectedApp && (
                     <span
-                      className={`px-2 py-0.5 rounded border text-[10px] font-medium ${getStatusBadgeClass(
+                      className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${getStatusBadgeClass(
                         selectedApp.status
                       )}`}
                     >
@@ -515,36 +523,38 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                   )}
                 </div>
                 {selectedApp && (
-                  <p className="text-[11px] text-zinc-400 font-mono mt-0.5">
+                  <p className="text-[11px] text-[var(--color-text-muted)] font-mono mt-0.5">
                     Application ID: {selectedApp.id} · Tier: {(selectedApp.tier || "standard").toUpperCase()}
                   </p>
                 )}
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedApp(null)}
-                className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-400 hover:text-white"
+                aria-label="Close application dossier"
+                className="w-8 h-8 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] cursor-pointer transition-colors"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
             {detailLoading || !selectedApp ? (
-              <div className="flex-1 flex items-center justify-center py-20 text-xs text-zinc-400">
+              <div className="flex-1 flex items-center justify-center py-20 text-xs text-[var(--color-text-secondary)]">
                 Loading encrypted dossier...
               </div>
             ) : (
-              <div className="p-6 space-y-6">
+              <div className="p-6 space-y-5">
                 {/* Risk / Duplicate Flags Alert */}
                 {selectedApp.flags && selectedApp.flags.length > 0 && (
-                  <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 space-y-2">
-                    <div className="flex items-center gap-2 text-amber-300 text-xs font-semibold">
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <div className="p-4 rounded-2xl border border-[#f8c74a] bg-[#fde589]/35 dark:bg-[#fde589]/10 dark:border-[#fde589]/35 space-y-2">
+                    <div className="flex items-center gap-2 text-[#122020] dark:text-[#fde589] text-xs font-bold">
+                      <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
                       Automated Risk & Duplicate Signals Detected ({selectedApp.flags.length})
                     </div>
-                    <ul className="space-y-1 text-xs text-amber-200/90 pl-6 list-disc">
+                    <ul className="space-y-1 text-xs text-[#122020]/90 dark:text-white/85 pl-6 list-disc">
                       {selectedApp.flags.map((flag) => (
                         <li key={flag}>
-                          <span className="font-mono font-semibold">{flag}:</span>{" "}
+                          <span className="font-mono font-bold">{flag}:</span>{" "}
                           {FLAG_DESCRIPTIONS[flag] || "Requires manual verification."}
                         </li>
                       ))}
@@ -554,100 +564,108 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
 
                 {/* Section 1: Organization Basics & Address */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 space-y-2.5">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                      <Building2 className="w-3.5 h-3.5" /> Organization Profile
+                  <div className="ot-card rounded-2xl p-4 space-y-2.5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5" aria-hidden="true" /> Organization Profile
                     </h3>
                     <div className="space-y-1.5 text-xs">
                       <div className="flex justify-between gap-2">
-                        <span className="text-zinc-500">Display Name:</span>
-                        <span className="text-white font-medium text-right">
+                        <span className="text-[var(--color-text-muted)]">Display Name:</span>
+                        <span className="text-[var(--color-text-primary)] font-semibold text-right">
                           {selectedApp.basics.displayName || "—"}
                         </span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-zinc-500">Legal / Official Name:</span>
-                        <span className="text-zinc-200 text-right">
+                        <span className="text-[var(--color-text-muted)]">Legal / Official Name:</span>
+                        <span className="text-[var(--color-text-primary)] text-right">
                           {selectedApp.basics.legalName || "—"}
                         </span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-zinc-500">Category:</span>
-                        <span className="text-zinc-200">
+                        <span className="text-[var(--color-text-muted)]">Category:</span>
+                        <span className="text-[var(--color-text-primary)]">
                           {selectedApp.typeLabel || ORG_TYPE_LABELS[selectedApp.type] || selectedApp.type}
                         </span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-zinc-500">Registration #:</span>
-                        <span className="text-zinc-200 font-mono">
+                        <span className="text-[var(--color-text-muted)]">Registration #:</span>
+                        <span className="text-[var(--color-text-primary)] font-mono">
                           {selectedApp.basics.registrationNumber || "—"}
                         </span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-zinc-500">Year Established:</span>
-                        <span className="text-zinc-200">
+                        <span className="text-[var(--color-text-muted)]">Year Established:</span>
+                        <span className="text-[var(--color-text-primary)]">
                           {selectedApp.basics.yearEstablished || "—"}
                         </span>
                       </div>
                     </div>
                     {selectedApp.basics.mission && (
-                      <div className="pt-2 border-t border-zinc-800/80">
-                        <p className="text-[11px] text-zinc-500 mb-0.5">Mission / Description</p>
-                        <p className="text-xs text-zinc-300">{selectedApp.basics.mission}</p>
+                      <div className="pt-2.5 border-t border-[var(--color-border)]">
+                        <p className="text-[11px] font-semibold text-[var(--color-text-muted)] mb-0.5">
+                          Mission / Description
+                        </p>
+                        <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+                          {selectedApp.basics.mission}
+                        </p>
                       </div>
                     )}
                     {selectedApp.basics.intendedUse && (
-                      <div className="pt-2 border-t border-zinc-800/80">
-                        <p className="text-[11px] text-zinc-500 mb-0.5">Intended Use on ChainBudget</p>
-                        <p className="text-xs text-zinc-300">{selectedApp.basics.intendedUse}</p>
+                      <div className="pt-2.5 border-t border-[var(--color-border)]">
+                        <p className="text-[11px] font-semibold text-[var(--color-text-muted)] mb-0.5">
+                          Intended Use on ChainBudget
+                        </p>
+                        <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+                          {selectedApp.basics.intendedUse}
+                        </p>
                       </div>
                     )}
                   </div>
 
-                  <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 space-y-2.5">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                      <UserCheck className="w-3.5 h-3.5" /> Representative & Contact
+                  <div className="ot-card rounded-2xl p-4 space-y-2.5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] flex items-center gap-1.5">
+                      <UserCheck className="w-3.5 h-3.5" aria-hidden="true" /> Representative & Contact
                     </h3>
                     <div className="space-y-1.5 text-xs">
                       <div className="flex justify-between gap-2">
-                        <span className="text-zinc-500">Full Name:</span>
-                        <span className="text-white font-medium">
+                        <span className="text-[var(--color-text-muted)]">Full Name:</span>
+                        <span className="text-[var(--color-text-primary)] font-semibold">
                           {selectedApp.representative.fullName || "—"}
                         </span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-zinc-500">Role / Title:</span>
-                        <span className="text-zinc-200">
+                        <span className="text-[var(--color-text-muted)]">Role / Title:</span>
+                        <span className="text-[var(--color-text-primary)]">
                           {selectedApp.representative.position || "—"}
                         </span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-zinc-500">ID Presented:</span>
-                        <span className="text-zinc-200 font-mono">
+                        <span className="text-[var(--color-text-muted)]">ID Presented:</span>
+                        <span className="text-[var(--color-text-primary)] font-mono">
                           {selectedApp.representative.idType || "ID"} (••••
                           {selectedApp.representative.idLast4 || "—"})
                         </span>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <span className="text-zinc-500">Applicant Wallet:</span>
-                        <span className="text-zinc-300 font-mono">
+                        <span className="text-[var(--color-text-muted)]">Applicant Wallet:</span>
+                        <span className="text-[var(--color-text-secondary)] font-mono">
                           {shortAddr(selectedApp.applicant?.walletAddress)}
                         </span>
                       </div>
                       <div className="flex justify-between gap-2 items-center">
-                        <span className="text-zinc-500">Verified Email:</span>
-                        <span className="text-zinc-200 flex items-center gap-1">
-                          <Mail className="w-3 h-3 text-emerald-400" />
+                        <span className="text-[var(--color-text-muted)]">Verified Email:</span>
+                        <span className="text-[var(--color-text-primary)] flex items-center gap-1">
+                          <Mail className="w-3 h-3 text-emerald-600 dark:text-[#9efc65]" aria-hidden="true" />
                           {selectedApp.contact?.email || selectedApp.applicant?.email || "—"}
                         </span>
                       </div>
                     </div>
 
-                    <div className="pt-2.5 border-t border-zinc-800/80 space-y-1 text-xs">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1">
-                        <MapPin className="w-3 h-3" /> Principal Address
+                    <div className="pt-2.5 border-t border-[var(--color-border)] space-y-1 text-xs">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] flex items-center gap-1">
+                        <MapPin className="w-3 h-3" aria-hidden="true" /> Principal Address
                       </p>
-                      <p className="text-zinc-300">
+                      <p className="text-[var(--color-text-secondary)]">
                         {[
                           selectedApp.address.street,
                           selectedApp.address.barangay,
@@ -664,60 +682,60 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                 </div>
 
                 {/* Section 2: Governance & Cryptographic Dossier */}
-                <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 space-y-3">
+                <div className="ot-card rounded-2xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                      <Users className="w-3.5 h-3.5" /> Multi-Sig Governance & Co-Officers
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5" aria-hidden="true" /> Multi-Sig Governance & Co-Officers
                     </h3>
-                    <div className="flex items-center gap-3 text-xs">
-                      <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-primary)]">
                         Quorum: <strong>{selectedApp.governance.requiredApprovals || 1}</strong> approver(s)
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-primary)] font-mono">
                         High-Value: ₱{(selectedApp.governance.highValueThreshold || 10000).toLocaleString()}
                       </span>
                     </div>
                   </div>
 
                   {selectedApp.governance.officers && selectedApp.governance.officers.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {selectedApp.governance.officers.map((off, idx) => (
                         <div
                           key={idx}
-                          className="p-2.5 rounded-lg bg-zinc-900/70 border border-zinc-800 text-xs flex items-center justify-between"
+                          className="p-3 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] text-xs flex items-center justify-between"
                         >
                           <div>
-                            <p className="font-medium text-white">{off.name}</p>
-                            <p className="text-[11px] text-zinc-400">
+                            <p className="font-semibold text-[var(--color-text-primary)]">{off.name}</p>
+                            <p className="text-[11px] text-[var(--color-text-secondary)]">
                               {off.roleLabel || "Officer"} · {off.email}
                             </p>
                           </div>
-                          <span className="text-[10px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">
+                          <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#122020] text-[#9efc65]">
                             L{off.roleLevel}
                           </span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-zinc-500">
+                    <p className="text-xs text-[var(--color-text-muted)]">
                       No additional co-officers listed (single-approver light governance).
                     </p>
                   )}
 
                   {selectedApp.dossierHash && (
-                    <div className="pt-2.5 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="text-zinc-400">
+                    <div className="pt-2.5 border-t border-[var(--color-border)] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="text-[var(--color-text-muted)] break-all">
                         Dossier Keccak-256:{" "}
-                        <code className="text-zinc-200 font-mono">{selectedApp.dossierHash}</code>
+                        <code className="text-[var(--color-text-primary)] font-mono">{selectedApp.dossierHash}</code>
                       </span>
                       {selectedApp.anchor?.txHash && (
                         <a
                           href={getExplorerTxUrl(selectedApp.anchor.txHash)}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-emerald-400 hover:underline font-mono"
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#122020] text-[#9efc65] hover:bg-[#1e2b2b] font-mono font-bold transition-colors"
                         >
-                          <Link2 className="w-3 h-3" />
+                          <Link2 className="w-3 h-3" aria-hidden="true" />
                           Anchored ({selectedApp.anchor.txHash.slice(0, 10)}…)
                         </a>
                       )}
@@ -726,12 +744,12 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                 </div>
 
                 {/* Section 3: Encrypted Evidence Vault Documents */}
-                <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5" /> Private Encrypted Evidence ({selectedApp.documents?.length || 0})
+                <div className="ot-card rounded-2xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)] flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5" aria-hidden="true" /> Private Encrypted Evidence ({selectedApp.documents?.length || 0})
                     </h3>
-                    <span className="text-[11px] text-zinc-500">
+                    <span className="text-[11px] text-[var(--color-text-muted)]">
                       AES-256-GCM Encrypted · Every access is audit-logged
                     </span>
                   </div>
@@ -746,23 +764,23 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                       return (
                         <div
                           key={doc.id}
-                          className="p-3 rounded-lg bg-zinc-900/80 border border-zinc-800 space-y-2"
+                          className="p-3.5 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] space-y-2"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <p className="text-xs font-semibold text-white">
+                              <p className="text-xs font-bold text-[var(--color-text-primary)]">
                                 {doc.label || doc.kind}
                               </p>
-                              <div className="flex items-center gap-2 flex-wrap text-[11px] text-zinc-400 font-mono mt-0.5">
+                              <div className="flex items-center gap-2 flex-wrap text-[11px] text-[var(--color-text-muted)] font-mono mt-0.5">
                                 <span>{doc.originalName || "evidence"} · {formatBytes(doc.size)} · SHA-256: {doc.sha256.slice(0, 12)}…</span>
                                 {ipfsHref && doc.ipfsCid && (
                                   <a
                                     href={ipfsHref}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-indigo-400 hover:text-indigo-300 underline"
+                                    className="inline-flex items-center gap-1 text-[var(--color-text-primary)] underline font-semibold"
                                   >
-                                    <ExternalLink className="w-3 h-3" />
+                                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
                                     IPFS ({doc.ipfsCid.slice(0, 8)}…)
                                   </a>
                                 )}
@@ -776,14 +794,14 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                                   handleOpenDocument(selectedApp.id, doc.id, doc.originalName)
                                 }
                                 disabled={openingDocId === doc.id}
-                                className="px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                                className="px-3 py-1 rounded-full bg-[#122020] hover:bg-[#1e2b2b] text-[#9efc65] text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                               >
-                                <Eye className="w-3.5 h-3.5" />
+                                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                                 {openingDocId === doc.id ? "Decrypting..." : "View Document"}
                               </button>
 
                               {canReview ? (
-                                <div className="flex items-center rounded-md border border-zinc-700 overflow-hidden text-[11px]">
+                                <div className="flex items-center rounded-full border border-[var(--color-border)] overflow-hidden text-[11px] bg-[var(--color-surface-card)]">
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -792,10 +810,10 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                                         [doc.id]: { ...v, status: "accepted" },
                                       }))
                                     }
-                                    className={`px-2 py-1 font-medium transition-colors ${
+                                    className={`px-2.5 py-1 font-bold transition-colors cursor-pointer ${
                                       v.status === "accepted"
-                                        ? "bg-emerald-500/20 text-emerald-300"
-                                        : "bg-zinc-900 text-zinc-400 hover:text-white"
+                                        ? "bg-[#9efc65] text-[#0b0b0c]"
+                                        : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                                     }`}
                                   >
                                     Accept
@@ -809,10 +827,10 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                                       }));
                                       if (decision === "approve") setDecision("needs_info");
                                     }}
-                                    className={`px-2 py-1 font-medium transition-colors ${
+                                    className={`px-2.5 py-1 font-bold transition-colors cursor-pointer ${
                                       v.status === "rejected"
-                                        ? "bg-rose-500/20 text-rose-300"
-                                        : "bg-zinc-900 text-zinc-400 hover:text-white"
+                                        ? "bg-rose-500 text-white"
+                                        : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                                     }`}
                                   >
                                     Flag / Reject
@@ -820,12 +838,12 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                                 </div>
                               ) : (
                                 <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-medium uppercase ${
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                                     doc.status === "accepted"
-                                      ? "bg-emerald-500/15 text-emerald-300"
+                                      ? "bg-[#122020] text-[#9efc65]"
                                       : doc.status === "rejected"
-                                      ? "bg-rose-500/15 text-rose-300"
-                                      : "bg-zinc-800 text-zinc-400"
+                                      ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                      : "bg-[var(--color-surface-card)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
                                   }`}
                                 >
                                   {doc.status}
@@ -847,10 +865,10 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                                       [doc.id]: { ...v, reviewerNote: e.target.value },
                                     }))
                                   }
-                                  className="w-full px-2.5 py-1.5 bg-zinc-950 border border-rose-500/40 rounded text-xs text-white placeholder-zinc-500 focus:outline-none"
+                                  className="ot-input w-full py-1.5 text-xs border-rose-500/50"
                                 />
                               ) : (
-                                <p className="text-[11px] text-rose-300">
+                                <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
                                   Note: {doc.reviewerNote}
                                 </p>
                               )}
@@ -864,25 +882,29 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
 
                 {/* Section 4: Super-Admin Review Decision Form */}
                 {canReview && (
-                  <div className="bg-[#121215] border border-zinc-700 rounded-xl p-5 space-y-4">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-white flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-emerald-400" /> Verification Decision
+                  <div className="ot-card rounded-3xl p-5 space-y-4">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-primary)] flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-[#9efc65]" aria-hidden="true" /> Verification Decision
                     </h3>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <button
                         type="button"
                         onClick={() => setDecision("approve")}
-                        className={`p-3 rounded-lg border text-left transition-all ${
+                        className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                           decision === "approve"
-                            ? "border-emerald-500 bg-emerald-500/10 text-white"
-                            : "border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-white"
+                            ? "border-[#122020] bg-[#122020] text-white dark:border-[#9efc65]"
+                            : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                         }`}
                       >
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-                          <CheckCircle2 className="w-4 h-4" /> Approve & Provision
+                        <div className={`flex items-center gap-1.5 text-xs font-bold ${
+                          decision === "approve" ? "text-[#9efc65]" : "text-emerald-700 dark:text-[#9efc65]"
+                        }`}>
+                          <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> Approve & Provision
                         </div>
-                        <p className="text-[11px] text-zinc-400 mt-1">
+                        <p className={`text-[11px] mt-1 ${
+                          decision === "approve" ? "text-white/75" : "text-[var(--color-text-muted)]"
+                        }`}>
                           Creates verified Organization, seeds budgets, & anchors dossier hash on-chain.
                         </p>
                       </button>
@@ -890,16 +912,16 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                       <button
                         type="button"
                         onClick={() => setDecision("needs_info")}
-                        className={`p-3 rounded-lg border text-left transition-all ${
+                        className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                           decision === "needs_info"
-                            ? "border-orange-500 bg-orange-500/10 text-white"
-                            : "border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-white"
+                            ? "border-[#f8c74a] bg-[#fde589]/45 text-[#122020] dark:bg-[#fde589]/15 dark:text-white"
+                            : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                         }`}
                       >
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-orange-400">
-                          <Clock className="w-4 h-4" /> Request Changes
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-[#fde589]">
+                          <Clock className="w-4 h-4" aria-hidden="true" /> Request Changes
                         </div>
-                        <p className="text-[11px] text-zinc-400 mt-1">
+                        <p className="text-[11px] text-[var(--color-text-secondary)] mt-1">
                           Unlocks application so the applicant can replace flagged documents & resubmit.
                         </p>
                       </button>
@@ -907,25 +929,25 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                       <button
                         type="button"
                         onClick={() => setDecision("reject")}
-                        className={`p-3 rounded-lg border text-left transition-all ${
+                        className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                           decision === "reject"
-                            ? "border-rose-500 bg-rose-500/10 text-white"
-                            : "border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-white"
+                            ? "border-rose-500 bg-rose-500/15 text-[var(--color-text-primary)]"
+                            : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                         }`}
                       >
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-400">
-                          <XCircle className="w-4 h-4" /> Reject Application
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-rose-600 dark:text-rose-400">
+                          <XCircle className="w-4 h-4" aria-hidden="true" /> Reject Application
                         </div>
-                        <p className="text-[11px] text-zinc-400 mt-1">
+                        <p className="text-[11px] text-[var(--color-text-secondary)] mt-1">
                           Declines the application and schedules encrypted evidence for retention cleanup.
                         </p>
                       </button>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-medium text-zinc-300 mb-1">
+                      <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
                         Message to Applicant{" "}
-                        {decision !== "approve" && <span className="text-rose-400">*</span>}
+                        {decision !== "approve" && <span className="text-rose-500">*</span>}
                       </label>
                       <textarea
                         rows={3}
@@ -936,12 +958,12 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                             ? "Optional welcome note or verification remarks..."
                             : "Explain clearly what documents or details need correction (min 10 chars)..."
                         }
-                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
+                        className="ot-input w-full text-xs"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-medium text-zinc-400 mb-1">
+                      <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1.5">
                         Internal Admin Notes (Super-Admin only, never shown to applicant)
                       </label>
                       <textarea
@@ -949,7 +971,7 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                         value={internalNotes}
                         onChange={(e) => setInternalNotes(e.target.value)}
                         placeholder="Internal verification trail notes (e.g., checked SEC CRS / OSAS roster)..."
-                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
+                        className="ot-input w-full text-xs"
                       />
                     </div>
 
@@ -957,7 +979,7 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                       <button
                         type="button"
                         onClick={() => setSelectedApp(null)}
-                        className="px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 hover:text-white"
+                        className="ot-btn-secondary px-4 py-2 text-xs cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -965,12 +987,12 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
                         type="button"
                         disabled={submittingReview}
                         onClick={handleSubmitReview}
-                        className={`px-5 py-2 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 ${
+                        className={`px-5 py-2 rounded-full text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer ${
                           decision === "approve"
-                            ? "bg-emerald-500 hover:bg-emerald-400 text-zinc-950"
+                            ? "bg-[#9efc65] hover:bg-[#b8fd8c] text-[#0b0b0c]"
                             : decision === "needs_info"
-                            ? "bg-orange-500 hover:bg-orange-400 text-zinc-950"
-                            : "bg-rose-500 hover:bg-rose-400 text-white"
+                            ? "bg-[#fde589] hover:bg-[#f8c74a] text-[#122020]"
+                            : "bg-rose-600 hover:bg-rose-500 text-white"
                         }`}
                       >
                         {submittingReview
@@ -987,25 +1009,25 @@ export default function AdminOrgVerificationsPanel({ onStatsChanged }: Props) {
 
                 {/* Section 5: Application History Timeline */}
                 {selectedApp.history && selectedApp.history.length > 0 && (
-                  <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 space-y-3">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  <div className="ot-card rounded-2xl p-4 space-y-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                       Application Timeline
                     </h3>
                     <div className="space-y-2.5">
                       {selectedApp.history.map((item, idx) => (
                         <div
                           key={idx}
-                          className="flex items-start justify-between gap-3 py-2 border-b border-zinc-800/70 last:border-b-0 text-xs"
+                          className="flex items-start justify-between gap-3 py-2 border-b border-[var(--color-border)] last:border-b-0 text-xs"
                         >
                           <div>
-                            <span className="font-mono uppercase text-[10px] px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">
+                            <span className="font-mono uppercase text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-primary)]">
                               {item.action}
                             </span>
                             {item.note && (
-                              <p className="text-zinc-300 mt-1">{item.note}</p>
+                              <p className="text-[var(--color-text-secondary)] mt-1">{item.note}</p>
                             )}
                           </div>
-                          <span className="text-[11px] text-zinc-500 font-mono whitespace-nowrap">
+                          <span className="text-[11px] text-[var(--color-text-muted)] font-mono whitespace-nowrap">
                             {new Date(item.at).toLocaleString()}
                           </span>
                         </div>

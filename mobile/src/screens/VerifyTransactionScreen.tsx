@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Platform, Keyboard, ImageBackground, Image, Modal, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Keyboard, Modal, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { CameraView, useCameraPermissions, BarcodeScanningResult } from 'expo-camera';
+import { useTheme } from '../context/ThemeContext';
+import { triggerLightHaptic } from '../lib/biometrics';
 
 const VALID_VERIFY_ID_REGEX = /^(0x[0-9a-fA-F]{64}|[0-9a-fA-F]{24}|\d+)$/;
 
@@ -22,6 +23,7 @@ function normalizeVerifyHashOrId(raw: string): string | null {
 export default function VerifyTransactionScreen() {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+  const { colors, isDark } = useTheme();
   const [hash, setHash] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
@@ -30,18 +32,19 @@ export default function VerifyTransactionScreen() {
     Keyboard.dismiss();
     const cleaned = normalizeVerifyHashOrId(hash);
     if (!cleaned) {
-      alert('Please enter a valid Polygon transaction hash (0x + 64 hex chars) or 24-character transaction ID.');
+      Alert.alert('Invalid Hash or ID', 'Please enter a valid Polygon transaction hash (0x + 64 hex chars) or 24-character transaction ID.');
       return;
     }
     navigation.navigate('VerificationReport', { hash: cleaned });
   };
 
   const handleScanQR = async () => {
+    await triggerLightHaptic();
     if (!permission) return;
     if (!permission.granted) {
       const { granted } = await requestPermission();
       if (!granted) {
-        alert('Camera permissions are required to scan QR codes.');
+        Alert.alert('Camera Required', 'Camera permissions are required to scan QR codes.');
         return;
       }
     }
@@ -55,124 +58,244 @@ export default function VerifyTransactionScreen() {
     // L-35: Validate scanned payload format before navigating
     const scannedHash = normalizeVerifyHashOrId(result.data || '');
     if (!scannedHash) {
-      alert('Scanned QR code does not contain a valid ChainBudget transaction hash or ID.');
+      Alert.alert('Invalid QR Code', 'Scanned QR code does not contain a valid ChainBudget transaction hash or ID.');
       return;
     }
     setHash(scannedHash);
     navigation.navigate('VerificationReport', { hash: scannedHash });
   };
 
+  const hasInput = Boolean(hash.trim());
+
   return (
-    <View className="flex-1 bg-[#090616]">
-      <ImageBackground 
-        source={require('../../assets/login_bg.jpg')} 
-        style={{ flex: 1, width: '100%', height: '100%' }}
-        imageStyle={{ opacity: 0.6 }}
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior="padding"
+      keyboardVerticalOffset={0}
+    >
+      <KeyboardAwareScrollView
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: Math.max(insets.bottom, 24) + 40 }}
+        keyboardShouldPersistTaps="handled"
+        enableOnAndroid={true}
+        enableAutomaticScroll={true}
+        extraScrollHeight={Platform.OS === 'android' ? 90 : 50}
+        showsVerticalScrollIndicator={false}
       >
-        {/* Floating Blocks Decorator */}
-        <Image 
-          source={require('../../assets/Blocks.png')}
-          style={{ position: 'absolute', top: -100, right: -100, width: 500, height: 500, opacity: 0.4 }}
-          resizeMode="contain"
-        />
-        
-        <LinearGradient 
-          colors={['transparent', '#090616', '#090616']} 
-          locations={[0, 0.5, 1]}
-          className="flex-1"
+        {/* Top Header */}
+        <View
+          style={{
+            paddingTop: (insets.top || 0) + 12,
+            paddingHorizontal: 20,
+            paddingBottom: 12,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
         >
-          <KeyboardAwareScrollView 
-            contentContainerStyle={{ flexGrow: 1 }}
-            keyboardShouldPersistTaps="handled"
-            enableOnAndroid={true}
-            extraScrollHeight={20}
-            showsVerticalScrollIndicator={false}
+          <TouchableOpacity
+            onPress={() => {
+              triggerLightHaptic();
+              navigation.goBack();
+            }}
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 999,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
           >
-            {/* Header */}
-            <View style={{ paddingTop: insets.top }} className="flex-row items-center p-4">
-              <TouchableOpacity 
-                onPress={() => navigation.goBack()} 
-                className="w-10 h-10 items-center justify-center -ml-2 rounded-full bg-white/5 border border-white/10"
-              >
-                <Ionicons name="arrow-back" size={20} color="#fff" />
-              </TouchableOpacity>
-              <Text className="text-white font-bold text-lg ml-4 tracking-wide">Verify Transaction</Text>
+            <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <Text style={{ color: colors.textPrimary, fontWeight: '800', fontSize: 17 }}>
+            Verify Transaction
+          </Text>
+          <View style={{ width: 40 }} />
+        </View>
+
+        <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 12, justifyContent: 'center' }}>
+          {/* Overtake Anchor Hero Card */}
+          <View
+            style={{
+              backgroundColor: colors.anchorDark,
+              borderRadius: 28,
+              padding: 24,
+              alignItems: 'center',
+              marginBottom: 20,
+              borderWidth: 1,
+              borderColor: 'rgba(158, 252, 101, 0.22)',
+            }}
+          >
+            <View
+              style={{
+                width: 60,
+                height: 60,
+                borderRadius: 22,
+                backgroundColor: 'rgba(158, 252, 101, 0.14)',
+                borderWidth: 1,
+                borderColor: 'rgba(158, 252, 101, 0.3)',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 14,
+              }}
+            >
+              <Ionicons name="shield-checkmark" size={30} color={colors.accentLime} />
             </View>
+            <Text
+              style={{ color: '#ffffff', fontSize: 24, fontWeight: '900', textAlign: 'center', marginBottom: 6 }}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              Audit a Receipt
+            </Text>
+            <Text style={{ color: '#b7bcbc', fontSize: 13.5, textAlign: 'center', lineHeight: 20 }}>
+              Enter a Polygon transaction hash (`0x...`) or receipt ID to cryptographically verify authenticity on-chain.
+            </Text>
+          </View>
 
-            <View className="flex-1 p-6 justify-center">
-              
-              {/* Hero Header */}
-              <View className="items-center mb-8">
-                <Text 
-                  className="text-2xl font-bold text-white mb-2 text-center tracking-tight"
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                >
-                  Audit a Receipt
-                </Text>
-                <Text className="text-emerald-400/80 text-sm text-center leading-relaxed">
-                  Enter a Polygon hash (0x...) or internal ID{'\n'}to cryptographically verify authenticity.
-                </Text>
-              </View>
+          {/* Input Section */}
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: 1,
+              borderRadius: 26,
+              padding: 20,
+              marginBottom: 20,
+            }}
+          >
+            <Text
+              style={{
+                color: colors.textSecondary,
+                fontSize: 11,
+                fontWeight: '800',
+                textTransform: 'uppercase',
+                letterSpacing: 1,
+                marginBottom: 10,
+                marginLeft: 4,
+              }}
+            >
+              Transaction Hash or Receipt ID
+            </Text>
+            <TextInput
+              style={{
+                color: colors.textPrimary,
+                backgroundColor: colors.inputBackground,
+                borderColor: colors.inputBorder,
+                borderWidth: 1,
+                borderRadius: 16,
+                paddingHorizontal: 16,
+                paddingVertical: 14,
+                marginBottom: 16,
+                fontFamily: 'monospace',
+                fontSize: 13,
+              }}
+              placeholder="0x..."
+              placeholderTextColor={colors.inputPlaceholder}
+              value={hash}
+              onChangeText={setHash}
+              autoCapitalize="none"
+              autoCorrect={false}
+              selectionColor={colors.primary}
+            />
 
-              {/* Input Section */}
-              <View className="bg-[#120f26]/60 border-[1.5px] border-emerald-900/50 rounded-3xl p-5 mb-6 shadow-2xl">
-                <Text className="text-white/50 text-[11px] font-bold uppercase tracking-widest mb-3 ml-2">Transaction Hash</Text>
-                <TextInput
-                  className="text-emerald-300 bg-[#061f1c]/80 px-5 py-4 rounded-2xl border-[1px] border-emerald-500/30 mb-5 font-mono text-[13px]"
-                  placeholder="0x..."
-                  placeholderTextColor="#064e3b"
-                  value={hash}
-                  onChangeText={setHash}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  selectionColor="#10b981"
+            <TouchableOpacity
+              onPress={handleVerify}
+              disabled={!hasInput}
+              activeOpacity={0.85}
+              style={{
+                width: '100%',
+                paddingVertical: 15,
+                borderRadius: 999,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: hasInput
+                  ? isDark
+                    ? colors.accentLime
+                    : colors.anchorDark
+                  : colors.cardGlass,
+                borderWidth: hasInput ? 0 : 1,
+                borderColor: colors.border,
+              }}
+            >
+              <Text
+                style={{
+                  fontWeight: '800',
+                  fontSize: 16,
+                  color: hasInput
+                    ? isDark
+                      ? '#0b0b0c'
+                      : colors.accentLime
+                    : colors.textMuted,
+                }}
+              >
+                Verify Now
+              </Text>
+              {hasInput && (
+                <Ionicons
+                  name="arrow-forward"
+                  size={18}
+                  color={isDark ? '#0b0b0c' : colors.accentLime}
+                  style={{ marginLeft: 8 }}
                 />
-                
-                <TouchableOpacity 
-                  onPress={handleVerify}
-                  disabled={!hash.trim()}
-                  activeOpacity={0.9}
-                >
-                  <LinearGradient 
-                    colors={hash.trim() ? ['#10b981', '#0ea5e9'] : ['#1f2937', '#111827']} 
-                    start={{ x: 0, y: 0.5 }} 
-                    end={{ x: 1, y: 0.5 }} 
-                    className="w-full py-4 rounded-full flex-row items-center justify-center"
-                  >
-                    <Text className={`font-bold text-[17px] ${hash.trim() ? 'text-white' : 'text-white/30'}`}>
-                      Verify Now
-                    </Text>
-                    {hash.trim() && <Ionicons name="arrow-forward" size={18} color="#fff" style={{ marginLeft: 8 }} />}
-                  </LinearGradient>
-                </TouchableOpacity>
-              </View>
+              )}
+            </TouchableOpacity>
+          </View>
 
-              {/* OR Divider */}
-              <View className="flex-row items-center mb-6">
-                <View className="flex-1 h-[1px] bg-white/10" />
-                <Text className="text-white/30 mx-4 font-bold text-[11px] uppercase tracking-widest">OR</Text>
-                <View className="flex-1 h-[1px] bg-white/10" />
-              </View>
+          {/* OR Divider */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 20 }}>
+            <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+            <Text
+              style={{
+                color: colors.textMuted,
+                marginHorizontal: 14,
+                fontWeight: '800',
+                fontSize: 11,
+                letterSpacing: 1,
+              }}
+            >
+              OR
+            </Text>
+            <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+          </View>
 
-              {/* Scan QR Button */}
-              <TouchableOpacity 
-                onPress={handleScanQR}
-                activeOpacity={0.8}
-                className="w-full bg-[#1e1b4b]/60 border-[1.5px] border-indigo-500/30 p-4 rounded-3xl flex-row items-center justify-center"
-              >
-                <Ionicons name="qr-code-outline" size={20} color="#a5b4fc" style={{ marginRight: 10 }} />
-                <Text className="text-indigo-200 font-bold text-[16px]">Scan QR Code</Text>
-              </TouchableOpacity>
-
-            </View>
-          </KeyboardAwareScrollView>
-        </LinearGradient>
-      </ImageBackground>
+          {/* Scan QR Button */}
+          <TouchableOpacity
+            onPress={handleScanQR}
+            activeOpacity={0.85}
+            style={{
+              width: '100%',
+              backgroundColor: colors.card,
+              borderColor: colors.borderStrong,
+              borderWidth: 1,
+              paddingVertical: 16,
+              paddingHorizontal: 20,
+              borderRadius: 999,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="qr-code-outline" size={20} color={colors.textPrimary} style={{ marginRight: 10 }} />
+            <Text style={{ color: colors.textPrimary, fontWeight: '800', fontSize: 15 }}>
+              Scan Receipt QR Code
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </KeyboardAwareScrollView>
 
       {/* QR Scanner Modal */}
-      <Modal visible={isScanning} animationType="slide" transparent={false}>
-        <View className="flex-1 bg-black">
+      <Modal
+        visible={isScanning}
+        animationType="slide"
+        transparent={false}
+        onRequestClose={() => setIsScanning(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: '#0b0b0c' }}>
           <CameraView
             style={StyleSheet.absoluteFill}
             facing="back"
@@ -181,31 +304,62 @@ export default function VerifyTransactionScreen() {
             }}
             onBarcodeScanned={isScanning ? handleBarcodeScanned : undefined}
           />
-          
+
           {/* Scanner Overlay UI */}
-          <View className="flex-1 justify-between p-6 pt-16 pb-12">
-            <View className="items-center">
-              <Text className="text-white font-bold text-xl mb-2 tracking-wide shadow-black drop-shadow-xl">Scan Receipt QR Code</Text>
-              <Text className="text-white/80 text-center px-6 drop-shadow-md">
+          <View style={{ flex: 1, justifyContent: 'space-between', padding: 24, paddingTop: 64, paddingBottom: 48 }}>
+            <View style={{ alignItems: 'center' }}>
+              <View
+                style={{
+                  backgroundColor: 'rgba(18, 32, 32, 0.86)',
+                  borderColor: 'rgba(158, 252, 101, 0.35)',
+                  borderWidth: 1,
+                  borderRadius: 999,
+                  paddingHorizontal: 16,
+                  paddingVertical: 8,
+                  marginBottom: 10,
+                }}
+              >
+                <Text style={{ color: '#9efc65', fontWeight: '800', fontSize: 14 }}>
+                  Scan Receipt QR Code
+                </Text>
+              </View>
+              <Text style={{ color: '#ffffff', textAlign: 'center', paddingHorizontal: 20, fontSize: 13 }}>
                 Point your camera at a ChainBudget receipt QR code to verify it.
               </Text>
             </View>
 
             {/* Target Reticle */}
-            <View className="flex-1 items-center justify-center my-10 pointer-events-none">
-              <View className="w-64 h-64 border-2 border-indigo-400 rounded-3xl bg-indigo-500/10" />
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', marginVertical: 32 }} pointerEvents="none">
+              <View
+                style={{
+                  width: 256,
+                  height: 256,
+                  borderWidth: 2.5,
+                  borderColor: '#9efc65',
+                  borderRadius: 28,
+                  backgroundColor: 'rgba(158, 252, 101, 0.08)',
+                }}
+              />
             </View>
 
             {/* Cancel Button */}
-            <TouchableOpacity 
+            <TouchableOpacity
               onPress={() => setIsScanning(false)}
-              className="w-full bg-white/10 p-4 rounded-full items-center border border-white/20 backdrop-blur-md"
+              style={{
+                width: '100%',
+                backgroundColor: 'rgba(18, 32, 32, 0.92)',
+                paddingVertical: 15,
+                borderRadius: 999,
+                alignItems: 'center',
+                borderWidth: 1,
+                borderColor: 'rgba(255, 255, 255, 0.2)',
+              }}
             >
-              <Text className="text-white font-bold text-[17px]">Cancel</Text>
+              <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 16 }}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

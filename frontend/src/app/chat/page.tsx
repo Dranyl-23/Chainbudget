@@ -18,6 +18,7 @@ import { readScopedCache, writeScopedCache } from "@/lib/cache";
 import Image from "next/image";
 import Link from "next/link";
 import ConfirmModal from "@/components/ConfirmModal";
+import { ThemeToggle } from "@/components/ui/OvertakePrimitives";
 
 const REACTION_EMOJIS = ["👍", "❤️", "🥰", "😆", "👎", "😡"];
 
@@ -85,19 +86,19 @@ interface ChatMessage {
  */
 function MessageStatusIndicator({ status }: { status: MessageStatus }) {
   if (status === "sending") {
-    return <RefreshCw className="w-3 h-3 text-zinc-500 animate-spin" />;
+    return <RefreshCw className="w-3 h-3 text-[var(--color-text-muted)] animate-spin" aria-hidden="true" />;
   }
   if (status === "failed") {
-    return <X className="w-3 h-3 text-red-400" />;
+    return <X className="w-3 h-3 text-rose-500" aria-hidden="true" />;
   }
   if (status === "read") {
-    return <CheckCheck className="w-3.5 h-3.5 text-cyan-300" />;
+    return <CheckCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-[#9efc65]" aria-hidden="true" />;
   }
   if (status === "delivered") {
-    return <CheckCheck className="w-3.5 h-3.5 text-zinc-400" />;
+    return <CheckCheck className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />;
   }
   // "sent"
-  return <Check className="w-3 h-3 text-zinc-400" />;
+  return <Check className="w-3 h-3 text-[var(--color-text-muted)]" aria-hidden="true" />;
 }
 
 function ChatAvatar({
@@ -121,9 +122,9 @@ function ChatAvatar({
     return (
       <div
         style={{ width: size, height: size }}
-        className={`rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-300 font-semibold text-[11px] select-none shrink-0 ${className}`}
+        className={`rounded-full bg-[#122020] border border-[var(--color-border)] flex items-center justify-center text-[#9efc65] font-semibold text-[11px] select-none shrink-0 ${className}`}
       >
-        {initial || <UserCircle className="w-full h-full text-zinc-400" />}
+        {initial || <UserCircle className="w-full h-full text-[#9efc65]" />}
       </div>
     );
   }
@@ -131,7 +132,7 @@ function ChatAvatar({
   return (
     <div
       style={{ width: size, height: size }}
-      className={`rounded-full overflow-hidden border border-zinc-700 bg-zinc-800 shrink-0 ${className}`}
+      className={`rounded-full overflow-hidden border border-[var(--color-border)] bg-[var(--color-surface)] shrink-0 ${className}`}
     >
       <Image
         src={formattedSrc}
@@ -162,22 +163,22 @@ function getRoleBadge(roleLevel: number, roleLabel?: string) {
     case 1:
       return {
         label: cleanLabel || "President",
-        bg: "bg-zinc-800 border-zinc-700 text-white font-medium",
+        bg: "bg-[#122020] border-[#122020] text-[#9efc65] dark:bg-[#9efc65]/15 dark:border-[#9efc65]/35 dark:text-[#9efc65] font-semibold",
       };
     case 2:
       return {
         label: cleanLabel || "Auditor",
-        bg: "bg-zinc-850 border-zinc-700 text-zinc-200 font-medium",
+        bg: "bg-[#fde589]/45 border-[#f8c74a]/70 text-[#122020] dark:bg-[#fde589]/15 dark:border-[#fde589]/35 dark:text-[#fde589] font-semibold",
       };
     case 3:
       return {
         label: cleanLabel || "Treasurer",
-        bg: "bg-zinc-900 border-zinc-800 text-zinc-300 font-medium",
+        bg: "bg-[#ffbcfc]/40 border-[#ffbcfc]/80 text-[#122020] dark:bg-[#ffbcfc]/15 dark:border-[#ffbcfc]/35 dark:text-[#ffbcfc] font-semibold",
       };
     default:
       return {
         label: cleanLabel || "Member",
-        bg: "bg-zinc-900/60 border-zinc-850 text-zinc-400 font-medium",
+        bg: "bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-secondary)] font-medium",
       };
   }
 }
@@ -206,6 +207,7 @@ interface OrgFullDetails {
   name?: string;
   description?: string;
   logoUrl?: string;
+  contractAddress?: string;
   treasuryWallet?: string;
   walletAddress?: string;
   highValueThreshold?: number;
@@ -346,11 +348,16 @@ export default function StandaloneChatPage() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const socketRef = useRef<Socket | null>(null);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   const [hasMoreOlder, setHasMoreOlder] = useState(true);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
@@ -367,7 +374,7 @@ export default function StandaloneChatPage() {
     }, 3500);
   }, []);
 
-  // Debounced search effect
+  // Debounced search effect (uses messagesRef so incoming chat messages don't re-trigger server searches)
   useEffect(() => {
     const timer = setTimeout(async () => {
       if (!isSearchActive || !searchQuery.trim()) {
@@ -377,7 +384,9 @@ export default function StandaloneChatPage() {
       }
 
       const q = searchQuery.toLowerCase().trim();
-      const localMatches = messages.filter((m) => m.content.toLowerCase().includes(q));
+      const localMatches = messagesRef.current.filter((m) =>
+        m.content.toLowerCase().includes(q)
+      );
 
       setIsSearchingServer(true);
       try {
@@ -409,7 +418,7 @@ export default function StandaloneChatPage() {
     }, 280);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, isSearchActive, activeOrgId, messages, jumpToMessage]);
+  }, [searchQuery, isSearchActive, activeOrgId, jumpToMessage]);
 
   const handleNextMatch = () => {
     if (searchMatches.length === 0) return;
@@ -467,8 +476,13 @@ export default function StandaloneChatPage() {
     );
   }, [orgMembers, threadSearch]);
 
-  const userRoleLevel = currentMembership?.roleLevel || 4;
+  const userRoleLevel = user?.isSuperAdmin ? 1 : currentMembership?.roleLevel || 4;
+  const canEditOrgBranding = Boolean(user?.isSuperAdmin || userRoleLevel === 1);
+  const canModerateMessages = Boolean(user?.isSuperAdmin || userRoleLevel === 1);
+  const canPinMessages = Boolean(user?.isSuperAdmin || userRoleLevel <= 2);
+  const canPostMessages = Boolean(user?.isSuperAdmin || userRoleLevel <= 3);
   const activeOrgLogo = orgLogoUrl || currentOrg?.logoUrl;
+  const resolvedActiveOrgLogo = useMemo(() => resolveMediaUrl(activeOrgLogo), [activeOrgLogo]);
   const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
   const isLogoVisible = Boolean(activeOrgLogo && activeOrgLogo !== failedLogoUrl);
 
@@ -477,11 +491,39 @@ export default function StandaloneChatPage() {
   const [orgDropdownOpen, setOrgDropdownOpen] = useState(false);
   const orgDropdownRef = useRef<HTMLDivElement>(null);
 
+  // Keep chat composer pinned cleanly above virtual keyboard on iOS Safari & Android Chrome
+  const [keyboardViewportHeight, setKeyboardViewportHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const handleViewportResize = () => {
+      const heightDiff = window.innerHeight - vv.height;
+      if (heightDiff > 80) {
+        setKeyboardViewportHeight(Math.round(vv.height));
+        if (window.scrollY > 0) {
+          window.scrollTo(0, 0);
+        }
+        requestAnimationFrame(() => {
+          messagesEndRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
+        });
+      } else {
+        setKeyboardViewportHeight(null);
+      }
+    };
+    vv.addEventListener("resize", handleViewportResize);
+    vv.addEventListener("scroll", handleViewportResize);
+    return () => {
+      vv.removeEventListener("resize", handleViewportResize);
+      vv.removeEventListener("scroll", handleViewportResize);
+    };
+  }, []);
+
   useEffect(() => {
     let isCancelled = false;
     const fetchOrgs = async () => {
       try {
-        const res = await api.get<Array<{ _id: string; name: string; logoUrl?: string }>>("/organizations/my-orgs");
+        const res = await api.get<Array<{ _id: string; name: string; logoUrl?: string }>>("/organizations");
         if (!isCancelled && Array.isArray(res.data)) {
           setFetchedOrgs(res.data);
         }
@@ -538,8 +580,8 @@ export default function StandaloneChatPage() {
     const file = e.target.files?.[0];
     if (!file || !activeOrgId) return;
 
-    if (userRoleLevel > 2) {
-      toast.error("Only Organization Officers (Level 1 & Level 2) can change the organization picture");
+    if (!canEditOrgBranding) {
+      toast.error("Only Organization Governors (Level 1) can change the organization emblem");
       return;
     }
 
@@ -1079,9 +1121,9 @@ export default function StandaloneChatPage() {
     };
   }, [activeOrgId, currentUserId, markMessagesAsSeen, flushOutbox, fetchOrgMembers]);
 
-  // 3. Live background polling sync (every 3.5s) ensuring messages arrive even if WebSocket drops or reconnects
+  // 3. Fallback polling sync (every 3.5s) ONLY while WebSocket is disconnected
   useEffect(() => {
-    if (!activeOrgId) return;
+    if (!activeOrgId || isSocketConnected) return;
 
     const syncInterval = setInterval(() => {
       api
@@ -1130,7 +1172,7 @@ export default function StandaloneChatPage() {
     return () => {
       clearInterval(syncInterval);
     };
-  }, [activeOrgId, currentUserId, pinnedMessages, orgLogoUrl]);
+  }, [activeOrgId, isSocketConnected, currentUserId, pinnedMessages, orgLogoUrl]);
 
   /**
    * Derives the display status of a sent message from its data.
@@ -1152,13 +1194,14 @@ export default function StandaloneChatPage() {
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = inputText.trim();
-    if (!trimmed || isSending || !activeOrgId) return;
+    if (!trimmed || isSending || !activeOrgId || !canPostMessages) return;
 
     const currentReply = replyingToMessage;
+    const isAnnouncementNote = composerTab === "note" && canPinMessages;
     setReplyingToMessage(null);
 
     const clientMessageId = `msg-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-    const tempId = clientMessageId;
+    const tempId = `temp-${clientMessageId}`;
     const roleLevel = userRoleLevel;
     const roleLabel =
       currentMembership?.roleLabel ||
@@ -1241,6 +1284,15 @@ export default function StandaloneChatPage() {
               : m
           )
         );
+        if (isAnnouncementNote && sentMsg._id) {
+          try {
+            await api.post(`/chat/${activeOrgId}/messages/${sentMsg._id}/pin`);
+            setComposerTab("reply");
+            toast.success("Officer announcement posted and pinned");
+          } catch {
+            toast.error("Message sent, but pinning failed");
+          }
+        }
       }
     } catch (err: unknown) {
       console.error("[Chat] Send failed:", err);
@@ -1318,7 +1370,7 @@ export default function StandaloneChatPage() {
 
     setIsUploadingAttachment(true);
     const clientMessageId = `msg-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-    const tempId = clientMessageId;
+    const tempId = `temp-${clientMessageId}`;
     const roleLevel = userRoleLevel;
     const roleLabel =
       currentMembership?.roleLabel ||
@@ -1459,46 +1511,57 @@ export default function StandaloneChatPage() {
 
   if (!isConnected || !activeOrgId) {
     return (
-      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#09090b] p-6 text-center select-none">
-        <div className="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300 mb-4 shadow-sm">
-          <MessageSquare className="w-6 h-6" />
-        </div>
-        <h2 className="text-base font-bold text-white mb-1.5">No Active Organization Selected</h2>
-        <p className="text-xs text-zinc-400 max-w-sm mb-6 leading-relaxed">
-          Please select an active organization in your dashboard or log in to participate in decentralized DAO chat channels.
-        </p>
-        <div className="flex items-center gap-3">
-          <Link
-            href="/dashboard"
-            className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Dashboard</span>
-          </Link>
-          <Link
-            href="/"
-            className="px-4 py-2 text-xs font-semibold text-zinc-950 bg-white hover:bg-zinc-200 rounded-lg transition shadow-sm"
-          >
-            Connect Wallet
-          </Link>
+      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[var(--color-bg)] p-6 text-center select-none">
+        <div className="ot-card max-w-md w-full p-8 flex flex-col items-center">
+          <div className="w-14 h-14 rounded-2xl bg-[#122020] flex items-center justify-center text-[#9efc65] mb-5 shadow-sm">
+            <MessageSquare className="w-7 h-7" aria-hidden="true" />
+          </div>
+          <h2 className="text-lg font-bold text-[var(--color-text-primary)] tracking-tight mb-2">
+            No Active Organization Selected
+          </h2>
+          <p className="text-xs text-[var(--color-text-secondary)] max-w-sm mb-6 leading-relaxed">
+            Please select an active organization in your dashboard or log in to participate in decentralized DAO chat channels.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 w-full">
+            <Link
+              href="/dashboard"
+              className="ot-btn-secondary inline-flex items-center gap-2 text-xs"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Back to Dashboard</span>
+            </Link>
+            <Link
+              href="/"
+              className="ot-btn-primary inline-flex items-center gap-2 text-xs"
+            >
+              Connect Wallet
+            </Link>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="w-screen h-screen min-h-screen bg-[#09090b] flex flex-col overflow-hidden text-zinc-100 select-none">
+    <div
+      style={
+        keyboardViewportHeight
+          ? { height: `${keyboardViewportHeight}px`, minHeight: `${keyboardViewportHeight}px` }
+          : undefined
+      }
+      className="w-full h-dvh min-h-dvh bg-[var(--color-bg)] flex flex-col overflow-hidden text-[var(--color-text-primary)] select-none"
+    >
       
-      {/* ── TOP HEADER (FULL-WIDTH STUDIO ADMIN STANDALONE BAR) ── */}
-      <header className="h-14 px-4 bg-[#09090b] border-b border-zinc-800 flex items-center justify-between shrink-0 z-30 select-none">
+      {/* ── TOP HEADER (FULL-WIDTH OVERTAKE STANDALONE BAR) ── */}
+      <header className="h-14 px-4 bg-[var(--color-surface-card)] border-b border-[var(--color-border)] flex items-center justify-between shrink-0 z-30 select-none">
         {/* Left: Back to Dashboard */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <Link
             href="/dashboard"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs font-semibold transition shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[#122020] dark:hover:border-[#9efc65] text-[var(--color-text-primary)] text-xs font-semibold transition"
             title="Return to Dashboard"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Back to Dashboard</span>
             <span className="sm:hidden">Back</span>
           </Link>
@@ -1506,43 +1569,48 @@ export default function StandaloneChatPage() {
 
         {/* Center: Search conversations... */}
         <div className="hidden md:flex items-center w-72 lg:w-96">
-          <div className="flex items-center gap-2 bg-[#121215] border border-zinc-800 hover:border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-400 w-full transition">
-            <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+          <div className="flex items-center gap-2 bg-[var(--color-surface)] border border-[var(--color-border)] focus-within:border-[#122020] dark:focus-within:border-[#9efc65] rounded-full px-3.5 py-1.5 text-xs text-[var(--color-text-secondary)] w-full transition">
+            <Search className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" aria-hidden="true" />
             <input
               type="text"
               value={threadSearch}
               onChange={(e) => setThreadSearch(e.target.value)}
               placeholder="Search conversations, channels..."
-              className="bg-transparent text-xs text-white placeholder-zinc-500 outline-none w-full"
+              aria-label="Search conversations and channels"
+              className="bg-transparent text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] outline-none w-full"
             />
-            <kbd className="hidden lg:inline-block px-1.5 py-0.5 text-[10px] font-mono text-zinc-500 bg-zinc-800 rounded border border-zinc-700">
+            <kbd className="hidden lg:inline-block px-1.5 py-0.5 text-[10px] font-mono text-[var(--color-text-muted)] bg-[var(--color-surface-card)] rounded-md border border-[var(--color-border)]">
               /
             </kbd>
           </div>
         </div>
 
-        {/* Right: Network Status, Refresh, User Profile */}
-        <div className="flex items-center gap-2.5">
-          <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-mono bg-zinc-900 border border-zinc-800 text-zinc-400">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+        {/* Right: Network Status, Theme, Refresh, User Profile */}
+        <div className="flex items-center gap-2">
+          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#122020] text-[#9efc65] border border-[#1e2b2b]">
+            <span className="w-2 h-2 rounded-full bg-[#9efc65] animate-pulse" aria-hidden="true" />
             <span>Polygon Amoy</span>
           </div>
 
+          <ThemeToggle />
+
           <button
+            type="button"
             onClick={() => void fetchChatData(true)}
-            className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 hover:text-white transition"
+            className="p-2 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[#122020] dark:hover:border-[#9efc65] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition cursor-pointer"
             title="Refresh Feed"
+            aria-label="Refresh chat feed"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
 
           {/* User Profile */}
-          <div className="flex items-center gap-2 pl-2 border-l border-zinc-800">
+          <div className="flex items-center gap-2 pl-2 border-l border-[var(--color-border)]">
             <div className="relative">
               <ChatAvatar src={user?.avatarUrl} name={user?.displayName} size={28} />
-              <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 border border-zinc-950" />
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#9efc65] border-2 border-[var(--color-surface-card)]" />
             </div>
-            <span className="text-xs font-semibold text-white hidden lg:inline max-w-[120px] truncate">
+            <span className="text-xs font-semibold text-[var(--color-text-primary)] hidden lg:inline max-w-[120px] truncate">
               {user?.displayName || "Member"}
             </span>
           </div>
@@ -1550,37 +1618,39 @@ export default function StandaloneChatPage() {
       </header>
 
       {/* ── 3-COLUMN WORKSPACE (EDGE-TO-EDGE, FILLING REMAINING HEIGHT) ── */}
-      <div className="flex-1 min-h-0 w-full flex flex-col md:flex-row bg-[#0c0c0e] overflow-hidden relative">
+      <div className="flex-1 min-h-0 w-full flex flex-col xl:flex-row bg-[var(--color-bg)] overflow-hidden relative">
       
-      {/* ── MOBILE VIEW NAVIGATION SWITCHER BAR (ONLY ON MOBILE: md:hidden) ── */}
-      <div className="md:hidden flex items-center justify-between p-2.5 bg-[#0e0e11] border-b border-zinc-800 shrink-0 select-none">
-        <div className="flex items-center gap-1 p-1 bg-zinc-950 border border-zinc-800 rounded-xl w-full">
+      {/* ── MOBILE & TABLET VIEW NAVIGATION SWITCHER BAR (BELOW xl) ── */}
+      <div className="xl:hidden flex items-center justify-between p-2.5 bg-[var(--color-surface-card)] border-b border-[var(--color-border)] shrink-0 select-none">
+        <div className="flex items-center gap-1 p-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-full w-full">
           <button
             type="button"
             onClick={() => setMobilePanel("channels")}
-            className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-all ${
+            className={`flex-1 py-1.5 px-2.5 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               mobilePanel === "channels"
-                ? "bg-white text-zinc-950 font-semibold shadow-xs"
-                : "text-zinc-400 hover:text-white"
+                ? "bg-[#122020] text-[#9efc65] dark:bg-[#9efc65] dark:text-[#0b0b0c] font-semibold shadow-xs"
+                : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
             }`}
           >
-            <Hash className="w-3.5 h-3.5 shrink-0" />
+            <Hash className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Channels</span>
           </button>
 
           <button
             type="button"
             onClick={() => setMobilePanel("threads")}
-            className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-all ${
+            className={`flex-1 py-1.5 px-2.5 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               mobilePanel === "threads"
-                ? "bg-white text-zinc-950 font-semibold shadow-xs"
-                : "text-zinc-400 hover:text-white"
+                ? "bg-[#122020] text-[#9efc65] dark:bg-[#9efc65] dark:text-[#0b0b0c] font-semibold shadow-xs"
+                : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
             }`}
           >
-            <Inbox className="w-3.5 h-3.5 shrink-0" />
+            <Inbox className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Inbox</span>
-            <span className={`text-[10px] font-mono px-1 rounded-full ${
-              mobilePanel === "threads" ? "bg-zinc-200 text-zinc-950 font-bold" : "bg-zinc-800 text-zinc-400"
+            <span className={`text-[10px] font-mono px-1.5 rounded-full ${
+              mobilePanel === "threads"
+                ? "bg-[#9efc65]/20 text-[#9efc65] dark:bg-[#0b0b0c]/15 dark:text-[#0b0b0c] font-bold"
+                : "bg-[var(--color-surface-card)] text-[var(--color-text-muted)]"
             }`}>
               {messages.length}
             </span>
@@ -1589,68 +1659,69 @@ export default function StandaloneChatPage() {
           <button
             type="button"
             onClick={() => setMobilePanel("chat")}
-            className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-all ${
+            className={`flex-1 py-1.5 px-2.5 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               mobilePanel === "chat"
-                ? "bg-white text-zinc-950 font-semibold shadow-xs"
-                : "text-zinc-400 hover:text-white"
+                ? "bg-[#122020] text-[#9efc65] dark:bg-[#9efc65] dark:text-[#0b0b0c] font-semibold shadow-xs"
+                : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
             }`}
           >
-            <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+            <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Chat</span>
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {/* ── 1. COLUMN 1: INBOXES & CHANNELS (LEFT SIDEBAR) ── */}
-      <div className={`w-full md:w-60 shrink-0 flex-col bg-[#09090b] border-r border-zinc-800 select-none ${
+      <div className={`w-full xl:w-64 shrink-0 flex-col bg-[var(--color-surface)] border-r border-[var(--color-border)] select-none ${
         mobilePanel === "channels" ? "flex" : "hidden xl:flex"
       }`}>
         {/* ── DISCORD / SLACK STYLE ORGANIZATION SELECTOR HEADER ── */}
-        <div className="relative border-b border-zinc-800 shrink-0" ref={orgDropdownRef}>
+        <div className="relative border-b border-[var(--color-border)] shrink-0" ref={orgDropdownRef}>
           <button
             type="button"
             onClick={() => setOrgDropdownOpen((prev) => !prev)}
-            className="w-full px-3.5 py-3 flex items-center justify-between hover:bg-zinc-900/80 transition-colors text-left group select-none"
+            className="w-full px-3.5 py-3 flex items-center justify-between hover:bg-[var(--color-surface-card)] transition-colors text-left group select-none cursor-pointer"
             title="Click to switch organization"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-zinc-850 border border-zinc-750 flex items-center justify-center font-bold text-xs text-white uppercase shrink-0 overflow-hidden shadow-xs">
-                {activeOrgLogo ? (
+              <div className="w-9 h-9 rounded-xl bg-[#122020] border border-[#1e2b2b] flex items-center justify-center font-bold text-xs text-[#9efc65] uppercase shrink-0 overflow-hidden shadow-xs">
+                {resolvedActiveOrgLogo ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={activeOrgLogo} alt={currentOrg?.name || "Org"} className="w-full h-full object-cover" />
+                  <img src={resolvedActiveOrgLogo} alt={currentOrg?.name || "Org"} className="w-full h-full object-cover" />
                 ) : (
                   <span>{(currentOrg?.name || "O").charAt(0)}</span>
                 )}
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-bold text-xs text-white truncate max-w-[125px]">
+                  <span className="font-bold text-xs text-[var(--color-text-primary)] truncate max-w-[130px]">
                     {currentOrg?.name || "Select Organization"}
                   </span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <span className="w-2 h-2 rounded-full bg-[#9efc65] ring-2 ring-[#122020]/15 shrink-0" />
                 </div>
-                <p className="text-[10px] text-zinc-400 truncate">
+                <p className="text-[10px] text-[var(--color-text-muted)] truncate">
                   {currentMembership?.roleLabel || "Member"} • Switch DAO
                 </p>
               </div>
             </div>
 
             <ChevronDown
-              className={`w-4 h-4 text-zinc-400 group-hover:text-white transition-transform shrink-0 ${
+              className={`w-4 h-4 text-[var(--color-text-muted)] group-hover:text-[var(--color-text-primary)] transition-transform shrink-0 ${
                 orgDropdownOpen ? "rotate-180" : ""
               }`}
+              aria-hidden="true"
             />
           </button>
 
           {/* Dropdown Menu */}
           {orgDropdownOpen && (
-            <div className="absolute top-full left-2 right-2 mt-1 bg-[#121215] border border-zinc-800 rounded-xl shadow-2xl py-1.5 z-50 animate-fade-in">
-              <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-zinc-800/80 flex items-center justify-between">
+            <div className="absolute top-full left-2 right-2 mt-1 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-2xl shadow-2xl py-1.5 z-50 animate-fade-in">
+              <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] border-b border-[var(--color-border)] flex items-center justify-between">
                 <span>Select Organization</span>
-                <span className="font-mono text-[10px] text-zinc-400">{availableOrgs.length}</span>
+                <span className="font-mono text-[10px] text-[var(--color-text-secondary)]">{availableOrgs.length}</span>
               </div>
-              <div className="max-h-56 overflow-y-auto custom-scrollbar p-1 space-y-0.5">
+              <div className="max-h-56 overflow-y-auto custom-scrollbar p-1.5 space-y-0.5">
                 {availableOrgs.map((org) => {
                   const isSelected = org._id === activeOrgId;
                   return (
@@ -1662,41 +1733,41 @@ export default function StandaloneChatPage() {
                         setOrgDropdownOpen(false);
                         toast.success(`Switched to ${org.name}`);
                       }}
-                      className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                      className={`w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between transition-colors cursor-pointer ${
                         isSelected
-                          ? "bg-zinc-800 text-white font-semibold"
-                          : "text-zinc-300 hover:text-white hover:bg-zinc-900"
+                          ? "bg-[#122020] text-[#9efc65] dark:bg-[#9efc65] dark:text-[#0b0b0c] font-semibold"
+                          : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)]"
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-6 h-6 rounded-md bg-zinc-800 border border-zinc-700 flex items-center justify-center font-bold text-[11px] text-white shrink-0 overflow-hidden">
-                          {org.logoUrl ? (
+                        <div className="w-6 h-6 rounded-lg bg-[#122020] border border-[#1e2b2b] flex items-center justify-center font-bold text-[11px] text-[#9efc65] shrink-0 overflow-hidden">
+                          {resolveMediaUrl(org.logoUrl) ? (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img src={org.logoUrl} alt={org.name} className="w-full h-full object-cover" />
+                            <img src={resolveMediaUrl(org.logoUrl) || ""} alt={org.name} className="w-full h-full object-cover" />
                           ) : (
                             <span>{org.name.charAt(0)}</span>
                           )}
                         </div>
                         <span className="truncate text-left">{org.name}</span>
                       </div>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-white shrink-0" />}
+                      {isSelected && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
                     </button>
                   );
                 })}
                 {availableOrgs.length === 0 && (
-                  <div className="px-3 py-3 text-xs text-zinc-500 italic text-center">
+                  <div className="px-3 py-3 text-xs text-[var(--color-text-muted)] italic text-center">
                     No other organizations
                   </div>
                 )}
               </div>
-              <div className="border-t border-zinc-800/80 mt-1 pt-1 px-1">
+              <div className="border-t border-[var(--color-border)] mt-1 pt-1 px-1.5">
                 <Link
                   href="/dashboard"
                   onClick={() => setOrgDropdownOpen(false)}
-                  className="w-full px-2.5 py-1.5 rounded-lg text-[11px] text-zinc-400 hover:text-white hover:bg-zinc-900 flex items-center justify-between transition"
+                  className="w-full px-2.5 py-1.5 rounded-xl text-[11px] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] flex items-center justify-between transition"
                 >
                   <span>Manage in Dashboard</span>
-                  <ArrowUpRight className="w-3 h-3 text-zinc-500" />
+                  <ArrowUpRight className="w-3 h-3 text-[var(--color-text-muted)]" aria-hidden="true" />
                 </Link>
               </div>
             </div>
@@ -1704,80 +1775,96 @@ export default function StandaloneChatPage() {
         </div>
 
         {/* Quick Search Conversations Input */}
-        <div className="p-3 border-b border-zinc-800/80">
-          <div className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-400">
-            <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+        <div className="p-3 border-b border-[var(--color-border)]">
+          <div className="flex items-center gap-2 bg-[var(--color-surface-card)] border border-[var(--color-border)] focus-within:border-[#122020] dark:focus-within:border-[#9efc65] rounded-full px-3 py-1.5 text-xs transition">
+            <Search className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" aria-hidden="true" />
             <input
               type="text"
               value={threadSearch}
               onChange={(e) => setThreadSearch(e.target.value)}
               placeholder="Search conversations..."
-              className="bg-transparent text-xs text-white placeholder-zinc-500 outline-none w-full"
+              aria-label="Search sidebar conversations"
+              className="bg-transparent text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] outline-none w-full"
             />
           </div>
         </div>
 
         {/* Inboxes Navigation List */}
-        <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-5 custom-scrollbar">
           <div>
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               <button
+                type="button"
                 onClick={() => {
                   setActiveChannel("general");
                   setActiveTab("all");
                   setMobilePanel("chat");
                 }}
-                className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                   activeChannel === "general" && activeTab === "all"
-                    ? "bg-zinc-800/90 text-white font-semibold"
-                    : "text-zinc-400 hover:text-white hover:bg-zinc-900"
+                    ? "bg-[#122020] text-[#9efc65] dark:bg-[#9efc65] dark:text-[#0b0b0c] font-semibold"
+                    : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)]"
                 }`}
               >
                 <span className="flex items-center gap-2">
-                  <Inbox className="w-3.5 h-3.5 text-zinc-400" />
+                  <Inbox className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Inbox</span>
                 </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-800">
+                <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
+                  activeChannel === "general" && activeTab === "all"
+                    ? "bg-white/15 text-[#9efc65] dark:bg-[#0b0b0c]/15 dark:text-[#0b0b0c]"
+                    : "bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"
+                }`}>
                   {messages.length}
                 </span>
               </button>
 
               <button
+                type="button"
                 onClick={() => {
                   setActiveTab("pinned");
                   setMobilePanel("threads");
                 }}
-                className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                   activeTab === "pinned"
-                    ? "bg-zinc-800/90 text-white font-semibold"
-                    : "text-zinc-400 hover:text-white hover:bg-zinc-900"
+                    ? "bg-[#122020] text-[#9efc65] dark:bg-[#9efc65] dark:text-[#0b0b0c] font-semibold"
+                    : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)]"
                 }`}
               >
                 <span className="flex items-center gap-2">
-                  <Pin className="w-3.5 h-3.5 text-zinc-400" />
+                  <Pin className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Pinned</span>
                 </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-800">
+                <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
+                  activeTab === "pinned"
+                    ? "bg-white/15 text-[#9efc65] dark:bg-[#0b0b0c]/15 dark:text-[#0b0b0c]"
+                    : "bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"
+                }`}>
                   {pinnedMessages.length}
                 </span>
               </button>
 
               <button
+                type="button"
                 onClick={() => {
                   setActiveTab("members");
                   setMobilePanel("threads");
                 }}
-                className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                   activeTab === "members"
-                    ? "bg-zinc-800/90 text-white font-semibold"
-                    : "text-zinc-400 hover:text-white hover:bg-zinc-900"
+                    ? "bg-[#122020] text-[#9efc65] dark:bg-[#9efc65] dark:text-[#0b0b0c] font-semibold"
+                    : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)]"
                 }`}
               >
                 <span className="flex items-center gap-2">
-                  <Users className="w-3.5 h-3.5 text-zinc-400" />
+                  <Users className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Members</span>
                 </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-900 text-zinc-300 border border-zinc-800">
+                <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
+                  activeTab === "members"
+                    ? "bg-white/15 text-[#9efc65] dark:bg-[#0b0b0c]/15 dark:text-[#0b0b0c]"
+                    : "bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border border-[var(--color-border)]"
+                }`}>
                   {orgMembers.length}
                 </span>
               </button>
@@ -1786,89 +1873,91 @@ export default function StandaloneChatPage() {
 
           {/* DAO Channels Section */}
           <div>
-            <span className="px-3 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1">
+            <span className="px-3 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] block mb-1.5">
               Channels
             </span>
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               <button
+                type="button"
                 onClick={() => {
                   setActiveChannel("general");
                   setMobilePanel("chat");
                 }}
-                className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                   activeChannel === "general"
-                    ? "bg-zinc-800/90 text-white font-semibold"
-                    : "text-zinc-400 hover:text-white hover:bg-zinc-900"
+                    ? "bg-[#122020] text-[#9efc65] dark:bg-[#9efc65] dark:text-[#0b0b0c] font-semibold"
+                    : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)]"
                 }`}
               >
                 <span className="flex items-center gap-2 truncate">
-                  <Hash className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <Hash className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span className="truncate">general-discussion</span>
                 </span>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
               </button>
 
               <Link
                 href="/dashboard/dao"
-                className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition-colors"
               >
                 <span className="flex items-center gap-2 truncate">
-                  <Hash className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <Hash className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" aria-hidden="true" />
                   <span className="truncate">dao-governance</span>
                 </span>
-                <ArrowUpRight className="w-3 h-3 text-zinc-500" />
+                <ArrowUpRight className="w-3 h-3 text-[var(--color-text-muted)]" aria-hidden="true" />
               </Link>
 
               <Link
                 href="/dashboard/treasury"
-                className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition-colors"
               >
                 <span className="flex items-center gap-2 truncate">
-                  <Hash className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <Hash className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" aria-hidden="true" />
                   <span className="truncate">treasury-vault</span>
                 </span>
-                <ArrowUpRight className="w-3 h-3 text-zinc-500" />
+                <ArrowUpRight className="w-3 h-3 text-[var(--color-text-muted)]" aria-hidden="true" />
               </Link>
 
               <Link
                 href="/dashboard/approvals"
-                className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition-colors"
               >
                 <span className="flex items-center gap-2 truncate">
-                  <Hash className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <Hash className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" aria-hidden="true" />
                   <span className="truncate">multi-sig-queue</span>
                 </span>
-                <ArrowUpRight className="w-3 h-3 text-zinc-500" />
+                <ArrowUpRight className="w-3 h-3 text-[var(--color-text-muted)]" aria-hidden="true" />
               </Link>
 
               <Link
                 href="/dashboard/audit"
-                className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition-colors"
               >
                 <span className="flex items-center gap-2 truncate">
-                  <Hash className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <Hash className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" aria-hidden="true" />
                   <span className="truncate">cryptographic-audit</span>
                 </span>
-                <ArrowUpRight className="w-3 h-3 text-zinc-500" />
+                <ArrowUpRight className="w-3 h-3 text-[var(--color-text-muted)]" aria-hidden="true" />
               </Link>
             </div>
           </div>
 
           {/* Views & Accountability */}
           <div>
-            <span className="px-3 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1">
+            <span className="px-3 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] block mb-1.5">
               Views
             </span>
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               <button
+                type="button"
                 onClick={() => setShowChatInfoDrawer(true)}
-                className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors"
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2 truncate">
-                  <ShieldCheck className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" aria-hidden="true" />
                   <span className="truncate">Executive Signers</span>
                 </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-900 text-zinc-400 border border-zinc-800">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
                   {orgMembers.filter((m) => m.roleLevel <= 2).length || 2}
                 </span>
               </button>
@@ -1877,81 +1966,99 @@ export default function StandaloneChatPage() {
         </div>
 
         {/* User Profile Footer Pill */}
-        <div className="p-3 border-t border-zinc-800 bg-[#09090b] flex items-center justify-between">
+        <div className="p-3 border-t border-[var(--color-border)] bg-[var(--color-surface-card)] flex items-center justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="relative shrink-0">
               <ChatAvatar src={user?.avatarUrl} name={user?.displayName || "Me"} size={28} />
-              <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 border border-zinc-950" />
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#9efc65] border-2 border-[var(--color-surface-card)]" />
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-white truncate">{user?.displayName || "Member"}</p>
-              <p className="text-[10px] text-zinc-400 truncate">{currentMembership?.roleLabel || "Member"}</p>
+              <p className="text-xs font-semibold text-[var(--color-text-primary)] truncate">{user?.displayName || "Member"}</p>
+              <p className="text-[10px] text-[var(--color-text-muted)] truncate">{currentMembership?.roleLabel || "Member"}</p>
             </div>
           </div>
-          <Link href="/dashboard/settings" className="p-1 rounded text-zinc-500 hover:text-white hover:bg-zinc-800 transition">
-            <MoreHorizontal className="w-4 h-4" />
+          <Link
+            href="/dashboard/settings"
+            aria-label="Open profile settings"
+            className="p-1.5 rounded-full text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] transition"
+          >
+            <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
           </Link>
         </div>
       </div>
 
       {/* ── 2. COLUMN 2: CONVERSATION & THREAD LIST (MIDDLE PANEL) ── */}
-      <div className={`w-full md:w-72 lg:w-80 shrink-0 flex flex-col bg-[#101014] border-r border-zinc-800 ${
-        mobilePanel === "threads" ? "flex" : "hidden md:flex"
+      <div className={`w-full xl:w-80 shrink-0 flex flex-col bg-[var(--color-surface-card)] border-r border-[var(--color-border)] ${
+        mobilePanel === "threads" ? "flex" : "hidden xl:flex"
       }`}>
         {/* Panel Header */}
-        <div className="px-4 py-3.5 border-b border-zinc-800 flex items-center justify-between">
+        <div className="px-4 py-3.5 border-b border-[var(--color-border)] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => setMobilePanel("channels")}
-              className="md:hidden p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center gap-1 text-xs mr-1"
+              className="xl:hidden p-1.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] flex items-center gap-1 text-xs mr-1 cursor-pointer"
               title="Open Channels"
+              aria-label="Open channels sidebar"
             >
-              <Hash className="w-3.5 h-3.5" />
+              <Hash className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
-            <Inbox className="w-4 h-4 text-zinc-300" />
-            <h2 className="text-sm font-semibold text-white">Inbox</h2>
+            <Inbox className="w-4 h-4 text-[var(--color-text-primary)]" aria-hidden="true" />
+            <h2 className="text-sm font-bold text-[var(--color-text-primary)] tracking-tight">Inbox</h2>
           </div>
           <div className="flex items-center gap-1.5">
             <button
+              type="button"
               onClick={() => void fetchChatData(true)}
-              className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
+              className="p-1.5 rounded-full text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] transition cursor-pointer"
               title="Refresh conversation list"
+              aria-label="Refresh conversation list"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
             <button
+              type="button"
               onClick={() => setMobilePanel("chat")}
-              className="md:hidden px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white flex items-center gap-1 text-xs font-medium"
+              className="xl:hidden px-2.5 py-1 rounded-full bg-[#122020] text-[#9efc65] dark:bg-[#9efc65] dark:text-[#0b0b0c] flex items-center gap-1 text-xs font-semibold cursor-pointer"
               title="Open Chat"
             >
               <span>Chat</span>
-              <MessageSquare className="w-3 h-3 text-emerald-400" />
+              <MessageSquare className="w-3 h-3" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Segmented Filter Tabs (Studio Admin Style) */}
-        <div className="flex items-center border-b border-zinc-800 px-3 gap-4 text-xs bg-zinc-900/40">
+        {/* Segmented Filter Tabs */}
+        <div className="flex items-center border-b border-[var(--color-border)] px-3 gap-4 text-xs bg-[var(--color-surface)]">
           <button
+            type="button"
             onClick={() => setActiveTab("all")}
-            className={`py-2.5 font-medium transition-all ${
-              activeTab === "all" ? "text-white font-semibold border-b-2 border-white" : "text-zinc-400 hover:text-white"
+            className={`py-2.5 font-medium transition-all cursor-pointer ${
+              activeTab === "all"
+                ? "text-[var(--color-text-primary)] font-semibold border-b-2 border-[#122020] dark:border-[#9efc65]"
+                : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
             }`}
           >
             All ({messages.length})
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab("pinned")}
-            className={`py-2.5 font-medium transition-all ${
-              activeTab === "pinned" ? "text-white font-semibold border-b-2 border-white" : "text-zinc-400 hover:text-white"
+            className={`py-2.5 font-medium transition-all cursor-pointer ${
+              activeTab === "pinned"
+                ? "text-[var(--color-text-primary)] font-semibold border-b-2 border-[#122020] dark:border-[#9efc65]"
+                : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
             }`}
           >
             Pinned ({pinnedMessages.length})
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab("members")}
-            className={`py-2.5 font-medium transition-all ${
-              activeTab === "members" ? "text-white font-semibold border-b-2 border-white" : "text-zinc-400 hover:text-white"
+            className={`py-2.5 font-medium transition-all cursor-pointer ${
+              activeTab === "members"
+                ? "text-[var(--color-text-primary)] font-semibold border-b-2 border-[#122020] dark:border-[#9efc65]"
+                : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
             }`}
           >
             Members ({orgMembers.length})
@@ -1959,13 +2066,13 @@ export default function StandaloneChatPage() {
         </div>
 
         {/* Thread Cards List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/60 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto divide-y divide-[var(--color-border)] custom-scrollbar">
           {activeTab === "all" && (
             <>
               {/* Pinned Announcements Section Header */}
               {pinnedMessages.length > 0 && (
-                <div className="bg-zinc-900/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                  <Pin className="w-3 h-3" />
+                <div className="bg-[#fde589]/25 dark:bg-[#fde589]/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#122020] dark:text-[#fde589] flex items-center gap-1.5">
+                  <Pin className="w-3 h-3" aria-hidden="true" />
                   <span>Pinned ({pinnedMessages.length})</span>
                 </div>
               )}
@@ -1977,55 +2084,57 @@ export default function StandaloneChatPage() {
                     jumpToMessage(pinned._id);
                     setMobilePanel("chat");
                   }}
-                  className="p-3 hover:bg-zinc-900/80 cursor-pointer transition-colors border-l-2 border-l-amber-400/80"
+                  className="p-3 hover:bg-[var(--color-surface)] cursor-pointer transition-colors border-l-[3px] border-l-[#f8c74a]"
                 >
                   <div className="flex items-start justify-between gap-2 mb-1">
                     <div className="flex items-center gap-2 min-w-0">
                       <ChatAvatar src={pinned.sender?.avatarUrl} name={pinned.sender?.displayName || "Officer"} size={22} />
-                      <span className="text-xs font-semibold text-white truncate">
+                      <span className="text-xs font-semibold text-[var(--color-text-primary)] truncate">
                         {pinned.sender?.displayName || "Officer"}
                       </span>
                     </div>
-                    <span className="text-[10px] text-zinc-500 font-mono shrink-0">
+                    <span className="text-[10px] text-[var(--color-text-muted)] font-mono shrink-0">
                       {formatChatTime(pinned.createdAt)}
                     </span>
                   </div>
-                  <p className="text-xs text-amber-200/90 line-clamp-2 leading-relaxed">
+                  <p className="text-xs text-[var(--color-text-secondary)] line-clamp-2 leading-relaxed">
                     {pinned.content}
                   </p>
                 </div>
               ))}
 
               {/* General Active Chat Discussion Card */}
-              <div className="bg-zinc-900/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-                <Clock className="w-3 h-3" />
+              <div className="bg-[var(--color-surface)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] flex items-center gap-1.5">
+                <Clock className="w-3 h-3" aria-hidden="true" />
                 <span>Active Conversation</span>
               </div>
 
               <div
                 onClick={() => setMobilePanel("chat")}
-                className="p-3 bg-zinc-900/90 border-l-2 border-l-white cursor-pointer transition-colors"
+                className="p-3 bg-[var(--color-surface)]/80 border-l-[3px] border-l-[#122020] dark:border-l-[#9efc65] cursor-pointer transition-colors"
               >
                 <div className="flex items-start justify-between gap-2 mb-1">
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="relative shrink-0">
-                      <div className="w-7 h-7 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center text-xs font-bold text-white uppercase overflow-hidden">
+                      <div className="w-8 h-8 rounded-xl bg-[#122020] flex items-center justify-center text-xs font-bold text-[#9efc65] uppercase overflow-hidden">
                         {(currentOrg?.name || "O").charAt(0)}
                       </div>
-                      <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 border border-zinc-900" />
+                      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#9efc65] border-2 border-[var(--color-surface-card)]" />
                     </div>
                     <div className="min-w-0">
-                      <span className="text-xs font-semibold text-white block truncate">
+                      <span className="text-xs font-bold text-[var(--color-text-primary)] block truncate">
                         {currentOrg?.name || "Organization General"}
                       </span>
-                      <span className="text-[10px] text-emerald-400 font-medium block">Active DAO Channel</span>
+                      <span className="text-[10px] text-emerald-700 dark:text-[#9efc65] font-semibold block">
+                        Active DAO Channel
+                      </span>
                     </div>
                   </div>
-                  <span className="text-[10px] text-zinc-500 font-mono shrink-0">
+                  <span className="text-[10px] text-[var(--color-text-muted)] font-mono shrink-0">
                     {messages.length > 0 ? formatChatTime(messages[messages.length - 1].createdAt) : "Just now"}
                   </span>
                 </div>
-                <p className="text-xs text-zinc-300 line-clamp-2 leading-relaxed pl-9">
+                <p className="text-xs text-[var(--color-text-secondary)] line-clamp-2 leading-relaxed pl-10">
                   {messages.length > 0 ? messages[messages.length - 1].content : "No messages yet. Start the conversation!"}
                 </p>
               </div>
@@ -2033,7 +2142,7 @@ export default function StandaloneChatPage() {
               {/* Recent Active Members in Chat */}
               {recentSenders.length > 0 && (
                 <>
-                  <div className="bg-zinc-900/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <div className="bg-[var(--color-surface)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                     Recent Participants
                   </div>
                   {recentSenders.map((msg) => (
@@ -2043,20 +2152,20 @@ export default function StandaloneChatPage() {
                         jumpToMessage(msg._id);
                         setMobilePanel("chat");
                       }}
-                      className="p-3 hover:bg-zinc-900/60 cursor-pointer transition-colors"
+                      className="p-3 hover:bg-[var(--color-surface)] cursor-pointer transition-colors"
                     >
                       <div className="flex items-start justify-between gap-2 mb-1">
                         <div className="flex items-center gap-2 min-w-0">
                           <ChatAvatar src={msg.sender?.avatarUrl} name={msg.sender?.displayName || "Member"} size={22} />
-                          <span className="text-xs font-medium text-zinc-200 truncate">
+                          <span className="text-xs font-semibold text-[var(--color-text-primary)] truncate">
                             {msg.sender?.displayName || "Member"}
                           </span>
                         </div>
-                        <span className="text-[10px] text-zinc-500 font-mono shrink-0">
+                        <span className="text-[10px] text-[var(--color-text-muted)] font-mono shrink-0">
                           {formatChatTime(msg.createdAt)}
                         </span>
                       </div>
-                      <p className="text-xs text-zinc-400 line-clamp-1 leading-relaxed pl-7">
+                      <p className="text-xs text-[var(--color-text-secondary)] line-clamp-1 leading-relaxed pl-7">
                         {msg.content}
                       </p>
                     </div>
@@ -2067,10 +2176,10 @@ export default function StandaloneChatPage() {
           )}
 
           {activeTab === "pinned" && (
-            <div className="p-2 space-y-2">
+            <div className="p-2.5 space-y-2">
               {pinnedMessages.length === 0 ? (
-                <div className="py-12 text-center text-xs text-zinc-500">
-                  <Pin className="w-6 h-6 mx-auto mb-2 text-zinc-600" />
+                <div className="py-12 text-center text-xs text-[var(--color-text-muted)]">
+                  <Pin className="w-6 h-6 mx-auto mb-2 opacity-50" aria-hidden="true" />
                   No pinned announcements in this channel
                 </div>
               ) : (
@@ -2081,13 +2190,13 @@ export default function StandaloneChatPage() {
                       jumpToMessage(pin._id);
                       setMobilePanel("chat");
                     }}
-                    className="p-3 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 cursor-pointer transition-colors"
+                    className="p-3 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[#122020] dark:hover:border-[#9efc65] cursor-pointer transition-colors"
                   >
                     <div className="flex items-center justify-between text-xs mb-1.5">
-                      <span className="font-semibold text-white">{pin.sender?.displayName || "Officer"}</span>
-                      <span className="text-[10px] font-mono text-zinc-500">{formatChatTime(pin.createdAt)}</span>
+                      <span className="font-semibold text-[var(--color-text-primary)]">{pin.sender?.displayName || "Officer"}</span>
+                      <span className="text-[10px] font-mono text-[var(--color-text-muted)]">{formatChatTime(pin.createdAt)}</span>
                     </div>
-                    <p className="text-xs text-zinc-300 leading-relaxed">{pin.content}</p>
+                    <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">{pin.content}</p>
                   </div>
                 ))
               )}
@@ -2095,25 +2204,25 @@ export default function StandaloneChatPage() {
           )}
 
           {activeTab === "members" && (
-            <div className="p-2 space-y-1">
+            <div className="p-2.5 space-y-1">
               {isLoadingMembers && orgMembers.length === 0 ? (
                 <div className="space-y-2 p-2">
                   {[1, 2, 3, 4, 5].map((i) => (
-                    <div key={i} className="flex items-center justify-between p-2 rounded-lg bg-zinc-900/40 animate-pulse">
+                    <div key={i} className="flex items-center justify-between p-2 rounded-xl bg-[var(--color-surface)] animate-pulse">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-full bg-zinc-800" />
+                        <div className="w-7 h-7 rounded-full bg-[var(--color-border)]" />
                         <div className="space-y-1.5">
-                          <div className="w-24 h-3 bg-zinc-800 rounded" />
-                          <div className="w-12 h-2 bg-zinc-800/70 rounded" />
+                          <div className="w-24 h-3 bg-[var(--color-border)] rounded" />
+                          <div className="w-12 h-2 bg-[var(--color-border)]/70 rounded" />
                         </div>
                       </div>
-                      <div className="w-14 h-4 bg-zinc-800 rounded-full" />
+                      <div className="w-14 h-4 bg-[var(--color-border)] rounded-full" />
                     </div>
                   ))}
                 </div>
               ) : filteredMembers.length === 0 ? (
-                <div className="py-12 text-center text-xs text-zinc-500">
-                  <Users className="w-6 h-6 mx-auto mb-2 text-zinc-600" />
+                <div className="py-12 text-center text-xs text-[var(--color-text-muted)]">
+                  <Users className="w-6 h-6 mx-auto mb-2 opacity-50" aria-hidden="true" />
                   {threadSearch.trim() ? "No members matching your search" : "No members found in this organization"}
                 </div>
               ) : (
@@ -2123,23 +2232,23 @@ export default function StandaloneChatPage() {
                   return (
                     <div
                       key={`member-tab-${m._id}`}
-                      className="p-2.5 rounded-lg hover:bg-zinc-900 flex items-center justify-between gap-2 text-xs transition-colors"
+                      className="p-2.5 rounded-xl hover:bg-[var(--color-surface)] flex items-center justify-between gap-2 text-xs transition-colors"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="relative shrink-0">
                           <ChatAvatar src={m.avatarUrl} name={m.displayName || "Member"} size={26} />
                           {isOnline && (
-                            <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 border border-zinc-900" />
+                            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#9efc65] border-2 border-[var(--color-surface-card)]" />
                           )}
                         </div>
                         <div className="min-w-0">
-                          <span className="font-medium text-white block truncate">{m.displayName || "Member"}</span>
-                          <span className={`text-[10px] ${isOnline ? "text-emerald-400 font-medium" : "text-zinc-500"}`}>
+                          <span className="font-semibold text-[var(--color-text-primary)] block truncate">{m.displayName || "Member"}</span>
+                          <span className={`text-[10px] ${isOnline ? "text-emerald-700 dark:text-[#9efc65] font-semibold" : "text-[var(--color-text-muted)]"}`}>
                             {isOnline ? "Active now" : "Offline"}
                           </span>
                         </div>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${badge.bg}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] border shrink-0 ${badge.bg}`}>
                         {badge.label}
                       </span>
                     </div>
@@ -2151,22 +2260,23 @@ export default function StandaloneChatPage() {
         </div>
       </div>
 
-      {/* ── 3. COLUMN 3: ACTIVE CONVERSATION & STUDIO ADMIN COMPOSER (MAIN PANEL) ── */}
-      <div className={`flex-1 flex flex-col bg-[#09090b] min-w-0 h-full relative ${
-        mobilePanel === "chat" ? "flex" : "hidden md:flex"
+      {/* ── 3. COLUMN 3: ACTIVE CONVERSATION & OVERTAKE COMPOSER (MAIN PANEL) ── */}
+      <div className={`flex-1 flex flex-col bg-[var(--color-bg)] min-w-0 min-h-0 h-full relative ${
+        mobilePanel === "chat" ? "flex" : "hidden xl:flex"
       }`}>
         {/* Top Active Chat Header Bar */}
-        <div className="px-4 py-3 bg-[#121215] border-b border-zinc-800 flex items-center justify-between shadow-xs">
+        <div className="px-4 py-3 bg-[var(--color-surface-card)] border-b border-[var(--color-border)] flex items-center justify-between shadow-xs shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            {/* Back button on mobile */}
-            <div className="md:hidden flex items-center gap-1.5 shrink-0">
+            {/* Back button on mobile / tablet */}
+            <div className="xl:hidden flex items-center gap-1.5 shrink-0">
               <button
+                type="button"
                 onClick={() => setMobilePanel("threads")}
-                className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white flex items-center gap-1 text-xs"
+                className="px-2.5 py-1.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-primary)] flex items-center gap-1 text-xs font-medium cursor-pointer"
                 title="Back to Inbox"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span className="text-[11px] font-medium">Inbox</span>
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="text-[11px]">Inbox</span>
               </button>
             </div>
 
@@ -2182,43 +2292,44 @@ export default function StandaloneChatPage() {
               <button
                 type="button"
                 onClick={() => {
-                  if (userRoleLevel <= 2) {
+                  if (canEditOrgBranding) {
                     logoInputRef.current?.click();
                   }
                 }}
-                disabled={userRoleLevel > 2 || isUploadingLogo}
-                className={`w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300 font-bold overflow-hidden relative ${
-                  userRoleLevel <= 2 ? "cursor-pointer hover:border-zinc-700 hover:opacity-90" : "cursor-default"
+                disabled={!canEditOrgBranding || isUploadingLogo}
+                className={`w-10 h-10 rounded-xl bg-[#122020] border border-[#1e2b2b] flex items-center justify-center text-[#9efc65] font-bold overflow-hidden relative ${
+                  canEditOrgBranding ? "cursor-pointer hover:opacity-90" : "cursor-default"
                 }`}
-                title={userRoleLevel <= 2 ? "Click to change organization emblem" : "Organization Emblem"}
+                title={canEditOrgBranding ? "Click to change organization emblem" : "Organization Emblem"}
+                aria-label={canEditOrgBranding ? "Change organization emblem" : "Organization emblem"}
               >
                 {isUploadingLogo ? (
-                  <RefreshCw className="w-4 h-4 text-zinc-400 animate-spin" />
-                ) : isLogoVisible && activeOrgLogo ? (
+                  <RefreshCw className="w-4 h-4 text-[#9efc65] animate-spin" aria-hidden="true" />
+                ) : isLogoVisible && resolvedActiveOrgLogo ? (
                   <Image
-                    src={activeOrgLogo.startsWith("/") ? `${BACKEND_URL}${activeOrgLogo}` : activeOrgLogo}
+                    src={resolvedActiveOrgLogo}
                     alt="Org"
-                    width={36}
-                    height={36}
+                    width={40}
+                    height={40}
                     className="w-full h-full object-cover"
                     unoptimized
-                    onError={() => setFailedLogoUrl(activeOrgLogo)}
+                    onError={() => setFailedLogoUrl(activeOrgLogo || null)}
                   />
                 ) : (
-                  <div className="w-full h-full bg-zinc-850 flex items-center justify-center text-zinc-200 text-xs font-bold uppercase">
+                  <div className="w-full h-full bg-[#122020] flex items-center justify-center text-[#9efc65] text-sm font-bold uppercase">
                     {(currentOrg?.name || "O").charAt(0)}
                   </div>
                 )}
 
-                {userRoleLevel <= 2 && !isUploadingLogo && (
-                  <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/logo:opacity-100 flex items-center justify-center transition">
-                    <Camera className="w-3.5 h-3.5 text-white" />
+                {canEditOrgBranding && !isUploadingLogo && (
+                  <div className="absolute inset-0 bg-black/55 opacity-0 group-hover/logo:opacity-100 flex items-center justify-center transition">
+                    <Camera className="w-3.5 h-3.5 text-white" aria-hidden="true" />
                   </div>
                 )}
               </button>
               <span
-                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#121215] pointer-events-none ${
-                  isSocketConnected ? "bg-emerald-500" : "bg-amber-500"
+                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[var(--color-surface-card)] pointer-events-none ${
+                  isSocketConnected ? "bg-[#9efc65]" : "bg-[#f8c74a]"
                 }`}
                 title={isSocketConnected ? "Live Connected" : "Connecting..."}
               />
@@ -2226,60 +2337,66 @@ export default function StandaloneChatPage() {
 
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-sm font-semibold text-white truncate">
+                <h1 className="text-sm font-bold text-[var(--color-text-primary)] tracking-tight truncate">
                   {currentOrg?.name || "Organization"} • General
                 </h1>
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-zinc-800 text-zinc-300 border border-zinc-700">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#122020] text-[#9efc65]">
                   DAO
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-400 truncate">
+              <p className="text-[11px] text-[var(--color-text-secondary)] truncate">
                 {onlineUserIds.length > 0 ? `${onlineUserIds.length} online` : "Connected"} • Active DAO • Polygon Amoy
               </p>
             </div>
           </div>
 
           {/* Quick Header Actions */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
+              type="button"
               onClick={() => setIsSearchActive((prev) => !prev)}
-              className={`p-2 rounded-lg transition border ${
+              className={`p-2 rounded-full transition border cursor-pointer ${
                 isSearchActive
-                  ? "bg-white text-zinc-950 border-white font-semibold"
-                  : "bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border-zinc-800"
+                  ? "bg-[#122020] text-[#9efc65] border-[#122020] dark:bg-[#9efc65] dark:text-[#0b0b0c] dark:border-[#9efc65]"
+                  : "bg-[var(--color-surface)] hover:border-[#122020] dark:hover:border-[#9efc65] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] border-[var(--color-border)]"
               }`}
               title="Search conversation"
+              aria-label="Toggle message search"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-4 h-4" aria-hidden="true" />
             </button>
 
             <button
+              type="button"
               onClick={() => void fetchChatData(true)}
-              className="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition border border-zinc-800"
+              className="p-2 rounded-full bg-[var(--color-surface)] hover:border-[#122020] dark:hover:border-[#9efc65] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition border border-[var(--color-border)] cursor-pointer"
               title="Refresh Messages"
+              aria-label="Refresh messages"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className="w-4 h-4" aria-hidden="true" />
             </button>
 
             <button
+              type="button"
               onClick={() => setShowChatInfoDrawer((prev) => !prev)}
-              className={`p-2 rounded-lg transition border ${
+              className={`p-2 rounded-full transition border cursor-pointer ${
                 showChatInfoDrawer
-                  ? "bg-white text-zinc-950 border-white font-semibold"
-                  : "bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border-zinc-800"
+                  ? "bg-[#122020] text-[#9efc65] border-[#122020] dark:bg-[#9efc65] dark:text-[#0b0b0c] dark:border-[#9efc65]"
+                  : "bg-[var(--color-surface)] hover:border-[#122020] dark:hover:border-[#9efc65] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] border-[var(--color-border)]"
               }`}
               title="Chat details & DAO stats"
+              aria-label="Toggle chat details drawer"
             >
-              <Info className="w-4 h-4" />
+              <Info className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
         {/* Inline Search Bar (when active) */}
         {isSearchActive && (
-          <div className="flex items-center justify-between px-4 py-2.5 bg-[#121215] border-b border-zinc-800 shadow-xs gap-3">
+          <div className="flex items-center justify-between px-4 py-2.5 bg-[var(--color-surface)] border-b border-[var(--color-border)] gap-3">
             <div className="flex items-center gap-2 flex-1">
-              <Search className="w-4 h-4 text-zinc-400 shrink-0" />
+              <Search className="w-4 h-4 text-[var(--color-text-muted)] shrink-0" aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 autoFocus
@@ -2287,47 +2404,58 @@ export default function StandaloneChatPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search messages in this conversation..."
-                className="bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none flex-1"
+                aria-label="Search messages in conversation"
+                className="bg-transparent text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none flex-1"
               />
-              {isSearchingServer && <RefreshCw className="w-3.5 h-3.5 text-zinc-400 animate-spin" />}
+              {isSearchingServer && <RefreshCw className="w-3.5 h-3.5 text-[var(--color-text-muted)] animate-spin" aria-hidden="true" />}
               {searchQuery && !isSearchingServer && (
-                <button onClick={() => setSearchQuery("")} className="text-zinc-500 hover:text-white p-1">
-                  <X className="w-3.5 h-3.5" />
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search query"
+                  className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] p-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
               {searchMatches.length > 0 && (
-                <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1 text-xs text-zinc-300">
+                <div className="flex items-center gap-1 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-full px-2.5 py-1 text-xs text-[var(--color-text-primary)]">
                   <span className="font-mono text-[11px] font-bold">
                     {currentMatchIndex + 1}/{searchMatches.length}
                   </span>
                   <button
+                    type="button"
                     onClick={handlePrevMatch}
-                    className="p-0.5 hover:bg-zinc-800 rounded text-zinc-300 hover:text-white transition"
+                    className="p-0.5 hover:bg-[var(--color-surface)] rounded-full transition cursor-pointer"
                     title="Previous match"
+                    aria-label="Previous search match"
                   >
-                    <ChevronUp className="w-3.5 h-3.5" />
+                    <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                   <button
+                    type="button"
                     onClick={handleNextMatch}
-                    className="p-0.5 hover:bg-zinc-800 rounded text-zinc-300 hover:text-white transition"
+                    className="p-0.5 hover:bg-[var(--color-surface)] rounded-full transition cursor-pointer"
                     title="Next match"
+                    aria-label="Next search match"
                   >
-                    <ChevronDown className="w-3.5 h-3.5" />
+                    <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               )}
 
               <button
+                type="button"
                 onClick={() => {
                   setIsSearchActive(false);
                   setSearchQuery("");
                   setSearchMatches([]);
                   setHighlightedMessageId(null);
                 }}
-                className="px-2.5 py-1 text-xs font-semibold text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition"
+                className="px-3 py-1 text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] rounded-full transition cursor-pointer"
               >
                 Cancel
               </button>
@@ -2335,21 +2463,21 @@ export default function StandaloneChatPage() {
           </div>
         )}
 
-        {/* Pinned Announcement Pill Alert (Studio Admin Style) */}
+        {/* Pinned Announcement Pill Alert */}
         {pinnedMessages.length > 0 && (
           <div
             onClick={() => jumpToMessage(pinnedMessages[0]._id)}
-            className="px-4 py-2 bg-zinc-900/90 border-b border-zinc-800 flex items-center justify-between gap-3 text-xs cursor-pointer hover:bg-zinc-900 transition-colors"
+            className="px-4 py-2 bg-[#fde589]/25 dark:bg-[#fde589]/10 border-b border-[#f8c74a]/40 dark:border-[#fde589]/20 flex items-center justify-between gap-3 text-xs cursor-pointer hover:bg-[#fde589]/35 dark:hover:bg-[#fde589]/15 transition-colors"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1 shrink-0">
-                <Pin className="w-3 h-3" /> Pinned
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#122020] text-[#fde589] flex items-center gap-1 shrink-0">
+                <Pin className="w-3 h-3" aria-hidden="true" /> Pinned
               </span>
-              <p className="text-zinc-300 truncate">
+              <p className="text-[var(--color-text-primary)] font-medium truncate">
                 {pinnedMessages[0].content}
               </p>
             </div>
-            <span className="text-[10px] text-zinc-500 font-mono shrink-0">
+            <span className="text-[10px] text-[var(--color-text-secondary)] font-mono shrink-0">
               {pinnedMessages[0].sender?.displayName || "Officer"}
             </span>
           </div>
@@ -2359,27 +2487,29 @@ export default function StandaloneChatPage() {
         <div
           ref={messagesContainerRef}
           onScroll={handleMessagesScroll}
-          className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4 custom-scrollbar"
+          className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-4 custom-scrollbar"
         >
           {isLoadingOlder && (
-            <div className="flex items-center justify-center py-2 text-xs text-zinc-400 gap-2">
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            <div className="flex items-center justify-center py-2 text-xs text-[var(--color-text-muted)] gap-2">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
               <span>Loading older messages...</span>
             </div>
           )}
 
           {isLoading ? (
-            <div className="flex flex-col items-center justify-center h-full text-zinc-400 text-sm gap-3">
-              <RefreshCw className="w-6 h-6 animate-spin text-zinc-400" />
+            <div className="flex flex-col items-center justify-center h-full text-[var(--color-text-secondary)] text-sm gap-3">
+              <RefreshCw className="w-6 h-6 animate-spin text-[#122020] dark:text-[#9efc65]" aria-hidden="true" />
               <span>Loading organization messages...</span>
             </div>
           ) : messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center p-8">
-              <div className="w-14 h-14 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-400 mb-3">
-                <MessageSquare className="w-7 h-7" />
+              <div className="w-16 h-16 rounded-2xl bg-[#122020] flex items-center justify-center text-[#9efc65] mb-4 shadow-sm">
+                <MessageSquare className="w-8 h-8" aria-hidden="true" />
               </div>
-              <h3 className="text-base font-bold text-white mb-1">Welcome to {currentOrg?.name || "Org"} Chat!</h3>
-              <p className="text-xs text-zinc-400 max-w-sm">
+              <h3 className="text-base font-bold text-[var(--color-text-primary)] mb-1">
+                Welcome to {currentOrg?.name || "Org"} Chat!
+              </h3>
+              <p className="text-xs text-[var(--color-text-secondary)] max-w-sm leading-relaxed">
                 Start the discussion! Send proposals, clarify fund liquidation questions, or share updates with your organization members.
               </p>
             </div>
@@ -2413,7 +2543,7 @@ export default function StandaloneChatPage() {
                             size={28}
                           />
                           {onlineUserIds.includes(msg.sender?._id || "") && (
-                            <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 border border-zinc-900" />
+                            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#9efc65] border-2 border-[var(--color-bg)]" />
                           )}
                         </>
                       ) : (
@@ -2426,8 +2556,8 @@ export default function StandaloneChatPage() {
                   <div className={`max-w-[82%] md:max-w-[65%] flex flex-col ${isMe ? "items-end" : "items-start"}`}>
                     {/* Reply Header if Quoted */}
                     {msg.replyTo ? (
-                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 font-medium mb-1 px-1">
-                        <Reply className="w-3 h-3 text-zinc-400" />
+                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-muted)] font-medium mb-1 px-1">
+                        <Reply className="w-3 h-3" aria-hidden="true" />
                         <span>
                           {isMe
                             ? `You replied to ${msg.replyTo.sender?._id === user?.id ? "yourself" : msg.replyTo.sender?.displayName || "Member"}`
@@ -2436,8 +2566,8 @@ export default function StandaloneChatPage() {
                       </div>
                     ) : !isMe ? (
                       <div className="flex items-center gap-1.5 mb-1 px-1">
-                        <span className="text-[11px] font-semibold text-zinc-300">{senderName}</span>
-                        <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold border ${badge.bg}`}>
+                        <span className="text-[11px] font-semibold text-[var(--color-text-primary)]">{senderName}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[9px] border ${badge.bg}`}>
                           {badge.label}
                         </span>
                       </div>
@@ -2450,10 +2580,8 @@ export default function StandaloneChatPage() {
                           e.stopPropagation();
                           if (msg.replyTo?._id) jumpToMessage(msg.replyTo._id);
                         }}
-                        className={`px-3 py-1.5 rounded-xl text-xs max-w-sm mb-1 cursor-pointer select-none transition-all ${
-                          isMe
-                            ? "bg-zinc-800 text-zinc-300 hover:bg-zinc-700/90 self-end"
-                            : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700/90 self-start"
+                        className={`px-3 py-1.5 rounded-xl text-xs max-w-sm mb-1 cursor-pointer select-none transition-all bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[#122020] dark:hover:border-[#9efc65] ${
+                          isMe ? "self-end" : "self-start"
                         }`}
                       >
                         <p className="line-clamp-2 text-[12px] leading-snug opacity-90">{msg.replyTo.content}</p>
@@ -2471,124 +2599,160 @@ export default function StandaloneChatPage() {
                         }
                         className={`px-4 py-2.5 rounded-2xl text-xs leading-relaxed cursor-pointer select-text transition-all ${
                           isMe
-                            ? `bg-white text-zinc-950 font-normal rounded-tr-xs shadow-xs ${msg.replyTo ? "rounded-tr-xs" : ""}`
-                            : `bg-[#18181b] border border-zinc-800 text-zinc-200 rounded-tl-xs shadow-xs ${msg.replyTo ? "rounded-tl-xs" : ""}`
-                        } ${msg.isPinned ? "border-amber-500/50 ring-1 ring-amber-500/30" : ""} ${
+                            ? `bg-[#122020] text-white dark:bg-[#9efc65] dark:text-[#0b0b0c] font-normal rounded-tr-xs shadow-xs ${msg.replyTo ? "rounded-tr-xs" : ""}`
+                            : `bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text-primary)] rounded-tl-xs shadow-xs ${msg.replyTo ? "rounded-tl-xs" : ""}`
+                        } ${msg.isPinned ? "ring-2 ring-[#f8c74a]" : ""} ${
                           highlightedMessageId === msg._id
-                            ? "ring-2 ring-white border-white scale-[1.01]"
+                            ? "ring-2 ring-[#9efc65] scale-[1.01]"
                             : msg.status === "failed" && isMe
-                            ? "ring-1 ring-rose-500/60"
+                            ? "ring-2 ring-rose-500/70"
                             : ""
                         }`}
                       >
                         {msg.isPinned && (
-                          <div className="flex items-center gap-1 text-[10px] font-bold text-amber-300 mb-1 pb-1 border-b border-white/10">
-                            <Pin className="w-3 h-3" /> Pinned Announcement
+                          <div className={`flex items-center gap-1 text-[10px] font-bold mb-1 pb-1 border-b ${
+                            isMe
+                              ? "text-[#fde589] border-white/15 dark:text-[#122020] dark:border-[#0b0b0c]/15"
+                              : "text-amber-700 dark:text-[#fde589] border-[var(--color-border)]"
+                          }`}>
+                            <Pin className="w-3 h-3" aria-hidden="true" /> Pinned Announcement
                           </div>
                         )}
-                        {msg.messageType === "image" || (typeof msg.content === "string" && (msg.content.startsWith("data:image/") || msg.content.match(/\.(jpeg|jpg|png|gif|webp)(\?.*)?$/i))) ? (
-                          <div 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedImagePreview(msg.content.startsWith("/") ? `${BACKEND_URL}${msg.content}` : msg.content);
-                            }}
-                            className="rounded-lg overflow-hidden my-1 max-w-xs cursor-pointer group/img relative border border-zinc-800 shadow-xs hover:border-zinc-600 transition-all"
-                          >
-                            <Image
-                              src={msg.content.startsWith("/") ? `${BACKEND_URL}${msg.content}` : msg.content}
-                              alt="Shared photo"
-                              width={320}
-                              height={240}
-                              unoptimized
-                              className="w-full max-h-72 object-cover transition-transform duration-200 group-hover/img:scale-105"
-                            />
-                          </div>
-                        ) : (
-                          <p className="whitespace-pre-wrap wrap-break-word">{msg.content}</p>
-                        )}
+                        {(() => {
+                          const contentStr = typeof msg.content === "string" ? msg.content.trim() : "";
+                          const isSafeInlineImage =
+                            msg.messageType === "image"
+                              ? contentStr.startsWith("data:image/") ||
+                                contentStr.startsWith("/uploads/") ||
+                                contentStr.startsWith("https://")
+                              : contentStr.startsWith("data:image/") ||
+                                ((contentStr.startsWith("https://") || contentStr.startsWith("/uploads/")) &&
+                                  /^[^\s]+\.(jpeg|jpg|png|gif|webp)(\?[^\s]*)?$/i.test(contentStr));
+                          if (!isSafeInlineImage) {
+                            return <p className="whitespace-pre-wrap wrap-break-word">{msg.content}</p>;
+                          }
+                          const imgSrc = contentStr.startsWith("/") ? `${BACKEND_URL}${contentStr}` : contentStr;
+                          return (
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedImagePreview(imgSrc);
+                              }}
+                              className="rounded-xl overflow-hidden my-1 max-w-xs cursor-pointer group/img relative border border-[var(--color-border)] shadow-xs transition-all"
+                            >
+                              <Image
+                                src={imgSrc}
+                                alt="Shared photo"
+                                width={320}
+                                height={240}
+                                unoptimized
+                                className="w-full max-h-72 object-cover transition-transform duration-200 group-hover/img:scale-105"
+                              />
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       {/* Always-visible Status Row (own messages only) */}
                       {isMe && (
-                        <div
-                          className={`text-[10px] mt-1 font-mono flex items-center gap-1.5 px-1 ${
-                            isMe ? "text-zinc-400 justify-end" : "text-zinc-500 justify-start"
-                          }`}
-                        >
+                        <div className="text-[10px] mt-1 font-mono flex items-center gap-1.5 px-1 text-[var(--color-text-muted)] justify-end">
                           <span>{formatChatTime(msg.createdAt)}</span>
                           <MessageStatusIndicator status={deriveStatus(msg)} />
                           {deriveStatus(msg) === "failed" && (
                             <button
+                              type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void handleRetryMessage(msg);
                               }}
-                              className="flex items-center gap-1 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[10px] font-bold px-1.5 py-0.5 rounded-md transition-colors ml-1"
+                              className="flex items-center gap-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors ml-1 cursor-pointer"
                             >
-                              <RefreshCw className="w-2.5 h-2.5" />
+                              <RefreshCw className="w-2.5 h-2.5" aria-hidden="true" />
                               Retry
                             </button>
                           )}
                         </div>
                       )}
 
-                      {/* Hover Action Toolbar */}
+                      {/* Hover / Tap / Focus Action Toolbar */}
                       <div
-                        className={`absolute top-0 -translate-y-1/2 hidden group-hover/bubble:flex items-center gap-1 p-1 bg-zinc-900 border border-zinc-700 rounded-xl shadow-xl z-20 ${
+                        className={`absolute top-0 -translate-y-1/2 ${
+                          activeTimestampMessageId === msg._id ? "flex" : "hidden"
+                        } group-hover/bubble:flex group-focus-within/bubble:flex items-center gap-0.5 p-1 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-full shadow-lg z-20 ${
                           isMe ? "right-2" : "left-2"
                         }`}
                       >
                         {/* Reply button */}
                         <button
+                          type="button"
                           onClick={() => {
                             setReplyingToMessage(msg);
                             textareaRef.current?.focus();
                           }}
-                          className="p-1.5 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-lg transition"
+                          className="p-1.5 hover:bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-full transition cursor-pointer"
                           title="Reply to message"
+                          aria-label="Reply to message"
                         >
-                          <Reply className="w-3.5 h-3.5" />
+                          <Reply className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
 
                         <button
+                          type="button"
                           onClick={() =>
                             setActiveReactingMessageId(
                               activeReactingMessageId === msg._id ? null : msg._id
                             )
                           }
-                          className="p-1.5 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-lg transition"
+                          className="p-1.5 hover:bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-full transition cursor-pointer"
                           title="React with emoji"
+                          aria-label="React with emoji"
                         >
-                          <Smile className="w-3.5 h-3.5" />
+                          <Smile className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
 
                         <button
+                          type="button"
                           onClick={() => void handleCopyText(msg._id, msg.content)}
-                          className="p-1.5 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-lg transition"
+                          className="p-1.5 hover:bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-full transition cursor-pointer"
                           title="Copy message"
+                          aria-label="Copy message"
                         >
-                          {copiedId === msg._id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                          {copiedId === msg._id ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-[#9efc65]" aria-hidden="true" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
                         </button>
 
-                        {userRoleLevel <= 3 && (
+                        {canPinMessages && (
                           <button
+                            type="button"
                             onClick={() => void handleTogglePin(msg)}
-                            className={`p-1.5 hover:bg-zinc-800 rounded-lg transition ${
-                              msg.isPinned ? "text-amber-400 hover:text-amber-300" : "text-zinc-400 hover:text-zinc-200"
+                            className={`p-1.5 hover:bg-[var(--color-surface)] rounded-full transition cursor-pointer ${
+                              msg.isPinned
+                                ? "text-amber-600 dark:text-[#fde589]"
+                                : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                             }`}
                             title={msg.isPinned ? "Unpin message" : "Pin announcement"}
+                            aria-label={msg.isPinned ? "Unpin message" : "Pin announcement"}
                           >
-                            {msg.isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                            {msg.isPinned ? (
+                              <PinOff className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : (
+                              <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
                           </button>
                         )}
 
-                        {(isMe || userRoleLevel <= 2) && (
+                        {(isMe || canModerateMessages) && (
                           <button
+                            type="button"
                             onClick={() => void handleDeleteMessage(msg._id)}
-                            className="p-1.5 hover:bg-red-500/20 text-zinc-400 hover:text-red-400 rounded-lg transition"
+                            className="p-1.5 hover:bg-rose-500/15 text-[var(--color-text-secondary)] hover:text-rose-500 rounded-full transition cursor-pointer"
                             title="Delete message"
+                            aria-label="Delete message"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         )}
                       </div>
@@ -2598,13 +2762,15 @@ export default function StandaloneChatPage() {
                         <div
                           className={`absolute -top-12 ${
                             isMe ? "right-0" : "left-0"
-                          } flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 p-1.5 rounded-xl shadow-2xl z-30 animate-in zoom-in-90 duration-150`}
+                          } flex items-center gap-1 bg-[var(--color-surface-card)] border border-[var(--color-border)] p-1.5 rounded-full shadow-2xl z-30 animate-in zoom-in-90 duration-150`}
                         >
                           {REACTION_EMOJIS.map((emoji) => (
                             <button
                               key={emoji}
+                              type="button"
                               onClick={() => void handleToggleReaction(msg._id, emoji)}
-                              className="text-lg hover:scale-125 hover:bg-zinc-800 p-1 rounded-lg transition transform"
+                              aria-label={`React with ${emoji}`}
+                              className="text-lg hover:scale-125 hover:bg-[var(--color-surface)] p-1 rounded-full transition transform cursor-pointer"
                             >
                               {emoji}
                             </button>
@@ -2615,17 +2781,18 @@ export default function StandaloneChatPage() {
 
                     {/* Reactions Pills */}
                     {msg.reactions && msg.reactions.length > 0 && (
-                      <div className="flex flex-wrap gap-1 mt-1 px-1">
+                      <div className="flex flex-wrap gap-1 mt-1.5 px-1">
                         {msg.reactions.map((r, rIdx) => {
                           const hasReacted = r.users.some((u) => u._id === currentUserId);
                           return (
                             <button
                               key={rIdx}
+                              type="button"
                               onClick={() => void handleToggleReaction(msg._id, r.emoji)}
-                              className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border transition ${
+                              className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs border transition cursor-pointer ${
                                 hasReacted
-                                  ? "bg-white text-zinc-950 font-bold border-zinc-200"
-                                  : "bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800"
+                                  ? "bg-[#122020] text-[#9efc65] border-[#122020] dark:bg-[#9efc65] dark:text-[#0b0b0c] dark:border-[#9efc65] font-bold"
+                                  : "bg-[var(--color-surface-card)] border-[var(--color-border)] text-[var(--color-text-primary)] hover:border-[#122020] dark:hover:border-[#9efc65]"
                               }`}
                               title={r.users.map((u) => u.displayName || "Member").join(", ")}
                             >
@@ -2643,7 +2810,7 @@ export default function StandaloneChatPage() {
                         className="flex items-center gap-1 mt-1 pr-1 self-end"
                         title={`Seen by ${otherSeenUsers.map((u) => u.displayName || "Member").join(", ")}`}
                       >
-                        <span className="text-[9px] text-zinc-500 font-medium mr-0.5">Seen</span>
+                        <span className="text-[9px] text-[var(--color-text-muted)] font-medium mr-0.5">Seen</span>
                         <div className="flex -space-x-1 overflow-hidden">
                           {otherSeenUsers.slice(0, 4).map((u) => (
                             <ChatAvatar
@@ -2656,7 +2823,7 @@ export default function StandaloneChatPage() {
                           ))}
                         </div>
                         {otherSeenUsers.length > 4 && (
-                          <span className="text-[8px] text-zinc-400">+{otherSeenUsers.length - 4}</span>
+                          <span className="text-[8px] text-[var(--color-text-muted)]">+{otherSeenUsers.length - 4}</span>
                         )}
                       </div>
                     )}
@@ -2683,33 +2850,39 @@ export default function StandaloneChatPage() {
           <div ref={messagesEndRef} />
         </div>
 
-        {/* ── STUDIO ADMIN COMPOSER (BOTTOM PANEL) ── */}
-        <div className="p-3 md:p-4 bg-[#0c0c0e] border-t border-zinc-800">
-          {/* Mode Switcher Tabs (Studio Admin Style: Reply | Internal Note) */}
+        {/* ── OVERTAKE COMPOSER (BOTTOM PANEL) ── */}
+        <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:p-4 bg-[var(--color-surface-card)] border-t border-[var(--color-border)] shrink-0">
+          {!canPostMessages ? (
+            <div className="px-4 py-3 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] text-center text-xs text-[var(--color-text-muted)]">
+              Read-only viewer access — only active organization members (Level 1–3) can post messages in this channel.
+            </div>
+          ) : (
+          <>
+          {/* Mode Switcher Tabs (Reply | Officer Announcement) */}
           <div className="flex items-center gap-4 mb-2 px-1">
             <button
               type="button"
               onClick={() => setComposerTab("reply")}
-              className={`text-xs pb-1 font-medium transition-colors ${
+              className={`text-xs pb-1 font-medium transition-colors cursor-pointer ${
                 composerTab === "reply"
-                  ? "text-white font-semibold border-b-2 border-white"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? "text-[var(--color-text-primary)] font-semibold border-b-2 border-[#122020] dark:border-[#9efc65]"
+                  : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
               }`}
             >
               Reply
             </button>
 
-            {userRoleLevel <= 2 && (
+            {canPinMessages && (
               <button
                 type="button"
                 onClick={() => setComposerTab("note")}
-                className={`text-xs pb-1 font-medium transition-colors flex items-center gap-1.5 ${
+                className={`text-xs pb-1 font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
                   composerTab === "note"
-                    ? "text-white font-semibold border-b-2 border-white"
-                    : "text-zinc-400 hover:text-zinc-200"
+                    ? "text-[var(--color-text-primary)] font-semibold border-b-2 border-[#122020] dark:border-[#9efc65]"
+                    : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
                 }`}
               >
-                <Pin className="w-3 h-3 text-amber-400" />
+                <Pin className="w-3 h-3 text-amber-600 dark:text-[#fde589]" aria-hidden="true" />
                 <span>Officer Announcement</span>
               </button>
             )}
@@ -2717,14 +2890,14 @@ export default function StandaloneChatPage() {
 
           {/* Replying Preview Banner */}
           {replyingToMessage && (
-            <div className="flex items-center justify-between px-3 py-1.5 mb-2 bg-zinc-900 border border-zinc-800 border-l-2 border-l-white rounded-lg text-xs shadow-xs">
+            <div className="flex items-center justify-between px-3 py-1.5 mb-2 bg-[var(--color-surface)] border border-[var(--color-border)] border-l-[3px] border-l-[#122020] dark:border-l-[#9efc65] rounded-xl text-xs shadow-xs">
               <div className="flex items-center gap-2 overflow-hidden mr-2">
-                <Reply className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                <Reply className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" aria-hidden="true" />
                 <div className="truncate">
-                  <span className="font-semibold text-zinc-200 mr-1.5">
+                  <span className="font-semibold text-[var(--color-text-primary)] mr-1.5">
                     Replying to {replyingToMessage.sender?.displayName || "Member"}:
                   </span>
-                  <span className="text-zinc-400 italic">
+                  <span className="text-[var(--color-text-secondary)] italic">
                     {replyingToMessage.content}
                   </span>
                 </div>
@@ -2732,22 +2905,28 @@ export default function StandaloneChatPage() {
               <button
                 type="button"
                 onClick={() => setReplyingToMessage(null)}
-                className="p-1 rounded text-zinc-500 hover:text-white hover:bg-zinc-800 transition shrink-0 cursor-pointer"
+                className="p-1 rounded-full text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition shrink-0 cursor-pointer"
                 title="Cancel reply"
+                aria-label="Cancel reply"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
           )}
 
           {/* Input Card Container */}
-          <div className="bg-[#121215] border border-zinc-800 focus-within:border-zinc-700 rounded-xl p-2.5 shadow-xs transition-colors">
+          <div className="bg-[var(--color-surface)] border border-[var(--color-border)] focus-within:border-[#122020] dark:focus-within:border-[#9efc65] rounded-2xl p-3 shadow-xs transition-colors">
             <textarea
               ref={textareaRef}
               rows={2}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={handleKeyDown}
+              onFocus={() => {
+                setTimeout(() => {
+                  messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+                }, 180);
+              }}
               placeholder={
                 composerTab === "note"
                   ? "Post an official pinned announcement to all organization members..."
@@ -2755,12 +2934,13 @@ export default function StandaloneChatPage() {
                   ? `Reply to ${replyingToMessage.sender?.displayName || "message"}... (Enter to send)`
                   : `Type your message... (Enter to send, Shift+Enter for new line)`
               }
-              className="w-full bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none resize-none max-h-32 custom-scrollbar"
+              aria-label="Message input"
+              className="w-full bg-transparent text-base sm:text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none resize-none max-h-32 custom-scrollbar"
             />
 
             {/* Bottom Actions Toolbar inside Card */}
-            <div className="flex items-center justify-between pt-2 border-t border-zinc-800/60 mt-1">
-              <div className="flex items-center gap-1 text-zinc-400">
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--color-border)] mt-1">
+              <div className="flex items-center gap-1 text-[var(--color-text-secondary)]">
                 <input
                   type="file"
                   ref={attachmentInputRef}
@@ -2773,27 +2953,29 @@ export default function StandaloneChatPage() {
                   type="button"
                   onClick={() => attachmentInputRef.current?.click()}
                   disabled={isUploadingAttachment || isSending}
-                  className="p-1.5 rounded-lg hover:bg-zinc-850 hover:text-white transition disabled:opacity-50"
+                  className="p-1.5 rounded-full hover:bg-[var(--color-surface-card)] hover:text-[var(--color-text-primary)] transition disabled:opacity-50 cursor-pointer"
                   title="Attach file or photo"
+                  aria-label="Attach photo"
                 >
                   {isUploadingAttachment ? (
-                    <RefreshCw className="w-4 h-4 text-zinc-400 animate-spin" />
+                    <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Paperclip className="w-4 h-4" />
+                    <Paperclip className="w-4 h-4" aria-hidden="true" />
                   )}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setIsEmojiPickerOpen((prev) => !prev)}
-                  className="p-1.5 rounded-lg hover:bg-zinc-850 hover:text-white transition"
+                  className="p-1.5 rounded-full hover:bg-[var(--color-surface-card)] hover:text-[var(--color-text-primary)] transition cursor-pointer"
                   title="Insert emoji"
+                  aria-label="Insert emoji"
                 >
-                  <Smile className="w-4 h-4" />
+                  <Smile className="w-4 h-4" aria-hidden="true" />
                 </button>
 
                 {isEmojiPickerOpen && (
-                  <div className="absolute bottom-16 left-4 flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 p-2 rounded-xl shadow-2xl z-30 animate-in zoom-in-95 duration-150">
+                  <div className="absolute bottom-16 left-4 flex items-center gap-1 bg-[var(--color-surface-card)] border border-[var(--color-border)] p-1.5 rounded-full shadow-2xl z-30 animate-in zoom-in-95 duration-150">
                     {REACTION_EMOJIS.map((emoji) => (
                       <button
                         key={emoji}
@@ -2803,7 +2985,8 @@ export default function StandaloneChatPage() {
                           setIsEmojiPickerOpen(false);
                           textareaRef.current?.focus();
                         }}
-                        className="text-lg hover:scale-125 hover:bg-zinc-800 p-1 rounded-lg transition transform"
+                        aria-label={`Insert ${emoji}`}
+                        className="text-lg hover:scale-125 hover:bg-[var(--color-surface)] p-1 rounded-full transition transform cursor-pointer"
                       >
                         {emoji}
                       </button>
@@ -2817,19 +3000,21 @@ export default function StandaloneChatPage() {
                 type="button"
                 onClick={(e) => void handleSendMessage(e)}
                 disabled={!inputText.trim() || isSending}
-                className="bg-white hover:bg-zinc-200 text-zinc-950 px-3.5 py-1.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shadow-xs"
+                className="bg-[#122020] hover:bg-[#1e2b2b] text-[#9efc65] dark:bg-[#9efc65] dark:hover:bg-[#b8fd8c] dark:text-[#0b0b0c] px-4 py-1.5 rounded-full font-semibold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shadow-xs cursor-pointer"
               >
                 {isSending ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                 ) : (
                   <>
                     <span>Send</span>
-                    <Send className="w-3.5 h-3.5" />
+                    <Send className="w-3.5 h-3.5" aria-hidden="true" />
                   </>
                 )}
               </button>
             </div>
           </div>
+          </>
+          )}
         </div>
       </div>
 
@@ -2837,17 +3022,19 @@ export default function StandaloneChatPage() {
       {selectedImagePreview && (
         <div 
           onClick={() => setSelectedImagePreview(null)}
-          className="fixed inset-0 z-9999 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in cursor-zoom-out"
+          className="fixed inset-0 z-9999 bg-[#0b0b0c]/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in cursor-zoom-out"
         >
           <div className="relative max-w-4xl max-h-[90vh] flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
             <button
+              type="button"
               onClick={() => setSelectedImagePreview(null)}
-              className="absolute -top-12 right-0 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition"
+              className="absolute -top-12 right-0 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
               title="Close image"
+              aria-label="Close image preview"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
-            <div className="rounded-2xl overflow-hidden border border-white/20 shadow-2xl bg-black">
+            <div className="rounded-3xl overflow-hidden border border-white/15 shadow-2xl bg-[#0b0b0c]">
               <Image
                 src={selectedImagePreview}
                 alt="Enlarged photo"
@@ -2866,9 +3053,9 @@ export default function StandaloneChatPage() {
                     target="_blank"
                     rel="noopener noreferrer"
                     download="chat-image"
-                    className="px-4 py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold flex items-center gap-2 shadow-sm transition"
+                    className="px-5 py-2 rounded-full bg-[#9efc65] hover:bg-[#b8fd8c] text-[#0b0b0c] text-xs font-bold flex items-center gap-2 shadow-sm transition"
                   >
-                    <Download className="w-4 h-4" /> Open Full Image
+                    <Download className="w-4 h-4" aria-hidden="true" /> Open Full Image
                   </a>
                 ) : null;
               })()}
@@ -2877,29 +3064,31 @@ export default function StandaloneChatPage() {
         </div>
       )}
 
-      {/* ── STUDIO ADMIN / MESSENGER CHAT INFO DRAWER (SLIDE-OVER) ── */}
+      {/* ── OVERTAKE CHAT INFO DRAWER (SLIDE-OVER) ── */}
       {showChatInfoDrawer && (
-        <div className="fixed inset-y-0 right-0 w-full max-w-sm bg-[#121215] border-l border-zinc-800 shadow-2xl z-50 flex flex-col animate-in slide-in-from-right duration-200">
+        <div className="fixed inset-y-0 right-0 w-full max-w-sm bg-[var(--color-surface-card)] border-l border-[var(--color-border)] shadow-2xl z-50 flex flex-col animate-in slide-in-from-right duration-200">
           {/* Drawer Header */}
-          <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-              <Info className="w-4 h-4 text-zinc-400" /> Chat details
+          <div className="p-4 border-b border-[var(--color-border)] flex items-center justify-between">
+            <h2 className="text-sm font-bold text-[var(--color-text-primary)] flex items-center gap-2">
+              <Info className="w-4 h-4 text-[var(--color-text-muted)]" aria-hidden="true" /> Chat details
             </h2>
             <button
+              type="button"
               onClick={() => setShowChatInfoDrawer(false)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition"
+              className="p-1.5 rounded-full text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] transition cursor-pointer"
               title="Close info"
+              aria-label="Close chat details drawer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
           {/* Drawer Body Scroll */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
-            {/* Org Profile Header */}
-            <div className="flex flex-col items-center text-center pt-2">
+            {/* Org Profile Anchor Header */}
+            <div className="ot-anchor-dark ot-dot-matrix rounded-2xl p-5 flex flex-col items-center text-center">
               <div className="relative group/avatar mb-3">
-                <div className="w-20 h-20 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300 font-bold overflow-hidden shadow-sm">
+                <div className="w-20 h-20 rounded-2xl bg-[#1e2b2b] border border-white/15 flex items-center justify-center text-[#9efc65] font-bold overflow-hidden shadow-sm">
                   {activeOrgLogo && !failedLogoUrl ? (
                     <Image
                       src={activeOrgLogo.startsWith("/") ? `${BACKEND_URL}${activeOrgLogo}` : activeOrgLogo}
@@ -2915,94 +3104,112 @@ export default function StandaloneChatPage() {
                   )}
                 </div>
 
-                {userRoleLevel <= 2 && (
+                {canEditOrgBranding && (
                   <button
+                    type="button"
                     onClick={() => logoInputRef.current?.click()}
-                    className="absolute -bottom-1 -right-1 p-1.5 bg-white hover:bg-zinc-200 rounded-lg text-zinc-950 shadow-md transition"
+                    className="absolute -bottom-1 -right-1 p-1.5 bg-[#9efc65] hover:bg-[#b8fd8c] rounded-full text-[#0b0b0c] shadow-md transition cursor-pointer"
                     title="Change picture"
+                    aria-label="Change organization picture"
                   >
-                    <Camera className="w-3.5 h-3.5" />
+                    <Camera className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
 
-              <h3 className="text-base font-semibold text-zinc-100">{currentOrg?.name}</h3>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <h3 className="text-base font-bold text-white">{currentOrg?.name}</h3>
+              <p className="text-xs text-white/70 mt-0.5">
                 {orgMembers.length > 0 ? `${orgMembers.length} members` : "Organization Group"} • Active DAO
               </p>
 
               {/* Quick Actions */}
               <div className="flex items-center justify-center gap-2 mt-4 w-full">
                 <button
+                  type="button"
                   onClick={() => {
                     setShowChatInfoDrawer(false);
                     setIsSearchActive(true);
                   }}
-                  className="flex-1 py-2 px-2.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg text-xs font-medium text-zinc-300 flex items-center justify-center gap-1.5 transition"
+                  className="flex-1 py-2 px-2.5 bg-white/10 hover:bg-white/15 border border-white/15 rounded-full text-xs font-medium text-white flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
-                  <Search className="w-3.5 h-3.5 text-zinc-400" /> Search
+                  <Search className="w-3.5 h-3.5 text-[#9efc65]" aria-hidden="true" /> Search
                 </button>
-                {userRoleLevel <= 2 && (
+                {canEditOrgBranding && (
                   <button
+                    type="button"
                     onClick={() => logoInputRef.current?.click()}
-                    className="flex-1 py-2 px-2.5 bg-white hover:bg-zinc-200 border border-white rounded-lg text-xs font-semibold text-zinc-950 flex items-center justify-center gap-1.5 transition shadow-sm"
+                    className="flex-1 py-2 px-2.5 bg-[#9efc65] hover:bg-[#b8fd8c] rounded-full text-xs font-bold text-[#0b0b0c] flex items-center justify-center gap-1.5 transition shadow-sm cursor-pointer"
                   >
-                    <Camera className="w-3.5 h-3.5" /> Photo
+                    <Camera className="w-3.5 h-3.5" aria-hidden="true" /> Photo
                   </button>
                 )}
                 <button
+                  type="button"
                   onClick={() => {
-                    const wallet = orgFullDetails?.treasuryWallet || orgFullDetails?.walletAddress;
+                    const wallet =
+                      orgFullDetails?.contractAddress ||
+                      orgFullDetails?.treasuryWallet ||
+                      orgFullDetails?.walletAddress;
                     if (wallet) {
                       void navigator.clipboard.writeText(wallet);
-                      toast.success("Wallet address copied!");
+                      toast.success("Treasury contract address copied!");
+                    } else {
+                      toast.error("No treasury contract address configured yet");
                     }
                   }}
-                  className="flex-1 py-2 px-2.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg text-xs font-medium text-zinc-300 flex items-center justify-center gap-1.5 transition"
+                  className="flex-1 py-2 px-2.5 bg-white/10 hover:bg-white/15 border border-white/15 rounded-full text-xs font-medium text-white flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
-                  <Copy className="w-3.5 h-3.5 text-zinc-400" /> Copy
+                  <Copy className="w-3.5 h-3.5 text-[#9efc65]" aria-hidden="true" /> Copy
                 </button>
               </div>
             </div>
 
             {/* Accordion 1: Chat Info */}
-            <div className="border border-zinc-800 rounded-lg overflow-hidden bg-zinc-900/40">
+            <div className="border border-[var(--color-border)] rounded-2xl overflow-hidden bg-[var(--color-surface)]">
               <button
+                type="button"
                 onClick={() => toggleSection("chatInfo")}
-                className="w-full p-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-zinc-800/40 transition"
+                className="w-full p-3.5 flex items-center justify-between text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition cursor-pointer"
               >
                 <span className="flex items-center gap-2">
-                  <Info className="w-3.5 h-3.5 text-zinc-400" /> Chat info
+                  <Info className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" /> Chat info
                 </span>
-                {openSection.chatInfo ? <ChevronUp className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />}
+                {openSection.chatInfo ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
+                )}
               </button>
 
               {openSection.chatInfo && (
-                <div className="p-3 border-t border-zinc-800 text-xs space-y-3 text-zinc-300 bg-zinc-950/40">
+                <div className="p-3.5 border-t border-[var(--color-border)] text-xs space-y-3 text-[var(--color-text-secondary)] bg-[var(--color-surface-card)]">
                   {orgFullDetails?.description && (
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-zinc-500 block mb-0.5">Description</span>
-                      <p className="text-zinc-300 leading-relaxed">{orgFullDetails.description}</p>
+                      <span className="text-[10px] uppercase font-bold text-[var(--color-text-muted)] block mb-0.5">Description</span>
+                      <p className="text-[var(--color-text-secondary)] leading-relaxed">{orgFullDetails.description}</p>
                     </div>
                   )}
 
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-zinc-500 block mb-0.5">Treasury Address</span>
-                    <p className="font-mono text-[11px] text-zinc-200 break-all">
-                      {orgFullDetails?.treasuryWallet || orgFullDetails?.walletAddress || "0x..."}
+                    <span className="text-[10px] uppercase font-bold text-[var(--color-text-muted)] block mb-0.5">Treasury Address</span>
+                    <p className="font-mono text-[11px] text-[var(--color-text-primary)] break-all">
+                      {orgFullDetails?.contractAddress ||
+                        orgFullDetails?.treasuryWallet ||
+                        orgFullDetails?.walletAddress ||
+                        "Not deployed yet"}
                     </p>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-zinc-500 block mb-0.5">Threshold</span>
-                      <span className="font-semibold text-zinc-100">
+                    <div className="p-2.5 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)]">
+                      <span className="text-[10px] uppercase font-bold text-[var(--color-text-muted)] block mb-0.5">Threshold</span>
+                      <span className="font-bold text-[var(--color-text-primary)]">
                         ₱{Number(orgFullDetails?.highValueThreshold || 5000).toLocaleString()}
                       </span>
                     </div>
-                    <div>
-                      <span className="text-[10px] uppercase font-bold text-zinc-500 block mb-0.5">Approvals</span>
-                      <span className="font-semibold text-zinc-100">
+                    <div className="p-2.5 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)]">
+                      <span className="text-[10px] uppercase font-bold text-[var(--color-text-muted)] block mb-0.5">Approvals</span>
+                      <span className="font-bold text-[var(--color-text-primary)]">
                         {orgFullDetails?.requiredApprovals || 2} Signatures
                       </span>
                     </div>
@@ -3012,42 +3219,47 @@ export default function StandaloneChatPage() {
             </div>
 
             {/* Accordion 2: Chat Members */}
-            <div className="border border-zinc-800 rounded-lg overflow-hidden bg-zinc-900/40">
+            <div className="border border-[var(--color-border)] rounded-2xl overflow-hidden bg-[var(--color-surface)]">
               <button
+                type="button"
                 onClick={() => toggleSection("members")}
-                className="w-full p-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-zinc-800/40 transition"
+                className="w-full p-3.5 flex items-center justify-between text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition cursor-pointer"
               >
                 <span className="flex items-center gap-2">
-                  <Users className="w-3.5 h-3.5 text-zinc-400" /> Chat members ({orgMembers.length})
+                  <Users className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" /> Chat members ({orgMembers.length})
                 </span>
-                {openSection.members ? <ChevronUp className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />}
+                {openSection.members ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
+                )}
               </button>
 
               {openSection.members && (
-                <div className="p-3 border-t border-zinc-800 space-y-2.5 max-h-60 overflow-y-auto bg-zinc-950/40">
+                <div className="p-3 border-t border-[var(--color-border)] space-y-2 max-h-60 overflow-y-auto bg-[var(--color-surface-card)]">
                   {orgMembers.map((m, idx) => {
                     const badge = getRoleBadge(m.roleLevel, m.roleLabel);
                     const mName = m.displayName || "Member";
                     const isOnline = onlineUserIds.includes(m._id);
                     return (
-                      <div key={m._id || idx} className="flex items-center justify-between text-xs py-1 border-b border-zinc-800/80 last:border-0">
+                      <div key={m._id || idx} className="flex items-center justify-between text-xs py-1.5 border-b border-[var(--color-border)] last:border-0">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className="relative shrink-0">
                             <ChatAvatar src={m.avatarUrl} name={mName} size={26} />
                             {isOnline && (
-                              <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 border border-zinc-900" />
+                              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#9efc65] border-2 border-[var(--color-surface-card)]" />
                             )}
                           </div>
                           <div className="min-w-0">
-                            <span className="font-medium text-zinc-200 block truncate">{mName}</span>
+                            <span className="font-semibold text-[var(--color-text-primary)] block truncate">{mName}</span>
                             {isOnline && (
-                              <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" /> Active now
+                              <span className="text-[10px] text-emerald-700 dark:text-[#9efc65] font-semibold flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-[#9efc65] inline-block" /> Active now
                               </span>
                             )}
                           </div>
                         </div>
-                        <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${badge.bg}`}>
+                        <span className={`px-2 py-0.5 rounded-full text-[9px] border shrink-0 ${badge.bg}`}>
                           {badge.label}
                         </span>
                       </div>
@@ -3058,26 +3270,31 @@ export default function StandaloneChatPage() {
             </div>
 
             {/* Accordion 3: Pinned Announcements */}
-            <div className="border border-zinc-800 rounded-lg overflow-hidden bg-zinc-900/40">
+            <div className="border border-[var(--color-border)] rounded-2xl overflow-hidden bg-[var(--color-surface)]">
               <button
+                type="button"
                 onClick={() => toggleSection("pinned")}
-                className="w-full p-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-zinc-800/40 transition"
+                className="w-full p-3.5 flex items-center justify-between text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition cursor-pointer"
               >
                 <span className="flex items-center gap-2">
-                  <Pin className="w-3.5 h-3.5 text-zinc-400" /> Pinned announcements ({pinnedMessages.length})
+                  <Pin className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" /> Pinned announcements ({pinnedMessages.length})
                 </span>
-                {openSection.pinned ? <ChevronUp className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />}
+                {openSection.pinned ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
+                )}
               </button>
 
               {openSection.pinned && (
-                <div className="p-3 border-t border-zinc-800 space-y-2 bg-zinc-950/40">
+                <div className="p-3 border-t border-[var(--color-border)] space-y-2 bg-[var(--color-surface-card)]">
                   {pinnedMessages.length === 0 ? (
-                    <p className="text-xs text-zinc-500">No pinned announcements</p>
+                    <p className="text-xs text-[var(--color-text-muted)]">No pinned announcements</p>
                   ) : (
                     pinnedMessages.map((pin) => (
-                      <div key={pin._id} className="p-2.5 bg-zinc-900/80 border border-zinc-800 rounded-lg text-xs space-y-1">
-                        <p className="text-zinc-200">{pin.content}</p>
-                        <span className="text-[10px] text-zinc-400 font-mono block">
+                      <div key={pin._id} className="p-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-xs space-y-1">
+                        <p className="text-[var(--color-text-primary)]">{pin.content}</p>
+                        <span className="text-[10px] text-[var(--color-text-muted)] font-mono block">
                           Pinned by {pin.sender?.displayName || "Officer"}
                         </span>
                       </div>
@@ -3088,19 +3305,24 @@ export default function StandaloneChatPage() {
             </div>
 
             {/* Accordion 4: Privacy & Governance */}
-            <div className="border border-zinc-800 rounded-lg overflow-hidden bg-zinc-900/40">
+            <div className="border border-[var(--color-border)] rounded-2xl overflow-hidden bg-[var(--color-surface)]">
               <button
+                type="button"
                 onClick={() => toggleSection("privacy")}
-                className="w-full p-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-zinc-800/40 transition"
+                className="w-full p-3.5 flex items-center justify-between text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition cursor-pointer"
               >
                 <span className="flex items-center gap-2">
-                  <ShieldCheck className="w-3.5 h-3.5 text-zinc-400" /> Privacy & governance
+                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" /> Privacy & governance
                 </span>
-                {openSection.privacy ? <ChevronUp className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />}
+                {openSection.privacy ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--color-text-muted)]" aria-hidden="true" />
+                )}
               </button>
 
               {openSection.privacy && (
-                <div className="p-3 border-t border-zinc-800 text-xs text-zinc-400 space-y-2 bg-zinc-950/40 leading-relaxed">
+                <div className="p-3.5 border-t border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] space-y-2 bg-[var(--color-surface-card)] leading-relaxed">
                   <p>All organizational budget votes, multi-sig signoffs, and expense liquidations are cryptographically recorded and decentralized.</p>
                 </div>
               )}

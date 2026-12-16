@@ -3,38 +3,55 @@ const router = express.Router();
 const Transaction = require("../models/Transaction");
 const { authenticate, requireRole } = require("../middleware/auth");
 
-/// GET /api/reports/summary?orgId=xxx — Financial summary for dashboard
+/// GET /api/reports/summary?orgId=xxx&range=6months — Financial summary for dashboard & reports
 router.get("/summary", authenticate, requireRole(4), async (req, res) => {
   try {
-    const { orgId } = req.query;
+    const { orgId, range } = req.query;
     if (!orgId) return res.status(400).json({ error: "orgId required" });
 
     const mongoose = require("mongoose");
+    if (!mongoose.Types.ObjectId.isValid(orgId)) {
+      return res.status(400).json({ error: "Invalid orgId" });
+    }
     const orgObjectId = mongoose.Types.ObjectId.createFromHexString(orgId);
 
-    // ── Date range: last 6 calendar months ──────────────────────────────────
+    // ── Date range handling (supports 1month/1m, 3months/3m, 6months/6m, 1year/1y, all) ──
     const now = new Date();
-    const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    const RANGE_MONTHS = {
+      "1m": 1,
+      "1month": 1,
+      "3m": 3,
+      "3months": 3,
+      "6m": 6,
+      "6months": 6,
+      "1y": 12,
+      "1year": 12,
+    };
+    const normalizedRange = typeof range === "string" ? range.trim().toLowerCase() : "";
+    const monthCount = RANGE_MONTHS[normalizedRange] || 6;
+    const rangeStart = new Date(now.getFullYear(), now.getMonth() - (monthCount - 1), 1);
+    const applyDateFilter = Boolean(RANGE_MONTHS[normalizedRange]);
+    const dateFilter = applyDateFilter ? { createdAt: { $gte: rangeStart } } : {};
 
     const [income, expenses, pendingCount, txCount, onChainCount, monthlyRaw] = await Promise.all([
       Transaction.aggregate([
-        { $match: { organization: orgObjectId, type: "income", status: "approved" } },
+        { $match: { organization: orgObjectId, type: "income", status: "approved", ...dateFilter } },
         { $group: { _id: null, total: { $sum: "$amount" } } },
       ]),
       Transaction.aggregate([
-        { $match: { organization: orgObjectId, type: "expense", status: "approved" } },
+        { $match: { organization: orgObjectId, type: "expense", status: "approved", ...dateFilter } },
         { $group: { _id: null, total: { $sum: "$amount" } } },
       ]),
       Transaction.countDocuments({ organization: orgId, status: "pending_approval" }),
-      Transaction.countDocuments({ organization: orgId, status: "approved" }),
-      Transaction.countDocuments({ organization: orgId, status: "approved", isRecordedOnChain: true }),
-      // Monthly grouped cash flow for the last 6 months
+      Transaction.countDocuments({ organization: orgId, status: "approved", ...dateFilter }),
+      Transaction.countDocuments({ organization: orgId, status: "approved", isRecordedOnChain: true, ...dateFilter }),
+      // Monthly grouped cash flow for the selected period (defaults to last 6 calendar months)
       Transaction.aggregate([
         {
           $match: {
             organization: orgObjectId,
             status: "approved",
-            createdAt: { $gte: sixMonthsAgo },
+            createdAt: { $gte: rangeStart },
           },
         },
         {
@@ -59,9 +76,9 @@ router.get("/summary", authenticate, requireRole(4), async (req, res) => {
     const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-    // Initialise the last 6 month slots
+    // Initialise month slots for the requested range
     const cashFlowMap = {};
-    for (let i = 5; i >= 0; i--) {
+    for (let i = monthCount - 1; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const key = `${d.getFullYear()}-${d.getMonth() + 1}`;
       cashFlowMap[key] = { month: MONTH_NAMES[d.getMonth()], income: 0, expense: 0 };
@@ -97,10 +114,15 @@ router.get("/by-category", authenticate, requireRole(4), async (req, res) => {
     const { orgId } = req.query;
     if (!orgId) return res.status(400).json({ error: "orgId required" });
 
+    const mongoose = require("mongoose");
+    if (!mongoose.Types.ObjectId.isValid(orgId)) {
+      return res.status(400).json({ error: "Invalid orgId" });
+    }
+
     const breakdown = await Transaction.aggregate([
       {
         $match: {
-          organization: require("mongoose").Types.ObjectId.createFromHexString(orgId),
+          organization: mongoose.Types.ObjectId.createFromHexString(orgId),
           type: "expense",
           status: "approved",
         },

@@ -2,9 +2,34 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { FileText, Download, BarChart3, Sparkles, BrainCircuit, AlertTriangle, TrendingUp, TrendingDown, Info, Loader2, FileCheck, CheckCircle2, Receipt, ExternalLink, X, ShieldCheck, Scale } from "lucide-react";
+import { useTheme } from "@/context/ThemeContext";
 import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  FileText,
+  Download,
+  BarChart3,
+  Sparkles,
+  BrainCircuit,
+  AlertTriangle,
+  TrendingUp,
+  TrendingDown,
+  Info,
+  Loader2,
+  FileCheck,
+  CheckCircle2,
+  Receipt,
+  ExternalLink,
+  X,
+  ShieldCheck,
+  Scale,
+} from "lucide-react";
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
 } from "recharts";
 import api from "@/lib/api";
 import { getSafeHref } from "@/lib/urlValidation";
@@ -16,7 +41,6 @@ import toast from "react-hot-toast";
 import DashboardSkeleton from "@/components/DashboardSkeleton";
 import axios from "axios";
 
-// ── Types ────────────────────────────────────────────────────────────────────
 interface ReportData {
   month: string;
   income: number;
@@ -149,14 +173,15 @@ function getLiquidationConfig(type?: string | null) {
 }
 
 const REPORT_RANGE_OPTIONS: CustomSelectOption[] = [
-  { value: "1month", label: "Last Month" },
-  { value: "3months", label: "Last 3 Months" },
-  { value: "6months", label: "Last 6 Months" },
-  { value: "1year", label: "Last Year" },
+  { value: "1month", label: "Last month" },
+  { value: "3months", label: "Last 3 months" },
+  { value: "6months", label: "Last 6 months" },
+  { value: "1year", label: "Last year" },
 ];
 
 export default function ReportsPage() {
   const { user, activeOrgId } = useAuth();
+  const { isDark } = useTheme();
   const userId = user?.id;
   const [monthlyData, setMonthlyData] = useState<ReportData[]>([]);
   const [summaryStats, setSummaryStats] = useState({
@@ -174,8 +199,7 @@ export default function ReportsPage() {
   const [orgType, setOrgType] = useState<string | null>(null);
   const [showLiquidationModal, setShowLiquidationModal] = useState(false);
   const [liquidationTxs, setLiquidationTxs] = useState<TransactionApiItem[]>([]);
-  
-  // AI Forecaster State
+
   const [aiForecast, setAiForecast] = useState<AiForecastData | null>(null);
   const [isFetchingForecast, setIsFetchingForecast] = useState(false);
 
@@ -184,26 +208,6 @@ export default function ReportsPage() {
 
     let isCancelled = false;
     const orgId = activeOrgId;
-
-    const cachedMonthly = readScopedCache<ReportData[]>("session", "reports_monthly", userId, orgId);
-    const cachedStats = readScopedCache<{
-      totalTxs: number;
-      totalIncome: number;
-      totalExpenses: number;
-      netBalance: number;
-    }>("session", "reports_stats", userId, orgId);
-    if (cachedMonthly) {
-      setMonthlyData(cachedMonthly);
-      setLoading(false);
-    } else {
-      setMonthlyData([]);
-      setLoading(true);
-    }
-    if (cachedStats) {
-      setSummaryStats(cachedStats);
-    } else {
-      setSummaryStats({ totalTxs: 0, totalIncome: 0, totalExpenses: 0, netBalance: 0 });
-    }
 
     const calculateStats = async (targetOrgId: string) => {
       try {
@@ -228,7 +232,7 @@ export default function ReportsPage() {
         if (!isCancelled) {
           setLiquidationTxs(txs);
           setSummaryStats(stats);
-          writeScopedCache("session", "reports_stats", userId, targetOrgId, stats);
+          writeScopedCache("session", `reports_stats_${range}`, userId, targetOrgId, stats);
         }
         return stats;
       } catch (err) {
@@ -246,36 +250,45 @@ export default function ReportsPage() {
       }
     };
 
-    const buildDeterministicForecast = (stats: { totalIncome: number; totalExpenses: number; netBalance: number }): AiForecastData => {
+    const buildDeterministicForecast = (stats: {
+      totalIncome: number;
+      totalExpenses: number;
+      netBalance: number;
+    }): AiForecastData => {
       const income = stats.totalIncome || 0;
       const expenses = stats.totalExpenses || 0;
-      const net = stats.netBalance ?? (income - expenses);
+      const net = stats.netBalance ?? income - expenses;
       const healthStatus: "good" | "warning" | "critical" =
         net >= 0 && expenses <= (income || 1)
           ? "good"
-          : expenses > (income * 1.25)
+          : expenses > income * 1.25
           ? "critical"
           : "warning";
 
       return {
-        forecast: income === 0 && expenses === 0
-          ? "Treasury ledger is currently initialized with no recorded cash disbursements for this cycle. As funding allocations and expenditures are logged, automated predictive intelligence will model runway and outflow velocity.\n\nInstitutional governance controls, multi-signature authorizations, and cryptographic audit proofs remain active across all organizational reserves."
-          : `Based on recorded transactions, total inflows stand at ₱${Math.round(income).toLocaleString()} against ₱${Math.round(expenses).toLocaleString()} in expenditures, yielding a net operating balance of ₱${Math.round(net).toLocaleString()}.\n\nSpending velocity is tracking within operational limits. Continuing to record verified vendor receipts will ensure streamlined university liquidation processing.`,
+        forecast:
+          income === 0 && expenses === 0
+            ? "Treasury ledger is currently initialized with no recorded cash disbursements for this cycle. As funding allocations and expenditures are logged, automated predictive intelligence will model runway and outflow velocity.\n\nInstitutional governance controls, multi-signature authorizations, and cryptographic audit proofs remain active across all organizational reserves."
+            : `Based on recorded transactions, total inflows stand at ₱${Math.round(income).toLocaleString()} against ₱${Math.round(expenses).toLocaleString()} in expenditures, yielding a net operating balance of ₱${Math.round(net).toLocaleString()}.\n\nSpending velocity is tracking within operational limits. Continuing to record verified vendor receipts will ensure streamlined institutional liquidation processing.`,
         insights: [
           expenses > income
             ? `Period expenditures exceed recorded inflows by ₱${Math.round(Math.abs(net)).toLocaleString()}. Review non-urgent operating outlays.`
             : `Operating cash flow remains positive (+₱${Math.round(net).toLocaleString()}), indicating a resilient treasury buffer.`,
           "Ensure all multi-signature approvals and cryptographic receipts are attached to pending disbursements before liquidation submission.",
-          "Treasury smart contracts are active on Polygon Amoy for real-time auditability and student transparency.",
+          "Treasury smart contracts are active on Polygon Amoy for real-time auditability and public transparency.",
         ],
         healthStatus,
       };
     };
 
-    const fetchAiForecast = async (latestStats?: { totalIncome: number; totalExpenses: number; netBalance: number }) => {
+    const fetchAiForecast = async (latestStats?: {
+      totalIncome: number;
+      totalExpenses: number;
+      netBalance: number;
+    }) => {
       setIsFetchingForecast(true);
       try {
-        const res = await api.get<AiForecastData>("/ai/forecast", { 
+        const res = await api.get<AiForecastData>("/ai/forecast", {
           params: { orgId },
           timeout: 6000,
         });
@@ -284,7 +297,10 @@ export default function ReportsPage() {
           return;
         }
       } catch (err) {
-        console.warn("[Reports] Remote AI forecast unavailable or timed out; generating instant deterministic analysis:", err);
+        console.warn(
+          "[Reports] Remote AI forecast unavailable or timed out; generating instant deterministic analysis:",
+          err
+        );
       } finally {
         if (!isCancelled) {
           setIsFetchingForecast(false);
@@ -292,17 +308,53 @@ export default function ReportsPage() {
       }
 
       if (!isCancelled) {
-        const stats = latestStats || { totalTxs: 0, totalIncome: 0, totalExpenses: 0, netBalance: 0 };
+        const stats = latestStats || {
+          totalTxs: 0,
+          totalIncome: 0,
+          totalExpenses: 0,
+          netBalance: 0,
+        };
         setAiForecast(buildDeterministicForecast(stats));
       }
     };
 
     const fetchReportData = async () => {
+      await Promise.resolve();
+      if (isCancelled) return;
+
+      const cachedMonthly = readScopedCache<ReportData[]>(
+        "session",
+        `reports_monthly_${range}`,
+        userId,
+        orgId
+      );
+      const cachedStats = readScopedCache<{
+        totalTxs: number;
+        totalIncome: number;
+        totalExpenses: number;
+        netBalance: number;
+      }>("session", `reports_stats_${range}`, userId, orgId);
+
+      if (cachedMonthly) {
+        setMonthlyData(cachedMonthly);
+        setLoading(false);
+      } else {
+        setMonthlyData([]);
+        setLoading(true);
+      }
+      if (cachedStats) {
+        setSummaryStats(cachedStats);
+      } else {
+        setSummaryStats({ totalTxs: 0, totalIncome: 0, totalExpenses: 0, netBalance: 0 });
+      }
+
       try {
         const [res, orgRes, txRes] = await Promise.all([
           api.get<ReportSummaryResponse>("/reports/summary", { params: { orgId, range } }),
           api.get<OrganizationResponse>(`/organizations/${orgId}`),
-          api.get<TransactionsApiResponse>("/transactions", { params: { orgId, limit: 1000, range } })
+          api.get<TransactionsApiResponse>("/transactions", {
+            params: { orgId, limit: 1000, range },
+          }),
         ]);
 
         if (isCancelled) return;
@@ -327,7 +379,7 @@ export default function ReportsPage() {
             balance: (m.income || 0) - (m.expense || 0),
           }));
           setMonthlyData(enriched);
-          writeScopedCache("session", "reports_monthly", userId, orgId, enriched);
+          writeScopedCache("session", `reports_monthly_${range}`, userId, orgId, enriched);
         } else {
           if (!isCancelled) setMonthlyData([]);
         }
@@ -341,7 +393,7 @@ export default function ReportsPage() {
             netBalance: (data.totalIncome ?? 0) - (data.totalExpenses ?? 0),
           };
           setSummaryStats(currentStats);
-          writeScopedCache("session", "reports_stats", userId, orgId, currentStats);
+          writeScopedCache("session", `reports_stats_${range}`, userId, orgId, currentStats);
         } else {
           currentStats = await calculateStats(orgId);
         }
@@ -361,7 +413,7 @@ export default function ReportsPage() {
       }
     };
 
-    fetchReportData();
+    void fetchReportData();
 
     return () => {
       isCancelled = true;
@@ -372,11 +424,22 @@ export default function ReportsPage() {
     if (!activeOrgId) return;
     setIsExporting(true);
     try {
+      const endDate = new Date();
+      const startDate = new Date(endDate);
+      if (range === "1month") startDate.setMonth(endDate.getMonth() - 1);
+      else if (range === "3months") startDate.setMonth(endDate.getMonth() - 3);
+      else if (range === "6months") startDate.setMonth(endDate.getMonth() - 6);
+      else if (range === "1year") startDate.setFullYear(endDate.getFullYear() - 1);
+
       const res = await api.get<ExportTransactionItem[]>("/reports/export", {
-        params: { orgId: activeOrgId },
+        params: {
+          orgId: activeOrgId,
+          startDate: startDate.toISOString(),
+          endDate: endDate.toISOString(),
+        },
       });
       const txs: ExportTransactionItem[] = res.data || [];
-      
+
       if (exportFormat === "pdf") {
         setPrintData(txs);
         setTimeout(() => {
@@ -386,7 +449,15 @@ export default function ReportsPage() {
         return;
       }
 
-      const headers = ["Date", "Description", "Type", "Amount (Php)", "Status", "Category", "Submitted By"];
+      const headers = [
+        "Date",
+        "Description",
+        "Type",
+        "Amount (Php)",
+        "Status",
+        "Category",
+        "Submitted By",
+      ];
       const rows = txs.map((t) => [
         new Date(t.createdAt).toLocaleDateString(),
         t.description,
@@ -394,7 +465,7 @@ export default function ReportsPage() {
         t.amount.toLocaleString(),
         t.status.toUpperCase(),
         t.category || "General",
-        t.submittedBy?.displayName || "Unknown"
+        t.submittedBy?.displayName || "Unknown",
       ]);
 
       exportToCSV(headers, rows, "Financial_Report");
@@ -430,33 +501,41 @@ export default function ReportsPage() {
   };
 
   const memberships = (user?.memberships || []) as UserMembership[];
-  const userRoleInOrg = memberships.find((m) => {
-    const orgId = typeof m.organization === "string" ? m.organization : m.organization?._id;
-    return orgId === activeOrgId;
-  })?.roleLevel || 4;
+  const userRoleInOrg =
+    memberships.find((m) => {
+      const orgId = typeof m.organization === "string" ? m.organization : m.organization?._id;
+      return orgId === activeOrgId;
+    })?.roleLevel || 4;
   const canManageReports = user?.isSuperAdmin || userRoleInOrg <= 2;
 
   if (loading) {
     return <DashboardSkeleton />;
   }
 
+  const gridStroke = isDark ? "rgba(255,255,255,0.08)" : "rgba(11,11,12,0.08)";
+  const axisColor = isDark ? "#8b8f8f" : "#6a6e6e";
+  const incomeStroke = isDark ? "#9efc65" : "#15803d";
+  const expenseStroke = isDark ? "#f87171" : "#dc2626";
+  const balanceStroke = isDark ? "#fde589" : "#122020";
+
   return (
-    <div className="p-4 md:p-8 pb-20 animate-fade-in max-w-7xl mx-auto space-y-6">
+    <div className="pb-16 animate-fade-in space-y-6">
       {/* ── Page Header ── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-300 bg-zinc-800 border border-zinc-700 px-2 py-0.5 rounded-full">
-              Financial Intelligence
+          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+            <span className="text-[11px] font-mono font-semibold text-[#9efc65] bg-[#122020] px-2.5 py-0.5 rounded-full">
+              Financial intelligence
             </span>
-            <span className="text-[11px] text-zinc-500">Real-Time Inflow / Outflow Analytics</span>
+            <span className="text-xs text-[var(--color-text-muted)]">
+              Real-time inflow &amp; outflow analytics
+            </span>
           </div>
-          <h1 className="text-xl md:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-            <BarChart3 className="w-6 h-6 text-zinc-300" />
-            Financial Reports
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[var(--color-text)]">
+            Financial reports
           </h1>
-          <p className="text-xs md:text-sm text-zinc-400 mt-1 max-w-2xl">
-            {orgType === "student_org" 
+          <p className="text-xs sm:text-sm text-[var(--color-text-muted)] mt-1 max-w-2xl">
+            {orgType === "student_org"
               ? "Institutional cash flow monitoring, AI treasury forecasts, and university liquidation statements."
               : "Comprehensive cash flow monitoring, AI treasury forecasts, and verified ledger statements."}
           </p>
@@ -464,148 +543,175 @@ export default function ReportsPage() {
 
         {/* Actions & Range Select */}
         <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start md:self-auto">
-          <div className="w-36 sm:w-40">
+          <div className="w-40">
             <CustomSelect
               size="sm"
               value={range}
               onChange={(val) => setRange(val)}
               options={REPORT_RANGE_OPTIONS}
-              buttonClassName="!py-1.5 !px-3 font-medium text-xs bg-zinc-900 border-zinc-800 hover:border-zinc-700"
-              menuClassName="w-36 sm:w-40 right-0 left-auto"
+              menuClassName="w-40 right-0 left-auto"
             />
           </div>
 
           {canManageReports && (
             <div className="flex items-center gap-2">
-              <button 
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
-                onClick={() => handleExport("csv")} 
+              <button
+                type="button"
+                className="ot-btn-secondary"
+                onClick={() => handleExport("csv")}
                 disabled={isExporting}
               >
-                <Download className="w-3.5 h-3.5 text-zinc-400" /> CSV
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>CSV</span>
               </button>
-              <button 
-                className="btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
-                onClick={() => handleExport("pdf")} 
+              <button
+                type="button"
+                className="ot-btn-primary"
+                onClick={() => handleExport("pdf")}
                 disabled={isExporting}
               >
-                <FileText className="w-3.5 h-3.5" /> PDF Statement
+                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>PDF statement</span>
               </button>
             </div>
           )}
         </div>
       </div>
 
-      {/* ── Dynamic Liquidation Banner tailored to Organization Type ── */}
-      {canManageReports && (() => {
-        const liqConfig = getLiquidationConfig(orgType);
-        return (
-          <div className="p-4.5 rounded-xl bg-[#121215] border border-zinc-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-white">
-                  {liqConfig.title}
-                </span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider border ${
-                  liquidationStatus === "approved" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" :
-                  liquidationStatus === "pending" ? "bg-amber-500/10 text-amber-400 border-amber-500/20" :
-                  "bg-zinc-800 text-zinc-400 border-zinc-700"
-                }`}>
-                  {liquidationStatus.toUpperCase() || "NONE"}
-                </span>
+      {/* ── Dynamic Liquidation Banner ── */}
+      {canManageReports &&
+        (() => {
+          const liqConfig = getLiquidationConfig(orgType);
+          return (
+            <div className="ot-card p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-display text-sm font-semibold text-[var(--color-text)]">
+                    {liqConfig.title}
+                  </span>
+                  <span
+                    className={`ot-badge uppercase font-mono ${
+                      liquidationStatus === "approved"
+                        ? "ot-badge-approved"
+                        : liquidationStatus === "pending"
+                        ? "ot-badge-pending"
+                        : "bg-[var(--color-surface)] text-[var(--color-text-muted)] border border-[var(--color-border)]"
+                    }`}
+                  >
+                    {liquidationStatus || "none"}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--color-text-muted)] max-w-xl leading-relaxed">
+                  {liqConfig.desc}
+                </p>
               </div>
-              <p className="text-xs text-zinc-400 max-w-xl">
-                {liqConfig.desc}
-              </p>
-            </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
-              <button
-                onClick={() => setShowLiquidationModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white text-xs font-semibold transition-all cursor-pointer"
-              >
-                <FileCheck className="w-3.5 h-3.5 text-zinc-300" />
-                Audit Breakdown
-              </button>
-
-              {liquidationStatus !== "pending" && liquidationStatus !== "approved" && (
-                <button 
-                  onClick={handleSubmitLiquidation}
-                  disabled={isSubmittingLiquidation}
-                  className="btn-primary px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setShowLiquidationModal(true)}
+                  className="ot-btn-secondary"
                 >
-                  {isSubmittingLiquidation ? "Submitting..." : "Submit Liquidation"}
+                  <FileCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Audit breakdown</span>
                 </button>
-              )}
-            </div>
-          </div>
-        );
-      })()}
 
-      {/* ── AI Financial Advisor Widget ── */}
+                {liquidationStatus !== "pending" && liquidationStatus !== "approved" && (
+                  <button
+                    type="button"
+                    onClick={handleSubmitLiquidation}
+                    disabled={isSubmittingLiquidation}
+                    className="ot-btn-primary"
+                  >
+                    {isSubmittingLiquidation ? "Submitting..." : "Submit liquidation"}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+      {/* ── AI Financial Advisor Widget (Dark Forest Anchor Header) ── */}
       {isFetchingForecast ? (
-        <div className="p-6 rounded-xl bg-[#121215] border border-zinc-800 flex flex-col items-center justify-center min-h-[120px]">
-          <Loader2 className="w-5 h-5 text-zinc-400 animate-spin mb-2" />
-          <p className="text-xs font-medium text-zinc-400">Generating AI budgetary forecast...</p>
+        <div className="ot-card p-8 flex flex-col items-center justify-center min-h-[120px]">
+          <Loader2
+            className="w-5 h-5 text-[var(--color-text-muted)] animate-spin mb-2"
+            aria-hidden="true"
+          />
+          <p className="text-xs font-medium text-[var(--color-text-muted)]">
+            Generating AI budgetary forecast...
+          </p>
         </div>
       ) : aiForecast ? (
-        <div className="rounded-xl border border-zinc-800 bg-[#121215] overflow-hidden shadow-xs">
-          {/* Header */}
-          <div className="p-4 flex items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-900/60">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-300 shrink-0">
-                <BrainCircuit className="w-4 h-4" />
+        <div className="ot-card overflow-hidden">
+          <div className="p-5 flex flex-wrap items-center justify-between gap-3 bg-[#122020] text-white">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#9efc65] text-[#0b0b0c] flex items-center justify-center shrink-0">
+                <BrainCircuit className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
-                <h3 className="text-xs font-semibold text-white flex items-center gap-1.5 uppercase tracking-wider">
-                  AI Financial Advisor <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
-                </h3>
-                <p className="text-[11px] text-zinc-400">
+                <h2 className="font-display text-sm sm:text-base font-semibold text-white flex items-center gap-1.5">
+                  <span>AI Financial Advisor</span>
+                  <Sparkles className="w-3.5 h-3.5 text-[#9efc65]" aria-hidden="true" />
+                </h2>
+                <p className="text-xs text-white/65">
                   Predictive treasury analysis synthesized from historical ledger velocity
                 </p>
               </div>
             </div>
 
-            {/* Status Badge */}
-            <div>
-              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider flex items-center gap-1.5 border ${
-                aiForecast.healthStatus === "good" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" :
-                aiForecast.healthStatus === "warning" ? "bg-amber-500/10 text-amber-400 border-amber-500/20" :
-                "bg-rose-500/10 text-rose-400 border-rose-500/20"
-              }`}>
-                {aiForecast.healthStatus === "good" && <TrendingUp className="w-3 h-3" />}
-                {aiForecast.healthStatus === "warning" && <AlertTriangle className="w-3 h-3" />}
-                {aiForecast.healthStatus === "critical" && <TrendingDown className="w-3 h-3" />}
-                Status: {aiForecast.healthStatus}
-              </span>
-            </div>
+            <span
+              className={`ot-badge capitalize font-mono ${
+                aiForecast.healthStatus === "good"
+                  ? "bg-[#9efc65] text-[#0b0b0c]"
+                  : aiForecast.healthStatus === "warning"
+                  ? "bg-[#fde589] text-[#0b0b0c]"
+                  : "bg-rose-500 text-white"
+              }`}
+            >
+              {aiForecast.healthStatus === "good" && (
+                <TrendingUp className="w-3 h-3" aria-hidden="true" />
+              )}
+              {aiForecast.healthStatus === "warning" && (
+                <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+              )}
+              {aiForecast.healthStatus === "critical" && (
+                <TrendingDown className="w-3 h-3" aria-hidden="true" />
+              )}
+              <span>Status: {aiForecast.healthStatus}</span>
+            </span>
           </div>
-          
-          {/* Body */}
-          <div className="p-4 md:p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Forecast Paragraphs */}
+
+          <div className="p-5 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
-              <h4 className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                <Info className="w-3.5 h-3.5" /> Executive Forecast
-              </h4>
-              <div className="space-y-2">
+              <h3 className="text-xs font-display font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5" aria-hidden="true" /> Executive forecast
+              </h3>
+              <div className="space-y-2.5">
                 {aiForecast.forecast.split("\n\n").map((para: string, idx: number) => (
-                  <p key={idx} className="text-xs text-zinc-300 leading-relaxed bg-zinc-900 p-3 rounded-lg border border-zinc-800">
+                  <p
+                    key={idx}
+                    className="text-xs sm:text-sm text-[var(--color-text)] leading-relaxed bg-[var(--color-surface)] p-3.5 rounded-2xl border border-[var(--color-border)]"
+                  >
                     {para}
                   </p>
                 ))}
               </div>
             </div>
-            
-            {/* Insights List */}
+
             <div>
-              <h4 className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-zinc-400" /> Actionable Recommendations
-              </h4>
-              <ul className="space-y-2">
+              <h3 className="text-xs font-display font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Actionable recommendations
+              </h3>
+              <ul className="space-y-2.5">
                 {aiForecast.insights?.map((insight: string, idx: number) => (
-                  <li key={idx} className="bg-zinc-900 p-3 rounded-lg border border-zinc-800 text-xs text-zinc-300 flex gap-2.5 items-start">
-                    <span className="font-mono font-semibold text-zinc-400 shrink-0">{idx + 1}.</span>
+                  <li
+                    key={idx}
+                    className="bg-[var(--color-surface)] p-3.5 rounded-2xl border border-[var(--color-border)] text-xs sm:text-sm text-[var(--color-text)] flex gap-3 items-start"
+                  >
+                    <span className="w-5 h-5 rounded-full bg-[#122020] text-[#9efc65] font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      {idx + 1}
+                    </span>
                     <span className="leading-relaxed">{insight}</span>
                   </li>
                 ))}
@@ -615,327 +721,98 @@ export default function ReportsPage() {
         </div>
       ) : null}
 
-      {/* ── Summary KPI Cards ── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-[#121215] border border-zinc-800 hover:border-zinc-700 p-4 rounded-xl transition-all shadow-xs">
-          <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">Total Transactions</p>
-          <h3 className="text-xl md:text-2xl font-bold text-white font-mono">{summaryStats.totalTxs}</h3>
-          <p className="text-[10px] text-zinc-500 mt-1">Recorded in period</p>
+      {/* ── 4 Summary Bento KPI Cards ── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="ot-card p-5">
+          <p className="text-xs font-medium text-[var(--color-text-muted)] mb-1.5">
+            Total transactions
+          </p>
+          <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--color-text)] font-mono tabular-nums">
+            {summaryStats.totalTxs}
+          </h3>
+          <p className="text-[11px] text-[var(--color-text-muted)] mt-1">Recorded in period</p>
         </div>
 
-        <div className="bg-[#121215] border border-zinc-800 hover:border-zinc-700 p-4 rounded-xl transition-all shadow-xs">
-          <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">Total Inflow (Income)</p>
-          <h3 className="text-xl md:text-2xl font-bold text-emerald-400 font-mono">₱{Math.round(summaryStats.totalIncome).toLocaleString()}</h3>
-          <p className="text-[10px] text-emerald-400/80 mt-1 flex items-center gap-1">
-            <TrendingUp className="w-3 h-3" /> Confirmed inflows
+        <div className="ot-card p-5">
+          <p className="text-xs font-medium text-[var(--color-text-muted)] mb-1.5">
+            Total inflow
+          </p>
+          <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#15803d] dark:text-[#9efc65] font-mono tabular-nums">
+            ₱{Math.round(summaryStats.totalIncome).toLocaleString()}
+          </h3>
+          <p className="text-[11px] text-[#15803d] dark:text-[#9efc65] mt-1 inline-flex items-center gap-1 font-medium">
+            <TrendingUp className="w-3 h-3" aria-hidden="true" /> Confirmed inflows
           </p>
         </div>
 
-        <div className="bg-[#121215] border border-zinc-800 hover:border-zinc-700 p-4 rounded-xl transition-all shadow-xs">
-          <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">Total Outflow (Expenses)</p>
-          <h3 className="text-xl md:text-2xl font-bold text-rose-400 font-mono">₱{Math.round(summaryStats.totalExpenses).toLocaleString()}</h3>
-          <p className="text-[10px] text-rose-400/80 mt-1 flex items-center gap-1">
-            <TrendingDown className="w-3 h-3" /> Disbursed funds
+        <div className="ot-card p-5">
+          <p className="text-xs font-medium text-[var(--color-text-muted)] mb-1.5">
+            Total outflow
+          </p>
+          <h3 className="font-display text-2xl sm:text-3xl font-semibold text-rose-600 dark:text-rose-400 font-mono tabular-nums">
+            ₱{Math.round(summaryStats.totalExpenses).toLocaleString()}
+          </h3>
+          <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1 inline-flex items-center gap-1 font-medium">
+            <TrendingDown className="w-3 h-3" aria-hidden="true" /> Disbursed funds
           </p>
         </div>
 
-        <div className="bg-[#121215] border border-zinc-800 hover:border-zinc-700 p-4 rounded-xl transition-all shadow-xs">
-          <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">Net Period Balance</p>
-          <h3 className={`text-xl md:text-2xl font-bold font-mono ${
-            summaryStats.netBalance >= 0 ? "text-white" : "text-rose-400"
-          }`}>
+        <div className="ot-anchor-dark ot-dot-matrix p-5">
+          <p className="text-xs font-medium text-white/70 mb-1.5">Net period balance</p>
+          <h3
+            className={`font-display text-2xl sm:text-3xl font-semibold font-mono tabular-nums ${
+              summaryStats.netBalance >= 0 ? "text-[#9efc65]" : "text-rose-300"
+            }`}
+          >
             ₱{Math.round(summaryStats.netBalance).toLocaleString()}
           </h3>
-          <p className="text-[10px] text-zinc-500 mt-1">
-            {summaryStats.netBalance > 0 ? "Operating Surplus" : summaryStats.netBalance < 0 ? "Operating Deficit" : "Neutral Position"}
+          <p className="text-[11px] text-white/60 mt-1">
+            {summaryStats.netBalance > 0
+              ? "Operating surplus"
+              : summaryStats.netBalance < 0
+              ? "Operating deficit"
+              : "Neutral position"}
           </p>
         </div>
       </div>
 
-      {/* ── Liquidation Breakdown & Audit Modal ── */}
-      {showLiquidationModal && (
-        <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-black/80 backdrop-blur-xs animate-fade-in overflow-y-auto">
-            <div className="relative w-full max-w-4xl max-h-[90vh] bg-[#0c0c0e] border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto">
-              
-              {/* Modal Header */}
-              <div className="p-5 md:p-6 border-b border-zinc-800 flex items-start justify-between gap-4 bg-[#121215]">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-300 bg-zinc-800 border border-zinc-700 px-2 py-0.5 rounded-full">
-                      Audit & Reconciliation
-                    </span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider border ${
-                      liquidationStatus === "approved" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" :
-                      liquidationStatus === "pending" ? "bg-amber-500/10 text-amber-400 border-amber-500/20" :
-                      "bg-zinc-800 text-zinc-400 border-zinc-700"
-                    }`}>
-                      {liquidationStatus.toUpperCase() || "NONE"}
-                    </span>
-                  </div>
-                  <h2 className="text-lg md:text-xl font-bold text-white tracking-tight flex items-center gap-2">
-                    <FileCheck className="w-5 h-5 text-zinc-300" />
-                    {getLiquidationConfig(orgType).title} Statement
-                  </h2>
-                  <p className="text-xs text-zinc-400">
-                    Cryptographic ledger reconciliation of authorized disbursements, attached receipts, and remaining variance.
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => setShowLiquidationModal(false)}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Modal Body */}
-              <div className="p-5 md:p-6 overflow-y-auto space-y-6 flex-1">
-                {/* 3-Column Reconciliation Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                  <div className="bg-[#121215] border border-zinc-800 p-4 rounded-xl">
-                    <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                      <TrendingUp className="w-3.5 h-3.5 text-emerald-400" /> Total Inflows / Disbursed
-                    </p>
-                    <h3 className="text-xl font-bold text-emerald-400 font-mono">
-                      ₱{Math.round(summaryStats.totalIncome).toLocaleString()}
-                    </h3>
-                    <p className="text-[10px] text-zinc-500 mt-1">Starting allocation for period</p>
-                  </div>
-
-                  <div className="bg-[#121215] border border-zinc-800 p-4 rounded-xl">
-                    <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                      <TrendingDown className="w-3.5 h-3.5 text-rose-400" /> Total Verified Outflows
-                    </p>
-                    <h3 className="text-xl font-bold text-rose-400 font-mono">
-                      ₱{Math.round(summaryStats.totalExpenses).toLocaleString()}
-                    </h3>
-                    <p className="text-[10px] text-zinc-500 mt-1">Disbursed with receipts/vouchers</p>
-                  </div>
-
-                  <div className="bg-[#121215] border border-zinc-800 p-4 rounded-xl">
-                    <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                      <Scale className="w-3.5 h-3.5 text-zinc-300" /> Liquidation Net Variance
-                    </p>
-                    <h3 className={`text-xl font-bold font-mono ${
-                      summaryStats.netBalance >= 0 ? "text-emerald-400" : "text-amber-400"
-                    }`}>
-                      {summaryStats.netBalance >= 0 ? "+" : ""}₱{Math.round(summaryStats.netBalance).toLocaleString()}
-                    </h3>
-                    <p className="text-[10px] text-zinc-400 mt-1">
-                      {summaryStats.netBalance > 0 
-                        ? "Unspent Surplus (Ready for Treasury Roll-Over)" 
-                        : summaryStats.netBalance < 0 
-                        ? "Reimbursable Advance (Out-of-Pocket)" 
-                        : "100% Balanced Liquidation"}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Receipt Compliance Card */}
-                {(() => {
-                  const expenseTxs = liquidationTxs.filter(t => t.type === "expense");
-                  const withReceiptCount = expenseTxs.filter(t => t.documentUrl || t.status === "approved").length;
-                  const complianceRate = expenseTxs.length > 0 ? Math.round((withReceiptCount / expenseTxs.length) * 100) : 100;
-                  return (
-                    <div className="p-4 rounded-xl bg-zinc-900/60 border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <Receipt className="w-4 h-4 text-zinc-300" />
-                          <h4 className="text-xs font-semibold text-white uppercase tracking-wider">
-                            Receipt & Voucher Compliance
-                          </h4>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                            {complianceRate}% Compliant
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-400">
-                          {withReceiptCount} of {expenseTxs.length || 0} disbursements have verified digital vouchers, Pinata IPFS receipts, or on-chain approvals.
-                        </p>
-                      </div>
-
-                      <div className="w-full sm:w-48 bg-zinc-800 h-2 rounded-full overflow-hidden shrink-0">
-                        <div 
-                          className="bg-emerald-500 h-full rounded-full transition-all duration-500" 
-                          style={{ width: `${complianceRate}%` }} 
-                        />
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Expense Schedule Table */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-zinc-400" />
-                      Audited Expense Schedule ({liquidationTxs.filter(t => t.type === 'expense').length} items)
-                    </h4>
-                    <span className="text-[11px] text-zinc-500">Polygon Amoy Cryptographic Ledger</span>
-                  </div>
-
-                  <div className="border border-zinc-800 rounded-xl overflow-hidden bg-[#121215]">
-                    <div className="overflow-x-auto max-h-60">
-                      <table className="w-full text-left text-xs text-zinc-300">
-                        <thead className="bg-zinc-900/80 text-[10px] uppercase font-semibold text-zinc-400 tracking-wider sticky top-0 border-b border-zinc-800">
-                          <tr>
-                            <th className="py-2.5 px-3">Date</th>
-                            <th className="py-2.5 px-3">Description</th>
-                            <th className="py-2.5 px-3">Category</th>
-                            <th className="py-2.5 px-3 text-right">Amount</th>
-                            <th className="py-2.5 px-3 text-center">Receipt Proof</th>
-                            <th className="py-2.5 px-3 text-right">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-800/60 font-sans">
-                          {liquidationTxs.filter(t => t.type === "expense").length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="py-8 text-center text-zinc-500 text-xs">
-                                No expense transactions recorded for this liquidation cycle.
-                              </td>
-                            </tr>
-                          ) : (
-                            liquidationTxs.filter(t => t.type === "expense").slice(0, 50).map((tx) => (
-                              <tr key={tx._id} className="hover:bg-zinc-900/40 transition-colors">
-                                <td className="py-2.5 px-3 text-zinc-400 text-[11px] whitespace-nowrap">
-                                  {tx.createdAt ? new Date(tx.createdAt).toLocaleDateString() : "N/A"}
-                                </td>
-                                <td className="py-2.5 px-3 font-medium text-white max-w-[200px] truncate">
-                                  {tx.description}
-                                </td>
-                                <td className="py-2.5 px-3 text-zinc-400 text-[11px] capitalize whitespace-nowrap">
-                                  {tx.category || "General"}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono text-rose-400 font-semibold whitespace-nowrap">
-                                  ₱{Math.round(tx.amount).toLocaleString()}
-                                </td>
-                                <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                  {(() => {
-                                    const safeDocHref = getSafeHref(tx.documentUrl);
-                                    return safeDocHref ? (
-                                      <a
-                                        href={safeDocHref}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 text-[10px] text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 px-2 py-0.5 rounded border border-zinc-700 transition-colors"
-                                      >
-                                        IPFS <ExternalLink className="w-2.5 h-2.5" />
-                                      </a>
-                                    ) : (
-                                      <span className="text-[10px] text-zinc-500">Ledger Entry</span>
-                                    );
-                                  })()}
-                                </td>
-                                <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                  <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                                    Approved
-                                  </span>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Multi-Signature Governance Defense Sign-Off */}
-                <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <h4 className="text-xs font-semibold text-white uppercase tracking-wider">
-                      Multi-Sig Governance & Panel Sign-Off
-                    </h4>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div className="bg-zinc-900/80 p-2.5 rounded-lg border border-zinc-800">
-                      <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">1. Disbursing Officer</p>
-                      <p className="text-white text-xs font-medium mt-0.5">{user?.displayName || "Organization Treasurer"}</p>
-                      <p className="text-[10px] text-emerald-400 mt-1 flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> Ledger Reconciled
-                      </p>
-                    </div>
-
-                    <div className="bg-zinc-900/80 p-2.5 rounded-lg border border-zinc-800">
-                      <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">2. Multi-Sig Approvers</p>
-                      <p className="text-white text-xs font-medium mt-0.5">Role Level 1 & 2 Signatories</p>
-                      <p className="text-[10px] text-emerald-400 mt-1 flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> Verified On-Chain
-                      </p>
-                    </div>
-
-                    <div className="bg-zinc-900/80 p-2.5 rounded-lg border border-zinc-800">
-                      <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">3. Audit / Panel Clearance</p>
-                      <p className="text-white text-xs font-medium mt-0.5">
-                        {orgType === "student_org" ? "Cor Jesu College Finance" : "SuperAdmin / Auditor Board"}
-                      </p>
-                      <p className={`text-[10px] mt-1 flex items-center gap-1 ${
-                        liquidationStatus === "approved" ? "text-emerald-400" :
-                        liquidationStatus === "pending" ? "text-amber-400" : "text-zinc-500"
-                      }`}>
-                        <CheckCircle2 className="w-3 h-3" />
-                        {liquidationStatus === "approved" ? "Cleared & Replenished" :
-                         liquidationStatus === "pending" ? "Pending Review" : "Ready for Submission"}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Modal Footer */}
-              <div className="p-4 md:p-5 border-t border-zinc-800 bg-[#121215] flex flex-wrap items-center justify-between gap-3">
-                <button
-                  onClick={() => handleExport("pdf")}
-                  disabled={isExporting}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white text-xs font-semibold transition-all cursor-pointer"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  Print Official Statement (PDF)
-                </button>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setShowLiquidationModal(false)}
-                    className="px-3.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white text-xs font-semibold transition-all cursor-pointer"
-                  >
-                    Close
-                  </button>
-
-                  {liquidationStatus !== "pending" && liquidationStatus !== "approved" && (
-                    <button
-                      onClick={() => {
-                        handleSubmitLiquidation();
-                        setShowLiquidationModal(false);
-                      }}
-                      disabled={isSubmittingLiquidation}
-                      className="btn-primary px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
-                    >
-                      {isSubmittingLiquidation ? "Submitting..." : "Submit Liquidation"}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-            </div>
-          </div>
-        </Portal>
-      )}
-
-      {/* ── Area Chart ── */}
-      <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 shadow-xs">
-        <div className="flex flex-col md:flex-row md:items-center justify-between mb-5 gap-3 border-b border-zinc-800 pb-3.5">
+      {/* ── Monthly Cash Velocity Area Chart ── */}
+      <div className="ot-card p-5 sm:p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between mb-5 gap-3 pb-4 border-b border-[var(--color-border)]">
           <div>
-            <h3 className="text-xs font-semibold text-white flex items-center gap-2 uppercase tracking-wider">
-              <BarChart3 className="w-4 h-4 text-zinc-300" /> Monthly Cash Velocity
+            <h3 className="font-display text-base font-semibold text-[var(--color-text)] flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-[var(--color-text-muted)]" aria-hidden="true" />
+              <span>Monthly cash velocity</span>
             </h3>
-            <p className="text-[11px] text-zinc-400 mt-0.5">Historical breakdown of monthly receipts versus verified expenditures</p>
+            <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+              Historical breakdown of monthly receipts versus verified expenditures
+            </p>
           </div>
-          <div className="flex items-center gap-3 text-xs text-zinc-400">
-            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> Income</span>
-            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> Expenses</span>
-            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-zinc-300 inline-block" /> Net Position</span>
+          <div className="flex items-center gap-4 text-xs text-[var(--color-text-muted)] font-medium">
+            <span className="flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-full inline-block"
+                style={{ backgroundColor: incomeStroke }}
+                aria-hidden="true"
+              />
+              Income
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-full inline-block"
+                style={{ backgroundColor: expenseStroke }}
+                aria-hidden="true"
+              />
+              Expenses
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-full inline-block"
+                style={{ backgroundColor: balanceStroke }}
+                aria-hidden="true"
+              />
+              Net position
+            </span>
           </div>
         </div>
 
@@ -944,154 +821,208 @@ export default function ReportsPage() {
             <AreaChart data={monthlyData} margin={{ left: 0, right: 10, top: 4, bottom: 0 }}>
               <defs>
                 <linearGradient id="incGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#10B981" stopOpacity={0.25} />
-                  <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#9efc65" stopOpacity={0.35} />
+                  <stop offset="95%" stopColor="#9efc65" stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="expGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#F43F5E" stopOpacity={0.2} />
-                  <stop offset="95%" stopColor="#F43F5E" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#f87171" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#f87171" stopOpacity={0} />
                 </linearGradient>
                 <linearGradient id="balGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#d4d4d8" stopOpacity={0.2} />
-                  <stop offset="95%" stopColor="#d4d4d8" stopOpacity={0} />
+                  <stop offset="5%" stopColor="#fde589" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#fde589" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
-              <XAxis dataKey="month" stroke="#71717a" fontSize={11} tickLine={false} axisLine={false} />
-              <YAxis 
-                stroke="#71717a" 
-                fontSize={11} 
-                tickLine={false} 
-                axisLine={false} 
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+              <XAxis
+                dataKey="month"
+                stroke={axisColor}
+                fontSize={11}
+                tickLine={false}
+                axisLine={false}
+              />
+              <YAxis
+                stroke={axisColor}
+                fontSize={11}
+                tickLine={false}
+                axisLine={false}
                 width={50}
-                tickFormatter={(v) => `₱${v >= 1000 ? `${v / 1000}k` : v}`} 
+                tickFormatter={(v) => `₱${v >= 1000 ? `${v / 1000}k` : v}`}
               />
               <Tooltip
-                contentStyle={{ 
-                  background: "#121215", 
-                  border: "1px solid #27272a", 
-                  borderRadius: "8px", 
+                contentStyle={{
+                  background: "#122020",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  borderRadius: "14px",
                   color: "#ffffff",
                   fontSize: "12px",
-                  boxShadow: "0 4px 16px rgba(0,0,0,0.4)"
+                  boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
                 }}
                 formatter={(v: unknown) => `₱${Number(v ?? 0).toLocaleString()}`}
               />
-              <Area type="monotone" dataKey="income"  stroke="#10B981" strokeWidth={1.5} fill="url(#incGrad)" dot={false} />
-              <Area type="monotone" dataKey="expense" stroke="#F43F5E" strokeWidth={1.5} fill="url(#expGrad)" dot={false} />
-              <Area type="monotone" dataKey="balance" stroke="#d4d4d8" strokeWidth={1.5} fill="url(#balGrad)" dot={false} />
+              <Area
+                type="monotone"
+                dataKey="income"
+                stroke={incomeStroke}
+                strokeWidth={2}
+                fill="url(#incGrad)"
+                dot={false}
+              />
+              <Area
+                type="monotone"
+                dataKey="expense"
+                stroke={expenseStroke}
+                strokeWidth={2}
+                fill="url(#expGrad)"
+                dot={false}
+              />
+              <Area
+                type="monotone"
+                dataKey="balance"
+                stroke={balanceStroke}
+                strokeWidth={2}
+                fill="url(#balGrad)"
+                dot={false}
+              />
             </AreaChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      {/* ── Liquidation Breakdown & Audit Modal ── */}
+      {/* ── Liquidation Breakdown & Audit Modal (Single Deduplicated Instance) ── */}
       {showLiquidationModal && (
         <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-black/80 backdrop-blur-xs animate-fade-in overflow-y-auto">
-            <div className="relative w-full max-w-4xl max-h-[90vh] bg-[#0c0c0e] border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto">
-              
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 ot-modal-backdrop animate-fade-in overflow-y-auto"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowLiquidationModal(false);
+            }}
+          >
+            <div className="relative w-full max-w-4xl max-h-[90vh] ot-modal-card flex flex-col overflow-hidden my-auto">
               {/* Modal Header */}
-              <div className="p-5 md:p-6 border-b border-zinc-800 flex items-start justify-between gap-4 bg-[#121215]">
+              <div className="p-5 sm:p-6 border-b border-[var(--color-border)] flex items-start justify-between gap-4 bg-[#122020] text-white">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-300 bg-zinc-800 border border-zinc-700 px-2 py-0.5 rounded-full">
-                      Audit & Reconciliation
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-[#9efc65] bg-white/10 px-2.5 py-0.5 rounded-full">
+                      Audit &amp; Reconciliation
                     </span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider border ${
-                      liquidationStatus === "approved" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" :
-                      liquidationStatus === "pending" ? "bg-amber-500/10 text-amber-400 border-amber-500/20" :
-                      "bg-zinc-800 text-zinc-400 border-zinc-700"
-                    }`}>
-                      {liquidationStatus.toUpperCase() || "NONE"}
+                    <span
+                      className={`ot-badge uppercase font-mono ${
+                        liquidationStatus === "approved"
+                          ? "bg-[#9efc65] text-[#0b0b0c]"
+                          : liquidationStatus === "pending"
+                          ? "bg-[#fde589] text-[#0b0b0c]"
+                          : "bg-white/10 text-white/80"
+                      }`}
+                    >
+                      {liquidationStatus || "none"}
                     </span>
                   </div>
-                  <h2 className="text-lg md:text-xl font-bold text-white tracking-tight flex items-center gap-2">
-                    <FileCheck className="w-5 h-5 text-zinc-300" />
-                    {getLiquidationConfig(orgType).title} Statement
+                  <h2 className="font-display text-lg sm:text-xl font-semibold text-white flex items-center gap-2">
+                    <FileCheck className="w-5 h-5 text-[#9efc65]" aria-hidden="true" />
+                    <span>{getLiquidationConfig(orgType).title} Statement</span>
                   </h2>
-                  <p className="text-xs text-zinc-400">
+                  <p className="text-xs text-white/70">
                     Cryptographic ledger reconciliation of authorized disbursements, attached receipts, and remaining variance.
                   </p>
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => setShowLiquidationModal(false)}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                  aria-label="Close audit breakdown modal"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
               {/* Modal Body */}
-              <div className="p-5 md:p-6 overflow-y-auto space-y-6 flex-1">
-                {/* 3-Column Reconciliation Cards */}
+              <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                  <div className="bg-[#121215] border border-zinc-800 p-4 rounded-xl">
-                    <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                      <TrendingUp className="w-3.5 h-3.5 text-emerald-400" /> Total Inflows / Disbursed
+                  <div className="p-4 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)]">
+                    <p className="text-xs font-medium text-[var(--color-text-muted)] mb-1 flex items-center gap-1.5">
+                      <TrendingUp
+                        className="w-3.5 h-3.5 text-[#15803d] dark:text-[#9efc65]"
+                        aria-hidden="true"
+                      />
+                      Total inflows
                     </p>
-                    <h3 className="text-xl font-bold text-emerald-400 font-mono">
+                    <h3 className="font-display text-xl font-bold text-[#15803d] dark:text-[#9efc65] font-mono tabular-nums">
                       ₱{Math.round(summaryStats.totalIncome).toLocaleString()}
                     </h3>
-                    <p className="text-[10px] text-zinc-500 mt-1">Starting allocation for period</p>
+                    <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
+                      Starting allocation for period
+                    </p>
                   </div>
 
-                  <div className="bg-[#121215] border border-zinc-800 p-4 rounded-xl">
-                    <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                      <TrendingDown className="w-3.5 h-3.5 text-rose-400" /> Total Verified Outflows
+                  <div className="p-4 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)]">
+                    <p className="text-xs font-medium text-[var(--color-text-muted)] mb-1 flex items-center gap-1.5">
+                      <TrendingDown
+                        className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400"
+                        aria-hidden="true"
+                      />
+                      Total verified outflows
                     </p>
-                    <h3 className="text-xl font-bold text-rose-400 font-mono">
+                    <h3 className="font-display text-xl font-bold text-rose-600 dark:text-rose-400 font-mono tabular-nums">
                       ₱{Math.round(summaryStats.totalExpenses).toLocaleString()}
                     </h3>
-                    <p className="text-[10px] text-zinc-500 mt-1">Disbursed with receipts/vouchers</p>
+                    <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
+                      Disbursed with receipts/vouchers
+                    </p>
                   </div>
 
-                  <div className="bg-[#121215] border border-zinc-800 p-4 rounded-xl">
-                    <p className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                      <Scale className="w-3.5 h-3.5 text-zinc-300" /> Liquidation Net Variance
+                  <div className="p-4 rounded-2xl bg-[#fde589] text-[#0b0b0c] border border-[#0b0b0c]/10">
+                    <p className="text-xs font-semibold text-[#0b0b0c]/80 mb-1 flex items-center gap-1.5">
+                      <Scale className="w-3.5 h-3.5" aria-hidden="true" /> Liquidation net variance
                     </p>
-                    <h3 className={`text-xl font-bold font-mono ${
-                      summaryStats.netBalance >= 0 ? "text-emerald-400" : "text-amber-400"
-                    }`}>
-                      {summaryStats.netBalance >= 0 ? "+" : ""}₱{Math.round(summaryStats.netBalance).toLocaleString()}
+                    <h3 className="font-display text-xl font-bold font-mono tabular-nums">
+                      {summaryStats.netBalance >= 0 ? "+" : ""}₱
+                      {Math.round(summaryStats.netBalance).toLocaleString()}
                     </h3>
-                    <p className="text-[10px] text-zinc-400 mt-1">
-                      {summaryStats.netBalance > 0 
-                        ? "Unspent Surplus (Ready for Treasury Roll-Over)" 
-                        : summaryStats.netBalance < 0 
-                        ? "Reimbursable Advance (Out-of-Pocket)" 
-                        : "100% Balanced Liquidation"}
+                    <p className="text-[11px] text-[#0b0b0c]/75 mt-1">
+                      {summaryStats.netBalance > 0
+                        ? "Unspent surplus (ready for roll-over)"
+                        : summaryStats.netBalance < 0
+                        ? "Reimbursable advance"
+                        : "100% balanced liquidation"}
                     </p>
                   </div>
                 </div>
 
                 {/* Receipt Compliance Card */}
                 {(() => {
-                  const expenseTxs = liquidationTxs.filter(t => t.type === "expense");
-                  const withReceiptCount = expenseTxs.filter(t => t.documentUrl || t.status === "approved").length;
-                  const complianceRate = expenseTxs.length > 0 ? Math.round((withReceiptCount / expenseTxs.length) * 100) : 100;
+                  const approvedExpenseTxs = liquidationTxs.filter(
+                    (t) => t.type === "expense" && t.status === "approved"
+                  );
+                  const withReceiptCount = approvedExpenseTxs.filter((t) =>
+                    Boolean(t.documentUrl)
+                  ).length;
+                  const complianceRate =
+                    approvedExpenseTxs.length > 0
+                      ? Math.round((withReceiptCount / approvedExpenseTxs.length) * 100)
+                      : 100;
                   return (
-                    <div className="p-4 rounded-xl bg-zinc-900/60 border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="p-4 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <Receipt className="w-4 h-4 text-zinc-300" />
-                          <h4 className="text-xs font-semibold text-white uppercase tracking-wider">
-                            Receipt & Voucher Compliance
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Receipt className="w-4 h-4 text-[var(--color-text)]" aria-hidden="true" />
+                          <h4 className="font-display text-xs font-semibold text-[var(--color-text)] uppercase tracking-wider">
+                            Receipt &amp; voucher compliance
                           </h4>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                            {complianceRate}% Compliant
+                          <span className="ot-badge ot-badge-approved font-mono">
+                            {complianceRate}% compliant
                           </span>
                         </div>
-                        <p className="text-[11px] text-zinc-400">
-                          {withReceiptCount} of {expenseTxs.length || 0} disbursements have verified digital vouchers, Pinata IPFS receipts, or on-chain approvals.
+                        <p className="text-xs text-[var(--color-text-muted)]">
+                          {withReceiptCount} of {approvedExpenseTxs.length || 0} approved disbursements have attached digital receipts or IPFS vouchers.
                         </p>
                       </div>
 
-                      <div className="w-full sm:w-48 bg-zinc-800 h-2 rounded-full overflow-hidden shrink-0">
-                        <div 
-                          className="bg-emerald-500 h-full rounded-full transition-all duration-500" 
-                          style={{ width: `${complianceRate}%` }} 
+                      <div className="w-full sm:w-48 bg-[var(--color-surface-card)] border border-[var(--color-border)] h-2.5 rounded-full overflow-hidden shrink-0">
+                        <div
+                          className="bg-[#122020] dark:bg-[#9efc65] h-full rounded-full transition-all duration-500"
+                          style={{ width: `${complianceRate}%` }}
                         />
                       </div>
                     </div>
@@ -1099,74 +1030,87 @@ export default function ReportsPage() {
                 })()}
 
                 {/* Expense Schedule Table */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-zinc-400" />
-                      Audited Expense Schedule ({liquidationTxs.filter(t => t.type === 'expense').length} items)
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h4 className="font-display text-xs font-semibold uppercase tracking-wider text-[var(--color-text)] flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        Audited expense schedule (
+                        {liquidationTxs.filter((t) => t.type === "expense" && t.status === "approved").length} items)
+                      </span>
                     </h4>
-                    <span className="text-[11px] text-zinc-500">Polygon Amoy Cryptographic Ledger</span>
+                    <span className="text-xs font-mono text-[var(--color-text-muted)]">
+                      Polygon Amoy ledger
+                    </span>
                   </div>
 
-                  <div className="border border-zinc-800 rounded-xl overflow-hidden bg-[#121215]">
+                  <div className="ot-table-container">
                     <div className="overflow-x-auto max-h-60">
-                      <table className="w-full text-left text-xs text-zinc-300">
-                        <thead className="bg-zinc-900/80 text-[10px] uppercase font-semibold text-zinc-400 tracking-wider sticky top-0 border-b border-zinc-800">
+                      <table className="w-full text-left text-xs">
+                        <thead className="sticky top-0">
                           <tr>
-                            <th className="py-2.5 px-3">Date</th>
-                            <th className="py-2.5 px-3">Description</th>
-                            <th className="py-2.5 px-3">Category</th>
-                            <th className="py-2.5 px-3 text-right">Amount</th>
-                            <th className="py-2.5 px-3 text-center">Receipt Proof</th>
-                            <th className="py-2.5 px-3 text-right">Status</th>
+                            <th>Date</th>
+                            <th>Description</th>
+                            <th>Category</th>
+                            <th className="text-right">Amount</th>
+                            <th className="text-center">Receipt proof</th>
+                            <th className="text-right">Status</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-zinc-800/60 font-sans">
-                          {liquidationTxs.filter(t => t.type === "expense").length === 0 ? (
+                        <tbody>
+                          {liquidationTxs.filter((t) => t.type === "expense" && t.status === "approved").length === 0 ? (
                             <tr>
-                              <td colSpan={6} className="py-8 text-center text-zinc-500 text-xs">
-                                No expense transactions recorded for this liquidation cycle.
+                              <td
+                                colSpan={6}
+                                className="py-8 text-center text-[var(--color-text-muted)] text-xs"
+                              >
+                                No approved expense transactions recorded for this liquidation cycle.
                               </td>
                             </tr>
                           ) : (
-                            liquidationTxs.filter(t => t.type === "expense").slice(0, 50).map((tx) => (
-                              <tr key={tx._id} className="hover:bg-zinc-900/40 transition-colors">
-                                <td className="py-2.5 px-3 text-zinc-400 text-[11px] whitespace-nowrap">
-                                  {tx.createdAt ? new Date(tx.createdAt).toLocaleDateString() : "N/A"}
-                                </td>
-                                <td className="py-2.5 px-3 font-medium text-white max-w-[200px] truncate">
-                                  {tx.description}
-                                </td>
-                                <td className="py-2.5 px-3 text-zinc-400 text-[11px] capitalize whitespace-nowrap">
-                                  {tx.category || "General"}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono text-rose-400 font-semibold whitespace-nowrap">
-                                  ₱{Math.round(tx.amount).toLocaleString()}
-                                </td>
-                                <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                  {(() => {
-                                    const safeDocHref = getSafeHref(tx.documentUrl);
-                                    return safeDocHref ? (
-                                      <a
-                                        href={safeDocHref}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 text-[10px] text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 px-2 py-0.5 rounded border border-zinc-700 transition-colors"
-                                      >
-                                        IPFS <ExternalLink className="w-2.5 h-2.5" />
-                                      </a>
-                                    ) : (
-                                      <span className="text-[10px] text-zinc-500">Ledger Entry</span>
-                                    );
-                                  })()}
-                                </td>
-                                <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                  <span className="text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                                    Approved
-                                  </span>
-                                </td>
-                              </tr>
-                            ))
+                            liquidationTxs
+                              .filter((t) => t.type === "expense" && t.status === "approved")
+                              .slice(0, 50)
+                              .map((tx) => (
+                                <tr key={tx._id}>
+                                  <td className="text-[var(--color-text-muted)] font-mono text-[11px]">
+                                    {tx.createdAt
+                                      ? new Date(tx.createdAt).toLocaleDateString()
+                                      : "N/A"}
+                                  </td>
+                                  <td className="font-medium text-[var(--color-text)] max-w-[200px] truncate">
+                                    {tx.description}
+                                  </td>
+                                  <td className="text-[var(--color-text-muted)] capitalize">
+                                    {tx.category || "General"}
+                                  </td>
+                                  <td className="text-right font-mono text-rose-600 dark:text-rose-400 font-semibold">
+                                    ₱{Math.round(tx.amount).toLocaleString()}
+                                  </td>
+                                  <td className="text-center">
+                                    {(() => {
+                                      const safeDocHref = getSafeHref(tx.documentUrl);
+                                      return safeDocHref ? (
+                                        <a
+                                          href={safeDocHref}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--color-text)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] px-2.5 py-0.5 rounded-full border border-[var(--color-border)] transition-colors"
+                                        >
+                                          IPFS <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                                        </a>
+                                      ) : (
+                                        <span className="text-[11px] text-[var(--color-text-subtle)]">
+                                          Ledger entry
+                                        </span>
+                                      );
+                                    })()}
+                                  </td>
+                                  <td className="text-right">
+                                    <span className="ot-badge ot-badge-approved">Approved</span>
+                                  </td>
+                                </tr>
+                              ))
                           )}
                         </tbody>
                       </table>
@@ -1174,43 +1118,66 @@ export default function ReportsPage() {
                   </div>
                 </div>
 
-                {/* Multi-Signature Governance Defense Sign-Off */}
-                <div className="p-4 rounded-xl bg-zinc-900/40 border border-zinc-800 space-y-3">
+                {/* Multi-Signature Governance Sign-Off */}
+                <div className="p-4 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] space-y-3">
                   <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <h4 className="text-xs font-semibold text-white uppercase tracking-wider">
-                      Multi-Sig Governance & Panel Sign-Off
+                    <ShieldCheck
+                      className="w-4 h-4 text-[#15803d] dark:text-[#9efc65]"
+                      aria-hidden="true"
+                    />
+                    <h4 className="font-display text-xs font-semibold text-[var(--color-text)] uppercase tracking-wider">
+                      Multi-sig governance &amp; panel sign-off
                     </h4>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div className="bg-zinc-900/80 p-2.5 rounded-lg border border-zinc-800">
-                      <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">1. Disbursing Officer</p>
-                      <p className="text-white text-xs font-medium mt-0.5">{user?.displayName || "Organization Treasurer"}</p>
-                      <p className="text-[10px] text-emerald-400 mt-1 flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> Ledger Reconciled
+                    <div className="bg-[var(--color-surface-card)] p-3 rounded-xl border border-[var(--color-border)]">
+                      <p className="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wider font-semibold">
+                        1. Disbursing Officer
+                      </p>
+                      <p className="font-display font-semibold text-[var(--color-text)] mt-0.5">
+                        {user?.displayName || "Organization Treasurer"}
+                      </p>
+                      <p className="text-[11px] text-[#15803d] dark:text-[#9efc65] mt-1 flex items-center gap-1 font-medium">
+                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" /> Ledger reconciled
                       </p>
                     </div>
 
-                    <div className="bg-zinc-900/80 p-2.5 rounded-lg border border-zinc-800">
-                      <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">2. Multi-Sig Approvers</p>
-                      <p className="text-white text-xs font-medium mt-0.5">Role Level 1 & 2 Signatories</p>
-                      <p className="text-[10px] text-emerald-400 mt-1 flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> Verified On-Chain
+                    <div className="bg-[var(--color-surface-card)] p-3 rounded-xl border border-[var(--color-border)]">
+                      <p className="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wider font-semibold">
+                        2. Multi-Sig Approvers
+                      </p>
+                      <p className="font-display font-semibold text-[var(--color-text)] mt-0.5">
+                        Role Level 1 &amp; 2 Signatories
+                      </p>
+                      <p className="text-[11px] text-[#15803d] dark:text-[#9efc65] mt-1 flex items-center gap-1 font-medium">
+                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" /> Verified on-chain
                       </p>
                     </div>
 
-                    <div className="bg-zinc-900/80 p-2.5 rounded-lg border border-zinc-800">
-                      <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">3. Audit / Panel Clearance</p>
-                      <p className="text-white text-xs font-medium mt-0.5">
-                        {orgType === "student_org" ? "Cor Jesu College Finance" : "SuperAdmin / Auditor Board"}
+                    <div className="bg-[var(--color-surface-card)] p-3 rounded-xl border border-[var(--color-border)]">
+                      <p className="text-[10px] text-[var(--color-text-muted)] uppercase tracking-wider font-semibold">
+                        3. Audit / Panel Clearance
                       </p>
-                      <p className={`text-[10px] mt-1 flex items-center gap-1 ${
-                        liquidationStatus === "approved" ? "text-emerald-400" :
-                        liquidationStatus === "pending" ? "text-amber-400" : "text-zinc-500"
-                      }`}>
-                        <CheckCircle2 className="w-3 h-3" />
-                        {liquidationStatus === "approved" ? "Cleared & Replenished" :
-                         liquidationStatus === "pending" ? "Pending Review" : "Ready for Submission"}
+                      <p className="font-display font-semibold text-[var(--color-text)] mt-0.5">
+                        {orgType === "student_org"
+                          ? "University / College Finance"
+                          : "SuperAdmin / Auditor Board"}
+                      </p>
+                      <p
+                        className={`text-[11px] mt-1 flex items-center gap-1 font-medium ${
+                          liquidationStatus === "approved"
+                            ? "text-[#15803d] dark:text-[#9efc65]"
+                            : liquidationStatus === "pending"
+                            ? "text-amber-700 dark:text-[#fde589]"
+                            : "text-[var(--color-text-muted)]"
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                        {liquidationStatus === "approved"
+                          ? "Cleared & replenished"
+                          : liquidationStatus === "pending"
+                          ? "Pending review"
+                          : "Ready for submission"}
                       </p>
                     </div>
                   </div>
@@ -1218,39 +1185,41 @@ export default function ReportsPage() {
               </div>
 
               {/* Modal Footer */}
-              <div className="p-4 md:p-5 border-t border-zinc-800 bg-[#121215] flex flex-wrap items-center justify-between gap-3">
+              <div className="p-4 sm:p-5 border-t border-[var(--color-border)] bg-[var(--color-surface)]/70 flex flex-wrap items-center justify-between gap-3">
                 <button
+                  type="button"
                   onClick={() => handleExport("pdf")}
                   disabled={isExporting}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white text-xs font-semibold transition-all cursor-pointer"
+                  className="ot-btn-secondary"
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  Print Official Statement (PDF)
+                  <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Print official statement (PDF)</span>
                 </button>
 
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() => setShowLiquidationModal(false)}
-                    className="px-3.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white text-xs font-semibold transition-all cursor-pointer"
+                    className="ot-btn-secondary"
                   >
                     Close
                   </button>
 
                   {liquidationStatus !== "pending" && liquidationStatus !== "approved" && (
                     <button
+                      type="button"
                       onClick={() => {
-                        handleSubmitLiquidation();
+                        void handleSubmitLiquidation();
                         setShowLiquidationModal(false);
                       }}
                       disabled={isSubmittingLiquidation}
-                      className="btn-primary px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                      className="ot-btn-primary"
                     >
-                      {isSubmittingLiquidation ? "Submitting..." : "Submit Liquidation"}
+                      {isSubmittingLiquidation ? "Submitting..." : "Submit liquidation"}
                     </button>
                   )}
                 </div>
               </div>
-
             </div>
           </div>
         </Portal>
@@ -1260,41 +1229,68 @@ export default function ReportsPage() {
       {printData && (
         <Portal>
           <div id="printable-report" className="bg-white text-black font-sans hidden print:block">
-            {/* Header */}
-            <div className="flex justify-between items-start border-b-2 border-gray-800 pb-4 mb-6">
+            <div className="flex justify-between items-start border-b-2 border-[#122020] pb-4 mb-6">
               <div>
-                <h1 className="text-4xl font-black text-gray-900 mb-1 tracking-tight">CHAIN<span className="text-purple-600">BUDGET</span></h1>
-                <p className="text-gray-600 font-semibold text-lg uppercase tracking-widest">Financial Report</p>
-                <p className="text-gray-500 text-sm mt-1">Generated by {user?.displayName || "System Administrator"}</p>
+                <h1 className="text-4xl font-black text-[#0b0b0c] mb-1 tracking-tight">
+                  CHAIN<span className="text-[#122020]">BUDGET</span>
+                </h1>
+                <p className="text-gray-600 font-semibold text-lg uppercase tracking-widest">
+                  Financial Report
+                </p>
+                <p className="text-gray-500 text-sm mt-1">
+                  Generated by {user?.displayName || "System Administrator"}
+                </p>
               </div>
               <div className="text-right">
-                <p className="font-bold text-gray-800 uppercase tracking-wider text-xs">Date Generated</p>
-                <p className="text-gray-900 text-lg font-medium">{new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</p>
-                <p className="text-xs text-gray-500 mt-2">Time: {new Date().toLocaleTimeString()}</p>
+                <p className="font-bold text-gray-800 uppercase tracking-wider text-xs">
+                  Date Generated
+                </p>
+                <p className="text-gray-900 text-lg font-medium">
+                  {new Date().toLocaleDateString("en-US", {
+                    year: "numeric",
+                    month: "long",
+                    day: "numeric",
+                  })}
+                </p>
+                <p className="text-xs text-gray-500 mt-2">
+                  Time: {new Date().toLocaleTimeString()}
+                </p>
               </div>
             </div>
 
-            {/* Summary Box */}
             <div className="grid grid-cols-4 gap-4 mb-8 bg-gray-50 p-4 rounded-xl border border-gray-200">
               <div>
-                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">Total Income</p>
-                <p className="text-xl font-bold text-gray-900">₱{summaryStats.totalIncome.toLocaleString()}</p>
+                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">
+                  Total Income
+                </p>
+                <p className="text-xl font-bold text-gray-900">
+                  ₱{summaryStats.totalIncome.toLocaleString()}
+                </p>
               </div>
               <div>
-                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">Total Expenses</p>
-                <p className="text-xl font-bold text-gray-900">₱{summaryStats.totalExpenses.toLocaleString()}</p>
+                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">
+                  Total Expenses
+                </p>
+                <p className="text-xl font-bold text-gray-900">
+                  ₱{summaryStats.totalExpenses.toLocaleString()}
+                </p>
               </div>
               <div>
-                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">Net Balance</p>
-                <p className="text-xl font-bold text-gray-900">₱{summaryStats.netBalance.toLocaleString()}</p>
+                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">
+                  Net Balance
+                </p>
+                <p className="text-xl font-bold text-gray-900">
+                  ₱{summaryStats.netBalance.toLocaleString()}
+                </p>
               </div>
               <div>
-                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">Transactions</p>
+                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">
+                  Transactions
+                </p>
                 <p className="text-xl font-bold text-gray-900">{summaryStats.totalTxs}</p>
               </div>
             </div>
 
-            {/* Table */}
             <h3 className="text-lg font-bold mb-4 text-gray-800">Transaction History</h3>
             <table className="w-full text-left text-sm mb-12">
               <thead>
@@ -1309,38 +1305,50 @@ export default function ReportsPage() {
               <tbody className="text-gray-700">
                 {printData.map((tx) => (
                   <tr key={tx._id} className="border-b border-gray-200">
-                    <td className="py-3 pr-4">{new Date(tx.createdAt).toLocaleDateString()}</td>
+                    <td className="py-3 pr-4">
+                      {new Date(tx.createdAt).toLocaleDateString()}
+                    </td>
                     <td className="py-3 pr-4 font-medium">{tx.description}</td>
                     <td className="py-3 pr-4">{tx.category || "-"}</td>
                     <td className="py-3 pr-4 font-medium capitalize">{tx.type}</td>
-                    <td className={`py-3 text-right font-bold ${tx.type === "income" ? "text-green-600" : "text-red-600"}`}>
+                    <td
+                      className={`py-3 text-right font-bold ${
+                        tx.type === "income" ? "text-green-600" : "text-red-600"
+                      }`}
+                    >
                       {tx.type === "income" ? "+" : "-"}₱{tx.amount.toLocaleString()}
                     </td>
                   </tr>
                 ))}
                 {printData.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-gray-500 italic">No transactions found for this period.</td>
+                    <td colSpan={5} className="py-8 text-center text-gray-500 italic">
+                      No transactions found for this period.
+                    </td>
                   </tr>
                 )}
               </tbody>
             </table>
-            
-            {/* Signatures */}
+
             <div className="flex justify-between pt-16 px-12 break-inside-avoid">
               <div className="w-48 text-center">
-                <div className="border-b border-gray-800 h-8 mb-2"></div>
-                <p className="text-xs font-bold text-gray-800 uppercase tracking-widest">Prepared By</p>
-                <p className="text-xs text-gray-500 mt-1">{user?.displayName || "Finance Officer"}</p>
+                <div className="border-b border-gray-800 h-8 mb-2" />
+                <p className="text-xs font-bold text-gray-800 uppercase tracking-widest">
+                  Prepared By
+                </p>
+                <p className="text-xs text-gray-500 mt-1">
+                  {user?.displayName || "Finance Officer"}
+                </p>
               </div>
               <div className="w-48 text-center">
-                <div className="border-b border-gray-800 h-8 mb-2"></div>
-                <p className="text-xs font-bold text-gray-800 uppercase tracking-widest">Approved By</p>
+                <div className="border-b border-gray-800 h-8 mb-2" />
+                <p className="text-xs font-bold text-gray-800 uppercase tracking-widest">
+                  Approved By
+                </p>
                 <p className="text-xs text-gray-500 mt-1">Executive / Director</p>
               </div>
             </div>
-            
-            {/* Footer */}
+
             <div className="mt-16 pt-4 border-t border-gray-200 text-center text-[10px] text-gray-400">
               <p>ChainBudget - Blockchain-Verified Financial System</p>
               <p>Generated securely on-chain.</p>

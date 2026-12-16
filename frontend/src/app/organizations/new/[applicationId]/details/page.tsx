@@ -232,22 +232,22 @@ export default function OrganizationDetailsStepPage() {
 
   const err = (key: string) =>
     fieldErrors[key] ? (
-      <p className="text-xs text-rose-400 mt-1">{fieldErrors[key]}</p>
+      <p className="text-xs text-rose-600 dark:text-rose-400 mt-1">{fieldErrors[key]}</p>
     ) : null;
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* Legal Identity Card */}
-      <div className="bg-surface border border-zinc-800 rounded-2xl p-6 space-y-5">
-        <div className="flex items-center gap-3 border-b border-zinc-800 pb-4">
-          <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
-            <Building2 className="w-4 h-4 text-indigo-400" />
+      <div className="ot-card rounded-3xl p-6 space-y-5">
+        <div className="flex items-center gap-3 border-b border-[var(--color-border)] pb-4">
+          <div className="w-10 h-10 rounded-xl bg-[#122020] flex items-center justify-center shrink-0">
+            <Building2 className="w-4 h-4 text-[#9efc65]" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-white">
+            <h2 className="text-base font-bold text-[var(--color-text-primary)] tracking-tight">
               Step 1 · Legal Identity & Purpose
             </h2>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-[var(--color-text-secondary)]">
               Official registration details for your {requirements.label}.
             </p>
           </div>
@@ -255,12 +255,12 @@ export default function OrganizationDetailsStepPage() {
 
         {/* Emblem / Logo */}
         <div>
-          <label className="block text-xs font-semibold text-zinc-300 mb-2">
+          <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-2">
             Organization Emblem / Logo (Optional)
           </label>
           <div className="flex items-center gap-4">
             {logoUrl ? (
-              <div className="relative w-14 h-14 rounded-xl border border-zinc-700 overflow-hidden bg-zinc-900 shrink-0">
+              <div className="relative w-14 h-14 rounded-2xl border border-[var(--color-border)] overflow-hidden bg-[var(--color-surface)] shrink-0">
                 <Image
                   src={logoUrl}
                   alt="Org logo"
@@ -272,14 +272,15 @@ export default function OrganizationDetailsStepPage() {
                 <button
                   type="button"
                   onClick={() => setLogoUrl("")}
-                  className="absolute top-0 right-0 bg-black/80 text-white p-0.5 rounded-bl"
+                  aria-label="Remove logo"
+                  className="absolute top-0 right-0 bg-[#0b0b0c]/80 text-white p-0.5 rounded-bl cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
             ) : (
-              <div className="w-14 h-14 rounded-xl bg-zinc-900 border border-dashed border-zinc-700 flex items-center justify-center shrink-0">
-                <Upload className="w-4 h-4 text-zinc-500" />
+              <div className="w-14 h-14 rounded-2xl bg-[var(--color-surface)] border border-dashed border-[var(--color-border)] flex items-center justify-center shrink-0">
+                <Upload className="w-4 h-4 text-[var(--color-text-muted)]" aria-hidden="true" />
               </div>
             )}
             <div className="flex-1">
@@ -288,9 +289,9 @@ export default function OrganizationDetailsStepPage() {
                 accept="image/png,image/jpeg,image/webp"
                 onChange={handleLogoUpload}
                 disabled={uploadingLogo}
-                className="block w-full text-xs text-zinc-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-zinc-800 file:text-zinc-200 hover:file:bg-zinc-700 cursor-pointer"
+                className="block w-full text-xs text-[var(--color-text-secondary)] file:mr-3 file:py-1.5 file:px-3.5 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-[#122020] file:text-[#9efc65] hover:file:bg-[#1e2b2b] dark:file:bg-[#9efc65] dark:file:text-[#0b0b0c] cursor-pointer"
               />
-              <p className="text-[11px] text-zinc-500 mt-1">
+              <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
                 {uploadingLogo ? "Uploading emblem..." : "PNG, JPG, or WebP up to 2 MB."}
               </p>
               {err("logoUrl")}
@@ -300,7 +301,7 @@ export default function OrganizationDetailsStepPage() {
 
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
               Display / Common Name *
             </label>
             <input
@@ -309,13 +310,13 @@ export default function OrganizationDetailsStepPage() {
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="e.g. CCIS Student Council"
-              className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+              className="ot-input w-full text-sm"
             />
             {err("displayName")}
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
               Registered / Legal Name *
             </label>
             <input
@@ -324,13 +325,13 @@ export default function OrganizationDetailsStepPage() {
               value={legalName}
               onChange={(e) => setLegalName(e.target.value)}
               placeholder="Full name on registration certificate"
-              className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+              className="ot-input w-full text-sm"
             />
             {err("legalName")}
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
               {requirements.details.registrationLabel}{" "}
               {requirements.details.registrationRequired ? "*" : "(Optional)"}
             </label>
@@ -340,13 +341,13 @@ export default function OrganizationDetailsStepPage() {
               value={registrationNumber}
               onChange={(e) => setRegistrationNumber(e.target.value)}
               placeholder="e.g. CN2024-00192"
-              className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+              className="ot-input w-full text-sm"
             />
             {err("registrationNumber")}
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
               Year Established *
             </label>
             <input
@@ -356,7 +357,7 @@ export default function OrganizationDetailsStepPage() {
               max={new Date().getFullYear()}
               value={yearEstablished}
               onChange={(e) => setYearEstablished(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white focus:outline-none focus:border-indigo-500"
+              className="ot-input w-full text-sm"
             />
             {err("yearEstablished")}
           </div>
@@ -364,10 +365,10 @@ export default function OrganizationDetailsStepPage() {
 
         {/* Dynamic Type-Specific Extra Fields */}
         {requirements.details.extraFields.length > 0 && (
-          <div className="pt-2 border-t border-zinc-800/80 grid sm:grid-cols-2 gap-4">
+          <div className="pt-4 border-t border-[var(--color-border)] grid sm:grid-cols-2 gap-4">
             {requirements.details.extraFields.map((f) => (
               <div key={f.key}>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
                   {f.label} {f.required ? "*" : ""}
                 </label>
                 <input
@@ -377,7 +378,7 @@ export default function OrganizationDetailsStepPage() {
                   onChange={(e) =>
                     setExtras((prev) => ({ ...prev, [f.key]: e.target.value }))
                   }
-                  className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+                  className="ot-input w-full text-sm"
                 />
                 {err(`extras.${f.key}`)}
               </div>
@@ -387,16 +388,16 @@ export default function OrganizationDetailsStepPage() {
       </div>
 
       {/* Mission & Intended Use Card */}
-      <div className="bg-[#121215] border border-zinc-800 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center gap-3 border-b border-zinc-800 pb-4">
-          <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
-            <FileText className="w-4 h-4 text-indigo-400" />
+      <div className="ot-card rounded-3xl p-6 space-y-4">
+        <div className="flex items-center gap-3 border-b border-[var(--color-border)] pb-4">
+          <div className="w-10 h-10 rounded-xl bg-[#122020] flex items-center justify-center shrink-0">
+            <FileText className="w-4 h-4 text-[#fde589]" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white">
+            <h3 className="text-base font-bold text-[var(--color-text-primary)] tracking-tight">
               Mission & Fund Purpose
             </h3>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-[var(--color-text-secondary)]">
               Explain what your organization does and how treasury funds will be managed.
             </p>
           </div>
@@ -404,14 +405,14 @@ export default function OrganizationDetailsStepPage() {
 
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className="text-xs font-semibold text-zinc-300">
+            <label className="text-xs font-semibold text-[var(--color-text-primary)]">
               Mission Statement * (min {requirements.details.missionMinLength} characters)
             </label>
             <span
-              className={`text-[11px] ${
+              className={`text-[11px] font-mono font-semibold ${
                 mission.trim().length >= requirements.details.missionMinLength
-                  ? "text-emerald-400"
-                  : "text-zinc-500"
+                  ? "text-emerald-700 dark:text-[#9efc65]"
+                  : "text-[var(--color-text-muted)]"
               }`}
             >
               {mission.trim().length} / {requirements.details.missionMinLength}+ chars
@@ -423,13 +424,13 @@ export default function OrganizationDetailsStepPage() {
             value={mission}
             onChange={(e) => setMission(e.target.value)}
             placeholder="Describe your organization's mandate, constituents, and public mission..."
-            className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+            className="ot-input w-full text-sm"
           />
           {err("mission")}
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+          <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
             Intended Use of Treasury Funds *
           </label>
           <input
@@ -438,23 +439,23 @@ export default function OrganizationDetailsStepPage() {
             value={intendedUse}
             onChange={(e) => setIntendedUse(e.target.value)}
             placeholder="e.g. Student events, operational disbursements, and vendor escrow payments"
-            className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+            className="ot-input w-full text-sm"
           />
           {err("intendedUse")}
         </div>
       </div>
 
       {/* Philippine Address Card */}
-      <div className="bg-surface border border-zinc-800 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center gap-3 border-b border-zinc-800 pb-4">
-          <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
-            <MapPin className="w-4 h-4 text-indigo-400" />
+      <div className="ot-card rounded-3xl p-6 space-y-4">
+        <div className="flex items-center gap-3 border-b border-[var(--color-border)] pb-4">
+          <div className="w-10 h-10 rounded-xl bg-[#122020] flex items-center justify-center shrink-0">
+            <MapPin className="w-4 h-4 text-[#ffbcfc]" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white">
+            <h3 className="text-base font-bold text-[var(--color-text-primary)] tracking-tight">
               Principal Office / Location
             </h3>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-[var(--color-text-secondary)]">
               Physical address or headquarters of the organization.
             </p>
           </div>
@@ -462,7 +463,7 @@ export default function OrganizationDetailsStepPage() {
 
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
               Region *
             </label>
             <CustomSelect
@@ -476,7 +477,7 @@ export default function OrganizationDetailsStepPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
               Province *
             </label>
             <CustomSelect
@@ -491,7 +492,7 @@ export default function OrganizationDetailsStepPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
               City / Municipality *
             </label>
             <CustomSelect
@@ -507,14 +508,14 @@ export default function OrganizationDetailsStepPage() {
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-semibold text-zinc-300">
+              <label className="text-xs font-semibold text-[var(--color-text-primary)]">
                 Barangay *
               </label>
               {barangayOptions.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setManualBarangay((prev) => !prev)}
-                  className="text-[11px] text-indigo-400 hover:text-indigo-300 transition-colors"
+                  className="text-[11px] font-semibold text-[var(--color-text-primary)] underline underline-offset-2 hover:opacity-80 transition-opacity cursor-pointer"
                 >
                   {manualBarangay ? "Choose from list" : "Type manually"}
                 </button>
@@ -537,7 +538,7 @@ export default function OrganizationDetailsStepPage() {
                 value={barangay}
                 onChange={(e) => setBarangay(e.target.value)}
                 placeholder={city ? "e.g. Barangay Loyola Heights" : "Enter Barangay name"}
-                className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+                className="ot-input w-full text-sm"
               />
             )}
             {err("address.barangay")}
@@ -545,7 +546,7 @@ export default function OrganizationDetailsStepPage() {
 
           <div className="sm:col-span-2 grid sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+              <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
                 Street / Building Address *
               </label>
               <input
@@ -554,13 +555,13 @@ export default function OrganizationDetailsStepPage() {
                 value={street}
                 onChange={(e) => setStreet(e.target.value)}
                 placeholder="Building, room, or street number"
-                className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+                className="ot-input w-full text-sm"
               />
               {err("address.street")}
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+              <label className="block text-xs font-semibold text-[var(--color-text-primary)] mb-1.5">
                 Postal Code (4 digits)
               </label>
               <input
@@ -569,7 +570,7 @@ export default function OrganizationDetailsStepPage() {
                 value={postalCode}
                 onChange={(e) => setPostalCode(e.target.value)}
                 placeholder="e.g. 1108"
-                className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
+                className="ot-input w-full text-sm"
               />
               {err("address.postalCode")}
             </div>
@@ -582,10 +583,10 @@ export default function OrganizationDetailsStepPage() {
         <button
           type="submit"
           disabled={saving}
-          className="px-6 py-3 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 font-semibold text-sm inline-flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+          className="ot-btn-primary px-6 py-3 text-sm inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
         >
           <span>{saving ? "Saving..." : "Save & Continue to Representative"}</span>
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
     </form>

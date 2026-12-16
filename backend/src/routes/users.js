@@ -8,7 +8,8 @@ const OrgInvitation = require("../models/OrgInvitation");
 const { authenticate, requireRole, requireSuperAdmin } = require("../middleware/auth");
 const { ethers } = require("ethers");
 const crypto = require("crypto");
-const { sendEmail } = require("../services/email");
+const { sendEmail, escapeHtml } = require("../services/email");
+const { getProvider } = require("../services/signer");
 
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const INVITE_BASE_URL = (process.env.WEB_APP_URL || process.env.FRONTEND_URL || "https://www.chainbudget.cc").replace(/\/+$/, "");
@@ -266,8 +267,7 @@ router.get("/me/balance", authenticate, async (req, res) => {
     if (!req.user.walletAddress) {
       return res.json({ balance: "0.0" });
     }
-    const rpcUrl = process.env.AMOY_RPC_URL || process.env.RPC_URL || "https://polygon-amoy-bor-rpc.publicnode.com";
-    const provider = new ethers.JsonRpcProvider(rpcUrl, 80002, { staticNetwork: true });
+    const provider = getProvider();
     const balanceWei = await provider.getBalance(req.user.walletAddress);
     const balanceMatic = ethers.formatEther(balanceWei);
     res.json({ balance: balanceMatic });
@@ -388,8 +388,13 @@ router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => 
   try {
     const targetOrgId = req.params.orgId.toString();
     const users = await User.find({
-      "memberships.organization": req.params.orgId,
-      "memberships.isActive": true,
+      isActive: { $ne: false },
+      memberships: {
+        $elemMatch: {
+          organization: req.params.orgId,
+          isActive: true,
+        },
+      },
     })
       .select("-asgardeoId -nonce -nonceExpiresAt -pushTokens -notificationPreferences -encryptedPrivateKey -encryptedMnemonic -keyExportNonce -keyExportNonceExpiresAt")
       .lean();
@@ -401,7 +406,7 @@ router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => 
       ? users
       : users.map((u) => {
           const scopedMemberships = (u.memberships || []).filter(
-            (m) => (m.organization?._id || m.organization)?.toString() === targetOrgId
+            (m) => m.isActive !== false && (m.organization?._id || m.organization)?.toString() === targetOrgId
           );
           if (isViewer) {
             return {
@@ -431,11 +436,22 @@ router.post("/:orgId/invite", authenticate, requireRole(1), async (req, res) => 
     if (!identifier || !roleLevel) {
       return res.status(400).json({ error: "identifier and roleLevel required" });
     }
+    const parsedRoleLevel = Number(roleLevel);
+    if (!Number.isInteger(parsedRoleLevel) || parsedRoleLevel < 1 || parsedRoleLevel > 4) {
+      return res.status(400).json({ error: "roleLevel must be an integer between 1 and 4" });
+    }
 
-    const idLower = identifier.toLowerCase().trim();
-    let isWallet = idLower.startsWith("0x") && idLower.length === 42;
-    
-    let user = await User.findOne(isWallet ? { walletAddress: idLower } : { email: idLower });
+    const idLower = String(identifier).toLowerCase().trim();
+    const isWallet = ethers.isAddress(idLower);
+    if (!isWallet && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(idLower)) {
+      return res.status(400).json({ error: "identifier must be a valid email address or 0x wallet address" });
+    }
+
+    let user = await User.findOne(
+      isWallet
+        ? { $or: [{ walletAddress: idLower }, { linkedWallets: idLower }] }
+        : { email: idLower }
+    );
     
     if (!user) {
       // Pre-create the user. The wallet will be auto-generated upon first login via Asgardeo if they registered with email.
@@ -552,9 +568,9 @@ router.post("/:orgId/invite", authenticate, requireRole(1), async (req, res) => 
         <tr><td style="padding:32px;">
           <p style="margin:0 0 8px;font-size:22px;font-weight:700;color:#ffffff;">You've been invited! 🎉</p>
           <p style="margin:0 0 24px;font-size:14px;color:rgba(255,255,255,0.5);line-height:1.6;">
-            <strong style="color:rgba(255,255,255,0.8);">${inviterName}</strong> has added you to
-            <strong style="color:#e879f9;">${orgName}</strong> as a
-            <strong style="color:rgba(255,255,255,0.8);">${roleName}</strong>.
+            <strong style="color:rgba(255,255,255,0.8);">${escapeHtml(inviterName)}</strong> has added you to
+            <strong style="color:#e879f9;">${escapeHtml(orgName)}</strong> as a
+            <strong style="color:rgba(255,255,255,0.8);">${escapeHtml(roleName)}</strong>.
           </p>
           <!-- Divider -->
           <div style="border-top:1px solid rgba(255,255,255,0.08);margin:24px 0;"></div>
@@ -563,7 +579,7 @@ router.post("/:orgId/invite", authenticate, requireRole(1), async (req, res) => 
           ${[
             ['1', 'Download the ChainBudget mobile app on your phone'],
             ['2', 'Tap <strong style="color:#e879f9;">Create Account</strong>'],
-            ['3', `Enter your email: <strong style="color:#e879f9;">${recipientEmail}</strong>`],
+            ['3', `Enter your email: <strong style="color:#e879f9;">${escapeHtml(recipientEmail)}</strong>`],
             ['4', 'Your secure wallet will be created automatically'],
           ].map(([n, text]) => `
           <table cellpadding="0" cellspacing="0" style="margin-bottom:12px;width:100%;">
@@ -576,15 +592,15 @@ router.post("/:orgId/invite", authenticate, requireRole(1), async (req, res) => 
           </table>`).join('')}
           ${inviteToken ? `
           <div style="margin-top:24px;text-align:center;">
-            <a href="${INVITE_BASE_URL}/invite#token=${inviteToken}" style="display:inline-block;background:#a855f7;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;border-radius:12px;padding:14px 28px;">Accept invitation</a>
+            <a href="${INVITE_BASE_URL}/invite#token=${encodeURIComponent(inviteToken)}" style="display:inline-block;background:#a855f7;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;border-radius:12px;padding:14px 28px;">Accept invitation</a>
             <p style="margin:12px 0 0;font-size:12px;color:rgba(255,255,255,0.35);">This link expires in 14 days and works once.</p>
           </div>` : ""}
           <!-- Important note -->
           <div style="margin-top:24px;background:rgba(251,191,36,0.07);border:1px solid rgba(251,191,36,0.2);border-radius:12px;padding:14px;">
             <p style="margin:0;font-size:13px;color:rgba(251,191,36,0.9);line-height:1.6;">
               ⚠️ <strong>Use this exact email address when registering:</strong><br/>
-              <span style="font-family:monospace;font-size:14px;color:#fbbf24;">${recipientEmail}</span><br/>
-              This links your wallet to your membership in ${orgName}.
+              <span style="font-family:monospace;font-size:14px;color:#fbbf24;">${escapeHtml(recipientEmail)}</span><br/>
+              This links your wallet to your membership in ${escapeHtml(orgName)}.
             </p>
           </div>
         </td></tr>
@@ -627,7 +643,10 @@ router.put(
   async (req, res) => {
     try {
       const { roleLevel, roleLabel } = req.body;
-      if (!roleLevel) return res.status(400).json({ error: "roleLevel required" });
+      const parsedRoleLevel = Number(roleLevel);
+      if (!Number.isInteger(parsedRoleLevel) || parsedRoleLevel < 1 || parsedRoleLevel > 4) {
+        return res.status(400).json({ error: "roleLevel must be an integer between 1 and 4" });
+      }
 
       const user = await User.findById(req.params.userId);
       if (!user) return res.status(404).json({ error: "User not found" });
@@ -637,7 +656,7 @@ router.put(
       );
       if (!membership) return res.status(404).json({ error: "Membership not found" });
 
-      membership.roleLevel = Number(roleLevel);
+      membership.roleLevel = parsedRoleLevel;
       if (roleLabel) membership.roleLabel = roleLabel;
       membership.isActive = true;
       await user.save();

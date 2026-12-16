@@ -525,10 +525,15 @@ function getOrgOnlineUsersSync(orgId) {
   return memSet ? Array.from(memSet) : [];
 }
 
+function getClient() {
+  return isRedisAvailable() ? redisClient : null;
+}
+
 module.exports = {
   initRedis,
   initRedisAdapter,
   isRedisAvailable,
+  getClient,
   getCachedMessages,
   cacheMessage,
   cacheMessageBatch,

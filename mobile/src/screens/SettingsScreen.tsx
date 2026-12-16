@@ -25,7 +25,6 @@ import {
   Modal,
   Animated,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useCameraPermissions } from 'expo-camera';
 import * as Notifications from 'expo-notifications';
 import * as ImagePicker from 'expo-image-picker';
@@ -33,7 +32,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import api from '../lib/api';
+import api, { resolveBackendAssetUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useOrg } from '../context/OrgContext';
 import { useTheme } from '../context/ThemeContext';
@@ -410,9 +409,9 @@ export default function SettingsScreen() {
               >
                 {uploadingOrgLogo ? (
                   <ActivityIndicator size="small" color={colors.primary} />
-                ) : activeOrg.logoUrl ? (
+                ) : resolveBackendAssetUrl(activeOrg.logoUrl) ? (
                   <Image
-                    source={{ uri: activeOrg.logoUrl }}
+                    source={{ uri: resolveBackendAssetUrl(activeOrg.logoUrl)! }}
                     style={{ width: '100%', height: '100%' }}
                     resizeMode="cover"
                   />
@@ -436,7 +435,7 @@ export default function SettingsScreen() {
                       borderColor: colors.surface,
                     }}
                   >
-                    <Ionicons name="camera" size={9} color="#FFFFFF" />
+                    <Ionicons name="camera" size={9} color={colors.textInverse} />
                   </View>
                 )}
               </TouchableOpacity>
@@ -523,14 +522,12 @@ export default function SettingsScreen() {
                   width: 40,
                   height: 40,
                   borderRadius: 13,
-                  backgroundColor: 'rgba(99, 102, 241, 0.15)',
-                  borderColor: 'rgba(99, 102, 241, 0.3)',
-                  borderWidth: 1,
+                  backgroundColor: colors.anchorDark,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <Ionicons name="lock-closed" size={20} color="#818cf8" />
+                <Ionicons name="lock-closed" size={19} color={colors.accentLime} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: colors.textPrimary, fontSize: 14.5, fontWeight: '700', marginBottom: 2 }}>
@@ -544,9 +541,9 @@ export default function SettingsScreen() {
             <AnimatedToggleSwitch
               value={isAppLockEnabled && hasPinSet}
               onValueChange={handleToggleAppLock}
-              activeColor="#6366f1"
+              activeColor={isDark ? colors.accentLime : colors.anchorDark}
               inactiveColor={colors.border}
-              thumbColor="#FFFFFF"
+              thumbColor={isDark ? '#0b0b0c' : colors.accentLime}
             />
           </View>
 
@@ -683,14 +680,12 @@ export default function SettingsScreen() {
                     width: 40,
                     height: 40,
                     borderRadius: 13,
-                    backgroundColor: 'rgba(34, 211, 238, 0.15)',
-                    borderColor: 'rgba(34, 211, 238, 0.3)',
-                    borderWidth: 1,
+                    backgroundColor: colors.anchorDark,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <Ionicons name="finger-print" size={20} color="#22d3ee" />
+                  <Ionicons name="finger-print" size={20} color={colors.accentLime} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: colors.textPrimary, fontSize: 14.5, fontWeight: '700', marginBottom: 2 }}>
@@ -706,9 +701,9 @@ export default function SettingsScreen() {
                 onValueChange={async (val) => {
                   await setBiometricEnabled(val);
                 }}
-                activeColor="#22d3ee"
+                activeColor={isDark ? colors.accentLime : colors.anchorDark}
                 inactiveColor={colors.border}
-                thumbColor="#FFFFFF"
+                thumbColor={isDark ? '#0b0b0c' : colors.accentLime}
               />
             </View>
           )}
@@ -733,14 +728,12 @@ export default function SettingsScreen() {
                     width: 40,
                     height: 40,
                     borderRadius: 13,
-                    backgroundColor: 'rgba(168, 85, 247, 0.15)',
-                    borderColor: 'rgba(168, 85, 247, 0.3)',
-                    borderWidth: 1,
+                    backgroundColor: colors.accentPink,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <Ionicons name="time" size={20} color="#a855f7" />
+                  <Ionicons name="time" size={20} color="#0b0b0c" />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: colors.textPrimary, fontSize: 14.5, fontWeight: '700', marginBottom: 2 }}>
@@ -1123,14 +1116,12 @@ export default function SettingsScreen() {
                   width: 40,
                   height: 40,
                   borderRadius: 13,
-                  backgroundColor: 'rgba(139, 92, 246, 0.15)',
-                  borderColor: 'rgba(139, 92, 246, 0.3)',
-                  borderWidth: 1,
+                  backgroundColor: colors.accentYellow,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <Ionicons name="images" size={20} color="#8b5cf6" />
+                <Ionicons name="images" size={19} color="#0b0b0c" />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: colors.textPrimary, fontSize: 14.5, fontWeight: '700', marginBottom: 2 }}>
@@ -1157,9 +1148,9 @@ export default function SettingsScreen() {
                   );
                 }
               }}
-              activeColor="#8b5cf6"
+              activeColor={isDark ? colors.accentLime : colors.anchorDark}
               inactiveColor={colors.border}
-              thumbColor="#FFFFFF"
+              thumbColor={isDark ? '#0b0b0c' : colors.accentLime}
             />
           </View>
 
@@ -1241,14 +1232,12 @@ export default function SettingsScreen() {
                   width: 40,
                   height: 40,
                   borderRadius: 13,
-                  backgroundColor: 'rgba(99, 102, 241, 0.15)',
-                  borderColor: 'rgba(99, 102, 241, 0.3)',
-                  borderWidth: 1,
+                  backgroundColor: colors.anchorDark,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <Ionicons name="settings-sharp" size={20} color="#818cf8" />
+                <Ionicons name="settings-sharp" size={19} color={colors.accentLime} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: colors.textPrimary, fontSize: 14.5, fontWeight: '700', marginBottom: 2 }}>
@@ -1316,14 +1305,12 @@ export default function SettingsScreen() {
                   width: 40,
                   height: 40,
                   borderRadius: 13,
-                  backgroundColor: 'rgba(236, 72, 153, 0.15)',
-                  borderColor: 'rgba(236, 72, 153, 0.3)',
-                  borderWidth: 1,
+                  backgroundColor: colors.accentPink,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <Ionicons name="color-palette" size={20} color="#ec4899" />
+                <Ionicons name="color-palette" size={19} color="#0b0b0c" />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: colors.textPrimary, fontSize: 14.5, fontWeight: '700', marginBottom: 2 }}>
@@ -1520,14 +1507,12 @@ export default function SettingsScreen() {
                   width: 40,
                   height: 40,
                   borderRadius: 13,
-                  backgroundColor: 'rgba(139, 92, 246, 0.15)',
-                  borderColor: 'rgba(139, 92, 246, 0.3)',
-                  borderWidth: 1,
+                  backgroundColor: colors.anchorDark,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <Ionicons name="information-circle" size={20} color="#8b5cf6" />
+                <Ionicons name="information-circle" size={20} color={colors.accentLime} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: colors.textPrimary, fontSize: 14.5, fontWeight: '700', marginBottom: 2 }}>
@@ -1687,19 +1672,14 @@ export default function SettingsScreen() {
           <Animated.View
             style={{
               transform: [{ scale: emblemScaleAnim }],
-              backgroundColor: isDark ? '#13121d' : '#ffffff',
+              backgroundColor: colors.card,
               borderColor: colors.border,
-              borderWidth: 1.5,
+              borderWidth: 1,
               borderRadius: 28,
               padding: 24,
               width: '100%',
               maxWidth: 340,
               alignItems: 'center',
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 10 },
-              shadowOpacity: 0.35,
-              shadowRadius: 20,
-              elevation: 10,
             }}
           >
             {/* Glowing Pulse Ring + Emblem Avatar */}
@@ -1710,9 +1690,9 @@ export default function SettingsScreen() {
                   width: 96,
                   height: 96,
                   borderRadius: 48,
-                  backgroundColor: colors.successBg || 'rgba(34, 197, 94, 0.15)',
+                  backgroundColor: colors.successBg,
                   borderWidth: 1.5,
-                  borderColor: colors.successBorder || 'rgba(34, 197, 94, 0.3)',
+                  borderColor: colors.successBorder,
                   transform: [{ scale: emblemPulseAnim }],
                 }}
               />
@@ -1721,18 +1701,13 @@ export default function SettingsScreen() {
                   width: 76,
                   height: 76,
                   borderRadius: 26,
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
-                  borderColor: '#10B981',
-                  borderWidth: 2.5,
+                  backgroundColor: colors.anchorDark,
+                  borderColor: colors.accentLime,
+                  borderWidth: 2,
                   alignItems: 'center',
                   justifyContent: 'center',
                   overflow: 'hidden',
                   position: 'relative',
-                  shadowColor: '#10B981',
-                  shadowOffset: { width: 0, height: 4 },
-                  shadowOpacity: 0.3,
-                  shadowRadius: 10,
-                  elevation: 6,
                 }}
               >
                 {uploadedEmblemUrl || activeOrg?.logoUrl ? (
@@ -1742,27 +1717,27 @@ export default function SettingsScreen() {
                     resizeMode="cover"
                   />
                 ) : (
-                  <Ionicons name="business" size={36} color="#10B981" />
+                  <Ionicons name="business" size={34} color={colors.accentLime} />
                 )}
               </View>
 
-              {/* Success Green Check Badge */}
+              {/* Success Lime Check Badge */}
               <View
                 style={{
                   position: 'absolute',
                   bottom: -4,
                   right: -4,
-                  backgroundColor: '#10B981',
+                  backgroundColor: colors.anchorDark,
                   width: 26,
                   height: 26,
                   borderRadius: 13,
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderWidth: 2,
-                  borderColor: isDark ? '#13121d' : '#ffffff',
+                  borderColor: colors.card,
                 }}
               >
-                <Ionicons name="checkmark" size={16} color="#ffffff" />
+                <Ionicons name="checkmark" size={15} color={colors.accentLime} />
               </View>
             </View>
 
@@ -1781,18 +1756,16 @@ export default function SettingsScreen() {
 
             <View
               style={{
-                backgroundColor: colors.primaryMuted,
-                borderColor: colors.primary + '30',
-                borderWidth: 1,
+                backgroundColor: colors.anchorDark,
                 paddingHorizontal: 12,
-                paddingVertical: 3,
-                borderRadius: 12,
+                paddingVertical: 4,
+                borderRadius: 999,
                 marginBottom: 14,
               }}
             >
               <Text
                 style={{
-                  color: colors.primary,
+                  color: colors.accentLime,
                   fontSize: 12,
                   fontWeight: '800',
                 }}
@@ -1822,26 +1795,21 @@ export default function SettingsScreen() {
                 setShowEmblemSuccessModal(false);
               }}
               activeOpacity={0.85}
-              style={{ width: '100%' }}
+              style={{
+                width: '100%',
+                borderRadius: 999,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                paddingVertical: 15,
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexDirection: 'row',
+                gap: 8,
+              }}
             >
-              <LinearGradient
-                colors={['#10B981', '#059669']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{
-                  borderRadius: 16,
-                  paddingVertical: 14,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexDirection: 'row',
-                  gap: 8,
-                }}
-              >
-                <Ionicons name="checkmark-circle" size={18} color="#ffffff" />
-                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 15 }}>
-                  Done & Synchronized
-                </Text>
-              </LinearGradient>
+              <Ionicons name="checkmark-circle" size={18} color={isDark ? '#0b0b0c' : colors.accentLime} />
+              <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 15 }}>
+                Done & Synchronized
+              </Text>
             </TouchableOpacity>
           </Animated.View>
         </View>

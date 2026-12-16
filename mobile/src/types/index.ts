@@ -185,6 +185,7 @@ export type RootStackParamList = {
   ChatInbox: undefined;
   OrgChat: { orgId: string; orgName?: string };
   OrgChatInfo: { orgId: string; orgName?: string };
+  VerifyTransaction: undefined;
   VerificationReport: { hash: string };
   Receive: { orgId?: string; initialOrgId?: string };
 };

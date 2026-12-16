@@ -21,23 +21,33 @@ router.get("/", authenticate, async (req, res) => {
         return res.status(403).json({ error: "Access denied. You are not a member of this organization." });
       }
       orgFilter = { organization: orgId };
+    }
+
+    let filter;
+    if (orgId) {
+      filter = {
+        ...orgFilter,
+        $or: [
+          { recipientUser: null },
+          { recipientUser: { $exists: false } },
+          { recipientUser: currentUserId },
+        ],
+      };
     } else {
       const user = await User.findById(currentUserId).select("memberships").lean();
       const activeOrgIds = (user?.memberships || [])
         .filter((m) => m.isActive !== false)
         .map((m) => m.organization);
 
-      orgFilter = { organization: { $in: activeOrgIds } };
+      // P1-10: Always include notifications addressed directly to recipientUser (e.g. pending org invitations)
+      filter = {
+        $or: [
+          { organization: { $in: activeOrgIds }, recipientUser: null },
+          { organization: { $in: activeOrgIds }, recipientUser: { $exists: false } },
+          { recipientUser: currentUserId },
+        ],
+      };
     }
-
-    const filter = {
-      ...orgFilter,
-      $or: [
-        { recipientUser: null },
-        { recipientUser: { $exists: false } },
-        { recipientUser: currentUserId },
-      ],
-    };
 
     const notifications = await Notification.find(filter)
       .populate("organization", "name logo")
@@ -73,15 +83,18 @@ router.post("/:id/read", authenticate, async (req, res) => {
     if (!notif) return res.status(404).json({ error: "Not found" });
 
     const currentUserId = (req.user._id || req.user.id).toString();
-    // H-08: Verify membership in the notification's org and recipient ownership
+    const isDirectRecipient = Boolean(
+      notif.recipientUser && notif.recipientUser.toString() === currentUserId
+    );
+    // H-08 & P1-10: Verify membership in the notification's org OR direct recipient ownership
     const roleLevel =
       notif.organization && typeof req.user.getRoleInOrg === "function"
         ? req.user.getRoleInOrg(notif.organization)
         : null;
-    if (!req.user.isSuperAdmin && roleLevel === null) {
+    if (!req.user.isSuperAdmin && !isDirectRecipient && roleLevel === null) {
       return res.status(403).json({ error: "Access denied. You are not a member of this organization." });
     }
-    if (notif.recipientUser && notif.recipientUser.toString() !== currentUserId && !req.user.isSuperAdmin) {
+    if (notif.recipientUser && !isDirectRecipient && !req.user.isSuperAdmin) {
       return res.status(403).json({ error: "Access denied." });
     }
 
@@ -121,23 +134,33 @@ router.post("/read-all", authenticate, async (req, res) => {
         return res.status(403).json({ error: "Access denied. You are not a member of this organization." });
       }
       orgFilter = { organization: orgId };
+    }
+
+    let filter;
+    if (orgId) {
+      filter = {
+        ...orgFilter,
+        $or: [
+          { recipientUser: null },
+          { recipientUser: { $exists: false } },
+          { recipientUser: currentUserId },
+        ],
+      };
     } else {
       const user = await User.findById(currentUserId).select("memberships").lean();
       const activeOrgIds = (user?.memberships || [])
         .filter((m) => m.isActive !== false)
         .map((m) => m.organization);
 
-      orgFilter = { organization: { $in: activeOrgIds } };
+      // P1-10: Always include notifications addressed directly to recipientUser (e.g. pending org invitations)
+      filter = {
+        $or: [
+          { organization: { $in: activeOrgIds }, recipientUser: null },
+          { organization: { $in: activeOrgIds }, recipientUser: { $exists: false } },
+          { recipientUser: currentUserId },
+        ],
+      };
     }
-
-    const filter = {
-      ...orgFilter,
-      $or: [
-        { recipientUser: null },
-        { recipientUser: { $exists: false } },
-        { recipientUser: currentUserId },
-      ],
-    };
 
     // Update all notifications where readBy doesn't include the user (L-26: bounded cap)
     const maxReadBy = Notification.MAX_READ_BY || 500;

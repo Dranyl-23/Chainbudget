@@ -2,9 +2,17 @@
 
 import { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { useTheme } from "@/context/ThemeContext";
 import {
-  PiggyBank, TrendingUp, TrendingDown, Plus, X, Edit2, Trash2,
-  PieChart as PieChartIcon, AlertTriangle, Layers, Wallet, CheckCircle2
+  PiggyBank,
+  Plus,
+  X,
+  Edit2,
+  Trash2,
+  PieChart as PieChartIcon,
+  AlertTriangle,
+  Layers,
+  CheckCircle2,
 } from "lucide-react";
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import api from "@/lib/api";
@@ -15,7 +23,6 @@ import ConfirmModal from "@/components/ConfirmModal";
 import axios from "axios";
 import toast from "react-hot-toast";
 
-// ── Types ────────────────────────────────────────────────────────────────────
 interface BudgetCategory {
   _id: string;
   name: string;
@@ -43,8 +50,22 @@ interface AddCategoryFormData {
   color: string;
 }
 
+const DISTINCT_CATEGORY_COLORS = [
+  "#122020",
+  "#9efc65",
+  "#fde589",
+  "#ffbcfc",
+  "#3B82F6",
+  "#10B981",
+  "#F59E0B",
+  "#EC4899",
+  "#06B6D4",
+  "#F97316",
+];
+
 export default function BudgetPage() {
   const { user, activeOrgId } = useAuth();
+  const { isDark } = useTheme();
   const userId = user?.id;
 
   const [budgetCategories, setBudgetCategories] = useState<BudgetCategory[]>([]);
@@ -53,56 +74,42 @@ export default function BudgetPage() {
   const [error, setError] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  
+
   const [formData, setFormData] = useState<AddCategoryFormData>({
     name: "",
     allocated: "",
-    color: "#3B82F6"
+    color: "#9efc65",
   });
 
-  // Edit category state
   const [editingCategory, setEditingCategory] = useState<BudgetCategory | null>(null);
   const [editFormData, setEditFormData] = useState<AddCategoryFormData>({
     name: "",
     allocated: "",
-    color: "#3B82F6"
+    color: "#9efc65",
   });
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [categoryToDelete, setCategoryToDelete] = useState<{ id: string; name: string } | null>(
+    null
+  );
 
-  const DISTINCT_CATEGORY_COLORS = [
-    "#3B82F6", // Blue
-    "#10B981", // Emerald
-    "#F59E0B", // Amber
-    "#EC4899", // Pink
-    "#8B5CF6", // Purple
-    "#06B6D4", // Cyan
-    "#E11D48", // Rose
-    "#84CC16", // Lime
-    "#6366F1", // Indigo
-    "#F97316", // Orange
-  ];
-
-  const availableColors = [
-    "#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6",
-    "#06B6D4", "#E11D48", "#84CC16", "#6366F1", "#F97316"
-  ];
-
-  // ── Single Asynchronous Effect with Cancellation Guard ────────────────────
   useEffect(() => {
     if (!activeOrgId) return;
 
     let isCancelled = false;
 
-    const cached = readScopedCache<BudgetCategory[]>("session", "budgets", userId, activeOrgId);
-    if (cached) {
-      setBudgetCategories(cached);
-      setLoading(false);
-    } else {
-      setBudgetCategories([]);
-      setLoading(true);
-    }
-
     const loadBudgets = async () => {
+      await Promise.resolve();
+      if (isCancelled) return;
+
+      const cached = readScopedCache<BudgetCategory[]>("session", "budgets", userId, activeOrgId);
+      if (cached) {
+        setBudgetCategories(cached);
+        setLoading(false);
+      } else {
+        setBudgetCategories([]);
+        setLoading(true);
+      }
+
       try {
         const res = await api.get<BudgetCategory[]>("/budget", {
           params: { orgId: activeOrgId },
@@ -130,7 +137,7 @@ export default function BudgetPage() {
       }
     };
 
-    loadBudgets();
+    void loadBudgets();
 
     return () => {
       isCancelled = true;
@@ -157,7 +164,7 @@ export default function BudgetPage() {
       });
       setBudgetCategories((prev) => [...prev, res.data]);
       setShowAddModal(false);
-      setFormData({ name: "", allocated: "", color: "#8B5CF6" });
+      setFormData({ name: "", allocated: "", color: "#9efc65" });
       toast.success("Budget category created successfully!");
     } catch (err: unknown) {
       let msg = "Failed to create budget category.";
@@ -176,7 +183,7 @@ export default function BudgetPage() {
     setEditFormData({
       name: cat.name,
       allocated: cat.allocated.toString(),
-      color: cat.color || "#8B5CF6"
+      color: cat.color || "#9efc65",
     });
     setError(null);
   };
@@ -184,7 +191,11 @@ export default function BudgetPage() {
   const handleUpdateCategory = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!editingCategory) return;
-    if (!editFormData.name.trim() || !editFormData.allocated || isNaN(Number(editFormData.allocated))) {
+    if (
+      !editFormData.name.trim() ||
+      !editFormData.allocated ||
+      isNaN(Number(editFormData.allocated))
+    ) {
       setError("Please fill out all required fields correctly.");
       return;
     }
@@ -213,8 +224,6 @@ export default function BudgetPage() {
     }
   };
 
-  const [categoryToDelete, setCategoryToDelete] = useState<{ id: string; name: string } | null>(null);
-
   const handleDeleteCategory = (id: string, name: string) => {
     setCategoryToDelete({ id, name });
   };
@@ -242,14 +251,15 @@ export default function BudgetPage() {
   const totalAllocated = budgetCategories.reduce((s, c) => s + c.allocated, 0);
   const totalSpent = budgetCategories.reduce((s, c) => s + c.spent, 0);
   const totalRemaining = Math.max(0, totalAllocated - totalSpent);
-  const overallUtilization = totalAllocated > 0 ? Math.round((totalSpent / totalAllocated) * 100) : 0;
+  const overallUtilization =
+    totalAllocated > 0 ? Math.round((totalSpent / totalAllocated) * 100) : 0;
 
-  // RBAC: Only Level 1 & 2 or Super Admin can add categories. Level 3 is read-only.
   const memberships = (user?.memberships || []) as UserMembership[];
-  const userRoleInOrg = memberships.find((m) => {
-    const orgId = typeof m.organization === "string" ? m.organization : m.organization?._id;
-    return orgId === activeOrgId;
-  })?.roleLevel || 4;
+  const userRoleInOrg =
+    memberships.find((m) => {
+      const orgId = typeof m.organization === "string" ? m.organization : m.organization?._id;
+      return orgId === activeOrgId;
+    })?.roleLevel || 4;
   const canManageBudget = user?.isSuperAdmin || userRoleInOrg <= 2;
 
   if (loading) {
@@ -258,237 +268,285 @@ export default function BudgetPage() {
 
   return (
     <div className="space-y-6 pb-16 animate-fade-in">
-      
       {/* ── Page Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/[0.06]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl md:text-2xl font-bold tracking-tight text-white">
-              Budget Planning & Limits
-            </h2>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-800 border border-zinc-700 text-zinc-300">
-              Fiscal Control
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[var(--color-text)]">
+              Budget planning &amp; limits
+            </h1>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-[#ffbcfc] text-[#0b0b0c]">
+              Fiscal control
             </span>
           </div>
-          <p className="text-xs md:text-sm text-zinc-400 mt-1">
-            Establish organizational department limits and enforce automated spending thresholds.
+          <p className="text-xs sm:text-sm text-[var(--color-text-muted)] mt-1">
+            Establish organizational department caps and enforce automated spending thresholds.
           </p>
         </div>
 
         {canManageBudget && (
           <button
-            onClick={() => { setShowAddModal(true); setError(null); }}
-            className="btn-primary py-2 px-3.5 rounded-lg text-xs font-semibold shadow-sm cursor-pointer"
+            type="button"
+            onClick={() => {
+              setShowAddModal(true);
+              setError(null);
+            }}
+            className="ot-btn-primary self-start sm:self-auto"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Category</span>
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Add category</span>
           </button>
         )}
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">
+        <div className="p-4 rounded-2xl bg-rose-500/12 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-xs">
           {error}
         </div>
       )}
 
-      {/* ── Summary KPI Cards (Studio Admin Style) ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        
-        {/* Total Allocated */}
-        <div className="p-4 rounded-xl bg-[#121215] border border-zinc-800">
-          <div className="flex items-center justify-between text-xs text-zinc-400 mb-1.5">
-            <span className="font-medium">Total Allocation</span>
-            <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-zinc-900 border border-zinc-800 text-zinc-300">
-              {budgetCategories.length} Categories
+      {/* ── 3 Overtake Summary Bento Cards ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Total Allocated (Dark Forest Anchor) */}
+        <div className="ot-anchor-dark ot-dot-matrix p-5 flex flex-col justify-between min-h-[140px]">
+          <div className="flex items-center justify-between text-xs text-white/70">
+            <span className="font-medium">Total allocation</span>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-white/10 text-[#9efc65]">
+              {budgetCategories.length} envelopes
             </span>
           </div>
-          <h3 className="text-2xl font-bold tracking-tight text-white font-mono">
+          <h2 className="font-display text-3xl font-semibold tracking-[-0.03em] text-[#9efc65] font-mono tabular-nums my-2">
             ₱{totalAllocated.toLocaleString()}
-          </h3>
-          <p className="text-[11px] text-zinc-500 mt-2">Approved Fiscal Allocation</p>
+          </h2>
+          <p className="text-[11px] text-white/60">Approved fiscal allocation</p>
         </div>
 
         {/* Total Spent */}
-        <div className="p-4 rounded-xl bg-[#121215] border border-zinc-800">
-          <div className="flex items-center justify-between text-xs text-zinc-400 mb-1.5">
-            <span className="font-medium">Disbursed Funds</span>
-            <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-rose-500/10 text-rose-400 border border-rose-500/20">
+        <div className="ot-card p-5 flex flex-col justify-between min-h-[140px]">
+          <div className="flex items-center justify-between text-xs text-[var(--color-text-muted)]">
+            <span className="font-medium">Disbursed funds</span>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#ffbcfc] text-[#0b0b0c]">
               {overallUtilization}%
             </span>
           </div>
-          <h3 className="text-2xl font-bold tracking-tight text-white font-mono">
+          <h2 className="font-display text-3xl font-semibold tracking-[-0.03em] text-[var(--color-text)] font-mono tabular-nums my-2">
             ₱{totalSpent.toLocaleString()}
-          </h3>
-          <p className="text-[11px] text-zinc-500 mt-2">Overall Consumption</p>
+          </h2>
+          <p className="text-[11px] text-[var(--color-text-muted)]">Overall consumption</p>
         </div>
 
-        {/* Total Remaining */}
-        <div className="p-4 rounded-xl bg-[#121215] border border-zinc-800">
-          <div className="flex items-center justify-between text-xs text-zinc-400 mb-1.5">
-            <span className="font-medium">Remaining Headroom</span>
-            <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+        {/* Total Remaining (Butter Yellow Accent) */}
+        <div className="rounded-[22px] bg-[#fde589] text-[#0b0b0c] border border-[#0b0b0c]/10 p-5 flex flex-col justify-between min-h-[140px]">
+          <div className="flex items-center justify-between text-xs text-[#0b0b0c]/80">
+            <span className="font-semibold">Remaining headroom</span>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#0b0b0c] text-[#9efc65]">
               Available
             </span>
           </div>
-          <h3 className="text-2xl font-bold tracking-tight text-white font-mono">
+          <h2 className="font-display text-3xl font-semibold tracking-[-0.03em] text-[#0b0b0c] font-mono tabular-nums my-2">
             ₱{totalRemaining.toLocaleString()}
-          </h3>
-          <p className="text-[11px] text-zinc-500 mt-2">Uncommitted Balance</p>
+          </h2>
+          <p className="text-[11px] text-[#0b0b0c]/75 font-medium">Uncommitted balance</p>
         </div>
       </div>
 
       {/* ── Main Breakdown Chart & Categories Grid ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        
         {/* Donut Chart Visual */}
-        <div className="p-4 md:p-5 rounded-xl bg-[#121215] border border-zinc-800 flex flex-col justify-between">
+        <div className="ot-card p-5 sm:p-6 flex flex-col justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <PieChartIcon className="w-4 h-4 text-zinc-400" />
-              <span>Expenditure Breakdown</span>
+            <h3 className="font-display text-base font-semibold text-[var(--color-text)] flex items-center gap-2">
+              <PieChartIcon className="w-4 h-4 text-[var(--color-text-muted)]" aria-hidden="true" />
+              <span>Expenditure breakdown</span>
             </h3>
-            <p className="text-xs text-zinc-400 mt-0.5">Proportional fund consumption by department</p>
+            <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+              Proportional fund consumption by department
+            </p>
           </div>
 
           <div className="h-64 my-4 flex items-center justify-center">
             {totalSpent > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie 
-                    data={budgetCategories.filter((c) => c.spent > 0)} 
-                    cx="50%" cy="50%" innerRadius={55} outerRadius={85}
-                    dataKey="spent" nameKey="name" paddingAngle={4}
+                  <Pie
+                    data={budgetCategories.filter((c) => c.spent > 0)}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={54}
+                    outerRadius={84}
+                    dataKey="spent"
+                    nameKey="name"
+                    paddingAngle={4}
                   >
-                    {budgetCategories.filter((c) => c.spent > 0).map((entry, idx) => (
-                      <Cell 
-                        key={idx} 
-                        fill={entry.color || DISTINCT_CATEGORY_COLORS[idx % DISTINCT_CATEGORY_COLORS.length]} 
-                        stroke="#121215" 
-                        strokeWidth={2} 
-                      />
-                    ))}
+                    {budgetCategories
+                      .filter((c) => c.spent > 0)
+                      .map((entry, idx) => (
+                        <Cell
+                          key={entry._id}
+                          fill={
+                            entry.color ||
+                            DISTINCT_CATEGORY_COLORS[idx % DISTINCT_CATEGORY_COLORS.length]
+                          }
+                          stroke={isDark ? "#171718" : "#ffffff"}
+                          strokeWidth={2}
+                        />
+                      ))}
                   </Pie>
                   <Tooltip
                     contentStyle={{
-                      background: "#121215",
-                      border: "1px solid #27272a",
-                      borderRadius: "8px",
+                      background: "#122020",
+                      border: "1px solid rgba(255,255,255,0.12)",
+                      borderRadius: "14px",
                       color: "#fff",
                       fontSize: "12px",
                     }}
                     formatter={(val: unknown) => `₱${Number(val || 0).toLocaleString()}`}
                   />
-                  <Legend 
-                    formatter={(value) => <span className="text-xs text-zinc-400 font-medium">{value}</span>}
+                  <Legend
+                    formatter={(value) => (
+                      <span className="text-xs text-[var(--color-text-muted)] font-medium">
+                        {value}
+                      </span>
+                    )}
                   />
                 </PieChart>
               </ResponsiveContainer>
             ) : (
-              <div className="text-center text-zinc-500 text-xs py-8">
-                <PieChartIcon className="w-8 h-8 opacity-30 text-zinc-400 mx-auto mb-2" />
+              <div className="text-center text-[var(--color-text-muted)] text-xs py-8">
+                <PieChartIcon className="w-8 h-8 opacity-35 mx-auto mb-2" aria-hidden="true" />
                 <span>No disbursements recorded yet to visualize breakdown.</span>
               </div>
             )}
           </div>
 
-          <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-400 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <div className="p-3 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] text-xs text-[var(--color-text-muted)] flex items-center gap-2.5">
+            <CheckCircle2
+              className="w-4 h-4 text-[#15803d] dark:text-[#9efc65] shrink-0"
+              aria-hidden="true"
+            />
             <span>Categories automatically validate transactions against remaining balances.</span>
           </div>
         </div>
 
-        {/* Category Cards List */}
-        <div className="lg:col-span-2 p-4 md:p-5 rounded-xl bg-[#121215] border border-zinc-800 flex flex-col justify-between">
+        {/* Category Envelopes List */}
+        <div className="lg:col-span-2 ot-card p-5 sm:p-6 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800">
+            <div className="flex items-center justify-between pb-4 mb-4 border-b border-[var(--color-border)]">
               <div>
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-zinc-400" />
-                  <span>Category Utilization & Caps</span>
+                <h3 className="font-display text-base font-semibold text-[var(--color-text)] flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[var(--color-text-muted)]" aria-hidden="true" />
+                  <span>Category utilization &amp; caps</span>
                 </h3>
-                <p className="text-[11px] text-zinc-500 mt-0.5">Real-time depletion trackers for each authorized envelope</p>
+                <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+                  Real-time depletion trackers for each authorized envelope
+                </p>
               </div>
-              <span className="text-xs font-mono text-zinc-400 font-semibold">
-                {budgetCategories.length} Envelopes
+              <span className="text-xs font-mono font-semibold px-3 py-1 rounded-full bg-[var(--color-surface)] text-[var(--color-text)]">
+                {budgetCategories.length} envelopes
               </span>
             </div>
 
             {budgetCategories.length === 0 ? (
-              <div className="text-center py-12 text-zinc-500">
-                <PiggyBank className="w-8 h-8 mx-auto mb-2 opacity-30 text-zinc-400" />
-                <p className="text-xs font-medium text-zinc-400">No budget envelopes defined</p>
-                <p className="text-[11px] text-zinc-600 mt-0.5">Click &quot;Add Category&quot; to establish spending limits.</p>
+              <div className="text-center py-14 text-[var(--color-text-muted)]">
+                <PiggyBank className="w-9 h-9 mx-auto mb-2 opacity-35" aria-hidden="true" />
+                <p className="font-display text-sm font-semibold text-[var(--color-text)]">
+                  No budget envelopes defined
+                </p>
+                <p className="text-xs mt-1">
+                  Click &quot;Add category&quot; to establish spending limits.
+                </p>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 {budgetCategories.map((cat, catIdx) => {
-                  const pct = cat.allocated > 0 ? Math.round((cat.spent / cat.allocated) * 100) : 0;
+                  const pct =
+                    cat.allocated > 0 ? Math.round((cat.spent / cat.allocated) * 100) : 0;
                   const remaining = Math.max(0, cat.allocated - cat.spent);
-                  const envelopeColor = cat.color || DISTINCT_CATEGORY_COLORS[catIdx % DISTINCT_CATEGORY_COLORS.length];
+                  const envelopeColor =
+                    cat.color ||
+                    DISTINCT_CATEGORY_COLORS[catIdx % DISTINCT_CATEGORY_COLORS.length];
 
                   return (
-                    <div 
+                    <div
                       key={cat._id}
-                      className="p-3.5 rounded-lg bg-zinc-900/60 border border-zinc-800/80 hover:bg-zinc-800/40 transition-colors space-y-2"
+                      className="p-4 rounded-2xl bg-[var(--color-surface)]/75 border border-[var(--color-border)] hover:border-[var(--color-border-strong)] transition-colors space-y-2.5"
                     >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <span 
-                            className="w-2.5 h-2.5 rounded-full shrink-0 shadow-xs"
-                            style={{ backgroundColor: envelopeColor }} 
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+                          <span
+                            className="w-3 h-3 rounded-full shrink-0 border border-black/15"
+                            style={{ backgroundColor: envelopeColor }}
+                            aria-hidden="true"
                           />
-                          <span className="font-semibold text-sm text-white">{cat.name}</span>
+                          <span className="font-display font-semibold text-sm text-[var(--color-text)] truncate">
+                            {cat.name}
+                          </span>
                           {pct >= 90 && (
-                            <span className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded bg-rose-500/15 text-rose-400 border border-rose-500/30 flex items-center gap-1">
-                              <AlertTriangle className="w-2.5 h-2.5" /> High Usage
+                            <span className="ot-badge bg-rose-600 text-white">
+                              <AlertTriangle className="w-3 h-3" aria-hidden="true" /> High usage
                             </span>
                           )}
                         </div>
 
                         {canManageBudget && (
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
+                              type="button"
                               onClick={() => handleOpenEdit(cat)}
-                              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"
-                              title="Edit Category"
+                              className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-card)] transition-colors cursor-pointer"
+                              aria-label={`Edit ${cat.name}`}
                             >
-                              <Edit2 className="w-3.5 h-3.5" />
+                              <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleDeleteCategory(cat._id, cat.name)}
                               disabled={deletingId === cat._id}
-                              className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                              title="Delete Category"
+                              className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                              aria-label={`Delete ${cat.name}`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                           </div>
                         )}
                       </div>
 
-                      {/* Progress bar */}
-                      <div className="w-full bg-zinc-800/80 rounded-full h-1.5 overflow-hidden">
-                        <div 
+                      <div className="w-full bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-full h-2 overflow-hidden">
+                        <div
                           className={`h-full rounded-full transition-all duration-500 ${
-                            pct >= 95 ? "bg-rose-500" :
-                            pct >= 75 ? "bg-amber-400" : "bg-white"
+                            pct >= 95
+                              ? "bg-rose-500"
+                              : pct >= 75
+                              ? "bg-[#f8c74a]"
+                              : "bg-[#122020] dark:bg-[#9efc65]"
                           }`}
                           style={{ width: `${Math.min(pct, 100)}%` }}
                         />
                       </div>
 
-                      <div className="flex items-center justify-between text-xs text-zinc-400 font-mono">
+                      <div className="flex items-center justify-between text-xs font-mono flex-wrap gap-2">
                         <div>
-                          <span className="text-zinc-200">₱{cat.spent.toLocaleString()} spent</span>
-                          <span className="text-zinc-600 mx-1.5">/</span>
-                          <span className="text-zinc-400">₱{cat.allocated.toLocaleString()} cap</span>
+                          <span className="font-semibold text-[var(--color-text)]">
+                            ₱{cat.spent.toLocaleString()} spent
+                          </span>
+                          <span className="text-[var(--color-text-subtle)] mx-1.5">/</span>
+                          <span className="text-[var(--color-text-muted)]">
+                            ₱{cat.allocated.toLocaleString()} cap
+                          </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className={`font-semibold ${pct >= 95 ? "text-rose-400" : pct >= 75 ? "text-amber-400" : "text-zinc-200"}`}>
+                          <span
+                            className={`font-bold ${
+                              pct >= 95
+                                ? "text-rose-600 dark:text-rose-400"
+                                : pct >= 75
+                                ? "text-amber-700 dark:text-[#fde589]"
+                                : "text-[var(--color-text)]"
+                            }`}
+                          >
                             {pct}%
                           </span>
-                          <span className="text-zinc-500 text-[10px]">
+                          <span className="text-[var(--color-text-muted)] text-[11px]">
                             (₱{remaining.toLocaleString()} left)
                           </span>
                         </div>
@@ -505,36 +563,46 @@ export default function BudgetPage() {
       {/* ── Add Category Modal ── */}
       {showAddModal && (
         <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#121215] border border-zinc-800 rounded-2xl p-5 w-full max-w-md shadow-2xl animate-modal-pop">
-              <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800">
-                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <PiggyBank className="w-4 h-4 text-zinc-300" />
-                  <span>New Budget Envelope</span>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 ot-modal-backdrop animate-fade-in"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowAddModal(false);
+            }}
+          >
+            <div className="ot-modal-card p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto">
+              <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-[var(--color-border)]">
+                <h3 className="font-display text-base font-semibold text-[var(--color-text)] flex items-center gap-2">
+                  <PiggyBank className="w-4 h-4" aria-hidden="true" />
+                  <span>New budget envelope</span>
                 </h3>
-                <button onClick={() => setShowAddModal(false)} className="text-zinc-400 hover:text-white transition-colors">
-                  <X className="w-4 h-4" />
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  aria-label="Close modal"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
               <form onSubmit={handleAddCategory} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium uppercase tracking-wider text-zinc-400 mb-1.5">
-                    Category Name
+                  <label className="block text-xs font-semibold text-[var(--color-text)] mb-1.5">
+                    Category name
                   </label>
                   <input
                     type="text"
                     required
                     placeholder="e.g., Marketing, Logistics, Venue"
-                    className="w-full px-3.5 py-2 text-xs bg-zinc-900 border border-zinc-800 rounded-lg text-white outline-none focus:border-zinc-500 transition-colors"
+                    className="ot-input"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium uppercase tracking-wider text-zinc-400 mb-1.5">
-                    Allocated Amount (₱)
+                  <label className="block text-xs font-semibold text-[var(--color-text)] mb-1.5">
+                    Allocated amount (₱)
                   </label>
                   <input
                     type="number"
@@ -542,24 +610,27 @@ export default function BudgetPage() {
                     step="0.01"
                     required
                     placeholder="e.g., 25000"
-                    className="w-full px-3.5 py-2 text-xs bg-zinc-900 border border-zinc-800 rounded-lg text-white outline-none focus:border-zinc-500 font-mono transition-colors"
+                    className="ot-input font-mono"
                     value={formData.allocated}
                     onChange={(e) => setFormData({ ...formData, allocated: e.target.value })}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium uppercase tracking-wider text-zinc-400 mb-1.5">
-                    Theme Color Indicator
+                  <label className="block text-xs font-semibold text-[var(--color-text)] mb-1.5">
+                    Color indicator
                   </label>
                   <div className="flex items-center gap-2 flex-wrap pt-1">
-                    {availableColors.map((c) => (
+                    {DISTINCT_CATEGORY_COLORS.map((c) => (
                       <button
                         key={c}
                         type="button"
+                        aria-label={`Select color ${c}`}
                         onClick={() => setFormData({ ...formData, color: c })}
-                        className={`w-6 h-6 rounded-full transition-transform cursor-pointer ${
-                          formData.color === c ? "scale-110 ring-2 ring-white ring-offset-2 ring-offset-zinc-950" : "hover:scale-105 opacity-80 hover:opacity-100"
+                        className={`w-7 h-7 rounded-full transition-transform cursor-pointer border border-black/15 ${
+                          formData.color === c
+                            ? "scale-110 ring-2 ring-[var(--color-text)] ring-offset-2 ring-offset-[var(--color-surface-card)]"
+                            : "hover:scale-105 opacity-85 hover:opacity-100"
                         }`}
                         style={{ backgroundColor: c }}
                       />
@@ -567,20 +638,16 @@ export default function BudgetPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 pt-3 border-t border-zinc-800">
+                <div className="flex items-center gap-2.5 pt-3 border-t border-[var(--color-border)]">
                   <button
                     type="button"
                     onClick={() => setShowAddModal(false)}
-                    className="flex-1 py-2 text-xs font-semibold text-zinc-300 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors cursor-pointer"
+                    className="ot-btn-secondary flex-1"
                   >
                     Cancel
                   </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 py-2 text-xs font-semibold text-zinc-950 bg-white hover:bg-zinc-200 rounded-lg shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
-                  >
-                    {isSubmitting ? "Creating..." : "Save Envelope"}
+                  <button type="submit" disabled={isSubmitting} className="ot-btn-primary flex-1">
+                    {isSubmitting ? "Creating..." : "Save envelope"}
                   </button>
                 </div>
               </form>
@@ -592,59 +659,74 @@ export default function BudgetPage() {
       {/* ── Edit Category Modal ── */}
       {editingCategory && (
         <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#121215] border border-zinc-800 rounded-2xl p-5 w-full max-w-md shadow-2xl animate-modal-pop">
-              <div className="flex items-center justify-between pb-3 mb-4 border-b border-zinc-800">
-                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <Edit2 className="w-4 h-4 text-zinc-300" />
-                  <span>Edit Budget Envelope</span>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 ot-modal-backdrop animate-fade-in"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setEditingCategory(null);
+            }}
+          >
+            <div className="ot-modal-card p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto">
+              <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-[var(--color-border)]">
+                <h3 className="font-display text-base font-semibold text-[var(--color-text)] flex items-center gap-2">
+                  <Edit2 className="w-4 h-4" aria-hidden="true" />
+                  <span>Edit budget envelope</span>
                 </h3>
-                <button onClick={() => setEditingCategory(null)} className="text-zinc-400 hover:text-white transition-colors">
-                  <X className="w-4 h-4" />
+                <button
+                  type="button"
+                  onClick={() => setEditingCategory(null)}
+                  aria-label="Close modal"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
               <form onSubmit={handleUpdateCategory} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium uppercase tracking-wider text-zinc-400 mb-1.5">
-                    Category Name
+                  <label className="block text-xs font-semibold text-[var(--color-text)] mb-1.5">
+                    Category name
                   </label>
                   <input
                     type="text"
                     required
-                    className="w-full px-3.5 py-2 text-xs bg-zinc-900 border border-zinc-800 rounded-lg text-white outline-none focus:border-zinc-500 transition-colors"
+                    className="ot-input"
                     value={editFormData.name}
                     onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium uppercase tracking-wider text-zinc-400 mb-1.5">
-                    Allocated Amount (₱)
+                  <label className="block text-xs font-semibold text-[var(--color-text)] mb-1.5">
+                    Allocated amount (₱)
                   </label>
                   <input
                     type="number"
                     min="1"
                     step="0.01"
                     required
-                    className="w-full px-3.5 py-2 text-xs bg-zinc-900 border border-zinc-800 rounded-lg text-white outline-none focus:border-zinc-500 font-mono transition-colors"
+                    className="ot-input font-mono"
                     value={editFormData.allocated}
-                    onChange={(e) => setEditFormData({ ...editFormData, allocated: e.target.value })}
+                    onChange={(e) =>
+                      setEditFormData({ ...editFormData, allocated: e.target.value })
+                    }
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium uppercase tracking-wider text-zinc-400 mb-1.5">
-                    Theme Color Indicator
+                  <label className="block text-xs font-semibold text-[var(--color-text)] mb-1.5">
+                    Color indicator
                   </label>
                   <div className="flex items-center gap-2 flex-wrap pt-1">
-                    {availableColors.map((c) => (
+                    {DISTINCT_CATEGORY_COLORS.map((c) => (
                       <button
                         key={c}
                         type="button"
+                        aria-label={`Select color ${c}`}
                         onClick={() => setEditFormData({ ...editFormData, color: c })}
-                        className={`w-6 h-6 rounded-full transition-transform cursor-pointer ${
-                          editFormData.color === c ? "scale-110 ring-2 ring-white ring-offset-2 ring-offset-zinc-950" : "hover:scale-105 opacity-80 hover:opacity-100"
+                        className={`w-7 h-7 rounded-full transition-transform cursor-pointer border border-black/15 ${
+                          editFormData.color === c
+                            ? "scale-110 ring-2 ring-[var(--color-text)] ring-offset-2 ring-offset-[var(--color-surface-card)]"
+                            : "hover:scale-105 opacity-85 hover:opacity-100"
                         }`}
                         style={{ backgroundColor: c }}
                       />
@@ -652,20 +734,16 @@ export default function BudgetPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 pt-3 border-t border-zinc-800">
+                <div className="flex items-center gap-2.5 pt-3 border-t border-[var(--color-border)]">
                   <button
                     type="button"
                     onClick={() => setEditingCategory(null)}
-                    className="flex-1 py-2 text-xs font-semibold text-zinc-300 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors cursor-pointer"
+                    className="ot-btn-secondary flex-1"
                   >
                     Cancel
                   </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 py-2 text-xs font-semibold text-zinc-950 bg-white hover:bg-zinc-200 rounded-lg shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
-                  >
-                    {isSubmitting ? "Updating..." : "Update Envelope"}
+                  <button type="submit" disabled={isSubmitting} className="ot-btn-primary flex-1">
+                    {isSubmitting ? "Updating..." : "Update envelope"}
                   </button>
                 </div>
               </form>
@@ -674,12 +752,12 @@ export default function BudgetPage() {
         </Portal>
       )}
 
-      {/* ── Confirmation Modal ── */}
+      {/* ── Delete Confirmation Modal ── */}
       <ConfirmModal
         isOpen={Boolean(categoryToDelete)}
-        title="Delete Budget Envelope"
+        title="Delete budget envelope"
         message={`Are you sure you want to delete the "${categoryToDelete?.name}" budget category? All transaction associations will remain in ledger history.`}
-        confirmText="Delete Envelope"
+        confirmText="Delete envelope"
         variant="danger"
         isLoading={Boolean(deletingId)}
         onConfirm={confirmDeleteCategory}

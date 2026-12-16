@@ -83,6 +83,35 @@ describe("Phase 7: Platform, CI, and Hygiene Hardening", () => {
         User.findById = origFindById;
       }
     });
+
+    it("attaches active user when valid opaque Asgardeo token resolves via UserInfo (for Link Wallet nonce)", async () => {
+      const fakeUser = { _id: "u-asg-1", asgardeoId: "asg-sub-123", isActive: true };
+      const origFindOne = User.findOne;
+      const origFetch = global.fetch;
+      User.findOne = async (q) => (q && q.asgardeoId === "asg-sub-123" ? fakeUser : null);
+      global.fetch = async (url) => {
+        if (String(url).includes("/oauth2/userinfo")) {
+          return { ok: true, json: async () => ({ sub: "asg-sub-123" }) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      };
+      try {
+        const req = { headers: { authorization: "Bearer opaque-asgardeo-uuid-token" } };
+        let nextCalls = 0;
+        const res = { status: () => res, json: () => res };
+
+        await authMiddleware.optionalAuthenticate(req, res, () => {
+          nextCalls++;
+        });
+
+        assert.equal(nextCalls, 1);
+        assert.equal(req.user, fakeUser);
+        assert.equal(req.auth._source, "asgardeo");
+      } finally {
+        User.findOne = origFindOne;
+        global.fetch = origFetch;
+      }
+    });
   });
 
   // ── L-03: verifyAsgardeoJWT audience check ──────────────────────────────────

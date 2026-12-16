@@ -155,8 +155,13 @@ router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => 
   try {
     const targetOrgId = req.params.orgId.toString();
     const users = await User.find({
-      "memberships.organization": req.params.orgId,
-      "memberships.isActive": true,
+      isActive: { $ne: false },
+      memberships: {
+        $elemMatch: {
+          organization: req.params.orgId,
+          isActive: true,
+        },
+      },
     })
       .select("-asgardeoId -nonce -nonceExpiresAt -pushTokens -notificationPreferences -encryptedPrivateKey -encryptedMnemonic -keyExportNonce -keyExportNonceExpiresAt")
       .lean();
@@ -167,7 +172,7 @@ router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => 
       ? users
       : users.map((u) => {
           const scopedMemberships = (u.memberships || []).filter(
-            (m) => (m.organization?._id || m.organization)?.toString() === targetOrgId
+            (m) => m.isActive !== false && (m.organization?._id || m.organization)?.toString() === targetOrgId
           );
           if (isViewer) {
             return {
@@ -193,15 +198,51 @@ router.get("/:orgId/members", authenticate, requireRole(4), async (req, res) => 
 /// PATCH /api/organizations/:orgId — Update (Level 1 only)
 router.patch("/:orgId", authenticate, requireRole(1), async (req, res) => {
   try {
-    // Whitelist allowed fields to prevent mass assignment
+    // Whitelist & validate allowed fields to prevent mass assignment or governance tampering
+    const { isSafeDocumentUrl } = require("../utils/urlValidation");
     const { name, description, highValueThreshold, requiredApprovals, isPrivate, logoUrl, contractAddress } = req.body;
     const allowedUpdates = {};
-    if (name !== undefined) allowedUpdates.name = name;
-    if (description !== undefined) allowedUpdates.description = description;
-    if (highValueThreshold !== undefined) allowedUpdates.highValueThreshold = highValueThreshold;
-    if (requiredApprovals !== undefined) allowedUpdates.requiredApprovals = requiredApprovals;
-    if (isPrivate !== undefined) allowedUpdates.isPrivate = isPrivate;
-    if (logoUrl !== undefined) allowedUpdates.logoUrl = logoUrl;
+    if (name !== undefined) {
+      if (typeof name !== "string" || !name.trim() || name.trim().length > 140) {
+        return res.status(400).json({ error: "Organization name must be 1-140 characters" });
+      }
+      allowedUpdates.name = name.trim();
+    }
+    if (description !== undefined) {
+      if (typeof description !== "string" || description.length > 2000) {
+        return res.status(400).json({ error: "Description must be under 2000 characters" });
+      }
+      allowedUpdates.description = description;
+    }
+    if (highValueThreshold !== undefined) {
+      const parsedThreshold = Number(highValueThreshold);
+      if (!Number.isFinite(parsedThreshold) || parsedThreshold < 0) {
+        return res.status(400).json({ error: "highValueThreshold must be a finite non-negative number" });
+      }
+      allowedUpdates.highValueThreshold = parsedThreshold;
+    }
+    if (requiredApprovals !== undefined) {
+      const parsedReq = Number(requiredApprovals);
+      if (!Number.isInteger(parsedReq) || parsedReq < 1 || parsedReq > 10) {
+        return res.status(400).json({ error: "requiredApprovals must be an integer between 1 and 10" });
+      }
+      allowedUpdates.requiredApprovals = parsedReq;
+    }
+    if (isPrivate !== undefined) {
+      if (typeof isPrivate !== "boolean") {
+        return res.status(400).json({ error: "isPrivate must be a boolean" });
+      }
+      allowedUpdates.isPrivate = isPrivate;
+    }
+    if (logoUrl !== undefined) {
+      if (logoUrl === "" || logoUrl === null) {
+        allowedUpdates.logoUrl = "";
+      } else if (typeof logoUrl === "string" && isSafeDocumentUrl(logoUrl)) {
+        allowedUpdates.logoUrl = logoUrl.trim();
+      } else {
+        return res.status(400).json({ error: "logoUrl must be a safe HTTPS, /uploads, or raster data image URL" });
+      }
+    }
     if (contractAddress !== undefined) {
       const { ethers } = require("ethers");
       if (contractAddress === "" || contractAddress === null) {

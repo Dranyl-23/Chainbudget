@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, Image, TextInput, ActivityIndicator, Alert, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, Image, TextInput, ActivityIndicator, Alert, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
@@ -22,6 +22,7 @@ export default function ScannerScreen() {
   const currentOrgId = route.params?.orgId || activeOrgId;
 
   const [image, setImage] = useState<string | null>(null);
+  const [imageMeta, setImageMeta] = useState<{ name: string; type: string } | null>(null);
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -50,6 +51,22 @@ export default function ScannerScreen() {
     }
   };
 
+  const resolveImageMime = (uri: string, mimeType?: string | null): { name: string; type: string } => {
+    const rawName = uri.split('/').pop() || 'receipt.jpg';
+    const match = /\.(\w+)$/.exec(rawName);
+    const ext = match ? match[1].toLowerCase() : 'jpg';
+    const normalizedExt = ext === 'jpg' ? 'jpeg' : ext;
+    const type =
+      mimeType && mimeType.startsWith('image/')
+        ? mimeType === 'image/jpg'
+          ? 'image/jpeg'
+          : mimeType
+        : ['jpeg', 'png', 'webp', 'gif'].includes(normalizedExt)
+        ? `image/${normalizedExt}`
+        : 'image/jpeg';
+    return { name: rawName, type };
+  };
+
   const pickImage = async (useCamera: boolean) => {
     await triggerLightHaptic();
     let result;
@@ -60,34 +77,42 @@ export default function ScannerScreen() {
         return;
       }
       result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
         allowsEditing: true,
-        quality: 0.5,
+        quality: 0.6,
       });
     } else {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        showToast('Photo library permission is required to select receipts.', 'warning');
+        return;
+      }
       result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
         allowsEditing: true,
-        quality: 0.5,
+        quality: 0.6,
       });
     }
 
-    if (!result.canceled) {
-      setImage(result.assets[0].uri);
-      performRealAIScan(result.assets[0].uri);
+    if (!result.canceled && result.assets?.[0]?.uri) {
+      const asset = result.assets[0];
+      const meta = resolveImageMime(asset.uri, asset.mimeType);
+      setImage(asset.uri);
+      setImageMeta(meta);
+      performRealAIScan(asset.uri, meta);
     }
   };
 
-  const performRealAIScan = async (uri: string) => {
+  const performRealAIScan = async (uri: string, meta?: { name: string; type: string }) => {
     setIsScanning(true);
     try {
-      const filename = uri.split('/').pop() || 'receipt.jpg';
-      const match = /\.(\w+)$/.exec(filename);
-      const type = match ? `image/${match[1]}` : `image/jpeg`;
+      const resolved = meta || resolveImageMime(uri);
 
       const formData = new FormData();
       formData.append('receipt', {
         uri,
-        name: filename,
-        type,
+        name: resolved.name,
+        type: resolved.type,
       } as any);
 
       const res = await api.post('/ai/scan-receipt', formData, {
@@ -95,13 +120,17 @@ export default function ScannerScreen() {
         timeout: 30000, // AI multimodal processing can take 15-30s
       });
 
-      setAmount(res.data.totalAmount?.toString() || '');
+      const parsedTotal = Number(res.data?.totalAmount);
+      if (Number.isFinite(parsedTotal) && parsedTotal > 0) {
+        setAmount(String(Math.round(parsedTotal)));
+      }
       setDescription(`${res.data.merchant ? res.data.merchant + ' - ' : ''}Receipt`);
 
-      // If AI suggested a category and it matches one of our org categories, auto-select it
-      if (res.data.category) {
+      // Backend returns `suggestedCategory` (also accept legacy `category` if present)
+      const aiCategory = res.data?.suggestedCategory || res.data?.category;
+      if (aiCategory) {
         const matched = categories.find(
-          (c) => c.name.toLowerCase() === res.data.category.toLowerCase()
+          (c) => c.name.toLowerCase() === String(aiCategory).toLowerCase()
         );
         if (matched) {
           setSelectedCategory(matched.name);
@@ -118,31 +147,64 @@ export default function ScannerScreen() {
   };
 
   const submitRequest = async () => {
-    if (!amount || !description) {
-      showToast('Please fill in amount and description.', 'warning');
+    const parsedAmount = Number(amount);
+    if (!amount || !Number.isInteger(parsedAmount) || parsedAmount < 1) {
+      showToast('Please enter a valid whole-number amount (e.g. 500).', 'warning');
       return;
     }
-
+    if (!description.trim()) {
+      showToast('Please enter a description for this request.', 'warning');
+      return;
+    }
     if (!currentOrgId) {
       showToast('No organization selected.', 'warning');
+      return;
+    }
+    if (categories.length > 0 && !selectedCategory) {
+      showToast('Please select a budget category.', 'warning');
       return;
     }
 
     setIsSubmitting(true);
     try {
+      let documentUrl: string | undefined;
+      let documentHash: string | undefined;
+
+      // Upload the scanned receipt photo so it is attached and hashed on the transaction (C-15)
+      if (image) {
+        const meta = imageMeta || resolveImageMime(image);
+        const uploadData = new FormData();
+        uploadData.append('file', {
+          uri: image,
+          name: meta.name,
+          type: meta.type,
+        } as any);
+        const uploadRes = await api.post('/upload', uploadData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: 30000,
+        });
+        documentUrl = uploadRes.data?.documentUrl;
+        documentHash = uploadRes.data?.documentHash;
+      }
+
       await api.post(`/transactions`, {
         organizationId: currentOrgId,
         type: 'expense',
-        amount: Number(amount),
-        description,
-        category: selectedCategory || 'General',
+        amount: parsedAmount,
+        description: description.trim(),
+        category: selectedCategory || categories[0]?.name || 'General',
+        ...(documentUrl ? { documentUrl } : {}),
+        ...(documentHash ? { documentHash } : {}),
       });
 
+      await triggerSuccessHaptic();
       showToast('Fund request submitted successfully!', 'success');
       setImage(null);
+      setImageMeta(null);
       setAmount('');
       setDescription('');
     } catch (err: any) {
+      await triggerErrorHaptic();
       showToast(err.response?.data?.error || err.message || 'Failed to submit request', 'error');
     } finally {
       setIsSubmitting(false);
@@ -152,14 +214,20 @@ export default function ScannerScreen() {
 
 
   return (
-    <KeyboardAwareScrollView 
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: 16, paddingTop: (insets.top || 0) + 16, paddingBottom: 100 }}
-      keyboardShouldPersistTaps="handled"
-      enableOnAndroid={true}
-      extraScrollHeight={20}
-      showsVerticalScrollIndicator={false}
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior="padding"
+      keyboardVerticalOffset={0}
     >
+      <KeyboardAwareScrollView 
+        style={{ backgroundColor: colors.background }}
+        contentContainerStyle={{ padding: 16, paddingTop: (insets.top || 0) + 16, paddingBottom: 120 }}
+        keyboardShouldPersistTaps="handled"
+        enableOnAndroid={true}
+        enableAutomaticScroll={true}
+        extraScrollHeight={Platform.OS === 'android' ? 110 : 60}
+        showsVerticalScrollIndicator={false}
+      >
       <View className="mb-6">
         <Text style={{ color: colors.textPrimary }} className="text-2xl font-bold mb-1">Request Funds</Text>
         <Text style={{ color: colors.textSecondary }} className="text-sm">
@@ -171,44 +239,42 @@ export default function ScannerScreen() {
       <View style={{ flexDirection: 'row', gap: 12, marginBottom: 24 }}>
         <TouchableOpacity 
           onPress={() => pickImage(true)}
-          activeOpacity={0.7}
+          activeOpacity={0.8}
           style={{ 
             flex: 1,
             height: 52,
-            backgroundColor: colors.surface, 
-            borderColor: colors.accentCyan + (isDark ? '60' : '80'),
-            borderWidth: 1.5,
-            borderRadius: 16,
+            backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+            borderRadius: 999,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
             paddingHorizontal: 12,
           }}
         >
-          <Ionicons name="camera" size={20} color={colors.accentCyan} style={{ marginRight: 8 }} />
-          <Text style={{ color: colors.accentCyan, fontWeight: '700', fontSize: 14, textAlign: 'center' }}>
+          <Ionicons name="camera" size={19} color={isDark ? '#0b0b0c' : colors.accentLime} style={{ marginRight: 8 }} />
+          <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 14, textAlign: 'center' }}>
             Camera
           </Text>
         </TouchableOpacity>
         
         <TouchableOpacity 
           onPress={() => pickImage(false)}
-          activeOpacity={0.7}
+          activeOpacity={0.8}
           style={{ 
             flex: 1,
             height: 52,
             backgroundColor: colors.surface, 
-            borderColor: colors.primary + (isDark ? '60' : '80'),
-            borderWidth: 1.5,
-            borderRadius: 16,
+            borderColor: colors.borderStrong,
+            borderWidth: 1,
+            borderRadius: 999,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
             paddingHorizontal: 12,
           }}
         >
-          <Ionicons name="image" size={20} color={colors.primary} style={{ marginRight: 8 }} />
-          <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 14, textAlign: 'center' }}>
+          <Ionicons name="image" size={19} color={colors.textPrimary} style={{ marginRight: 8 }} />
+          <Text style={{ color: colors.textPrimary, fontWeight: '800', fontSize: 14, textAlign: 'center' }}>
             Gallery
           </Text>
         </TouchableOpacity>
@@ -216,14 +282,14 @@ export default function ScannerScreen() {
 
       {image && (
         <View className="mb-6 items-center">
-          <Image source={{ uri: image }} className="w-48 h-64 rounded-2xl border" style={{ borderColor: colors.border }} resizeMode="cover" />
+          <Image source={{ uri: image }} className="w-48 h-64 rounded-3xl border" style={{ borderColor: colors.border }} resizeMode="cover" />
           {isScanning && (
             <View 
               style={{ backgroundColor: colors.modalBackdrop }}
-              className="absolute inset-0 rounded-2xl items-center justify-center"
+              className="absolute inset-0 rounded-3xl items-center justify-center"
             >
-              <ActivityIndicator color={colors.primary} size="large" />
-              <Text style={{ color: colors.primary }} className="font-bold mt-2">AI Scanning...</Text>
+              <ActivityIndicator color={colors.accentLime} size="large" />
+              <Text style={{ color: colors.accentLime }} className="font-extrabold mt-2">AI Scanning...</Text>
             </View>
           )}
         </View>
@@ -231,7 +297,7 @@ export default function ScannerScreen() {
 
       <View 
         style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-        className="p-5 rounded-3xl border mb-8 shadow-sm space-y-4"
+        className="p-5 rounded-3xl border mb-8 space-y-4"
       >
         <View className="mb-4">
           <Text style={{ color: colors.textSecondary }} className="text-xs uppercase tracking-widest font-bold mb-2">
@@ -244,8 +310,8 @@ export default function ScannerScreen() {
             placeholder="0.00"
             placeholderTextColor={colors.inputPlaceholder}
             style={{ 
-              backgroundColor: isDark ? 'rgba(0,0,0,0.45)' : colors.backgroundSecondary,
-              borderColor: colors.border,
+              backgroundColor: colors.inputBackground,
+              borderColor: colors.inputBorder,
               color: colors.textPrimary,
             }}
             className="border p-4 rounded-2xl text-lg font-bold"
@@ -262,8 +328,8 @@ export default function ScannerScreen() {
             placeholder="What is this for?"
             placeholderTextColor={colors.inputPlaceholder}
             style={{ 
-              backgroundColor: isDark ? 'rgba(0,0,0,0.45)' : colors.backgroundSecondary,
-              borderColor: colors.border,
+              backgroundColor: colors.inputBackground,
+              borderColor: colors.inputBorder,
               color: colors.textPrimary,
             }}
             className="border p-4 rounded-2xl"
@@ -287,10 +353,10 @@ export default function ScannerScreen() {
                       setSelectedCategory(cat.name);
                     }}
                     style={{
-                      backgroundColor: isSelected ? colors.primaryMuted : colors.cardGlass,
+                      backgroundColor: isSelected ? colors.primary : colors.card,
                       borderColor: isSelected ? colors.primary : colors.border,
-                      borderWidth: 1.5,
-                      borderRadius: 14,
+                      borderWidth: 1,
+                      borderRadius: 999,
                       paddingHorizontal: 14,
                       paddingVertical: 8,
                       marginRight: 8,
@@ -303,14 +369,14 @@ export default function ScannerScreen() {
                         width: 8,
                         height: 8,
                         borderRadius: 4,
-                        backgroundColor: cat.color || colors.primary,
+                        backgroundColor: isSelected ? colors.accentLime : (cat.color || colors.primary),
                         marginRight: 6,
                       }}
                     />
                     <Text
                       style={{
-                        color: isSelected ? colors.primary : colors.textSecondary,
-                        fontWeight: isSelected ? '700' : '500',
+                        color: isSelected ? colors.textInverse : colors.textSecondary,
+                        fontWeight: isSelected ? '800' : '600',
                         fontSize: 13,
                       }}
                     >
@@ -327,8 +393,8 @@ export default function ScannerScreen() {
               placeholder="e.g. Operations, Supplies, Travel"
               placeholderTextColor={colors.inputPlaceholder}
               style={{
-                backgroundColor: isDark ? 'rgba(0,0,0,0.45)' : colors.backgroundSecondary,
-                borderColor: colors.border,
+                backgroundColor: colors.inputBackground,
+                borderColor: colors.inputBorder,
                 color: colors.textPrimary,
               }}
               className="border p-4 rounded-2xl"
@@ -337,21 +403,29 @@ export default function ScannerScreen() {
         </View>
       </View>
 
-
       <TouchableOpacity 
         onPress={submitRequest}
         disabled={isSubmitting || isScanning}
+        activeOpacity={0.85}
         style={{
-          backgroundColor: isSubmitting || isScanning ? colors.borderStrong : colors.primary,
+          backgroundColor: isSubmitting || isScanning
+            ? colors.borderStrong
+            : isDark
+              ? colors.accentLime
+              : colors.anchorDark,
+          borderRadius: 999,
         }}
-        className="w-full py-4 rounded-2xl items-center justify-center mb-10 shadow-lg"
+        className="w-full py-4 items-center justify-center mb-10"
       >
         {isSubmitting ? (
-          <ActivityIndicator color="#ffffff" />
+          <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
         ) : (
-          <Text className="text-white font-extrabold text-base">Submit Request</Text>
+          <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime }} className="font-extrabold text-base">
+            Submit Request
+          </Text>
         )}
       </TouchableOpacity>
-    </KeyboardAwareScrollView>
+      </KeyboardAwareScrollView>
+    </KeyboardAvoidingView>
   );
 }

@@ -93,17 +93,17 @@ export default function OfflineBanner() {
           top: insets.top,
           height,
           opacity,
-          backgroundColor: isGreen ? '#059669' : '#DC2626',
+          backgroundColor: isGreen ? '#122020' : '#dc2626',
         },
       ]}
     >
       <Ionicons
         name={isGreen ? 'cloud-done-outline' : 'cloud-offline-outline'}
         size={14}
-        color="#FFFFFF"
+        color={isGreen ? '#9efc65' : '#FFFFFF'}
         style={{ marginRight: 6 }}
       />
-      <Text style={styles.text}>
+      <Text style={[styles.text, { color: isGreen ? '#9efc65' : '#FFFFFF' }]}>
         {isGreen ? 'Back Online • Connected to Network' : 'Offline Mode • Showing Cached Data'}
       </Text>
     </Animated.View>
@@ -116,7 +116,7 @@ const styles = StyleSheet.create({
     left: 12,
     right: 12,
     zIndex: 9999,
-    borderRadius: 12,
+    borderRadius: 999,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

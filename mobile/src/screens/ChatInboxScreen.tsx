@@ -244,26 +244,26 @@ export default function ChatInboxScreen() {
             style={[
               styles.avatarBox,
               {
-                backgroundColor: isDark ? '#312E81' : '#EEF2FF',
-                borderColor: isDark ? 'rgba(99, 102, 241, 0.3)' : '#E0E7FF',
+                backgroundColor: colors.anchorDark,
+                borderColor: 'rgba(158, 252, 101, 0.30)',
               },
             ]}
           >
             {logoUri ? (
               <Image source={{ uri: logoUri }} style={styles.avatarImage} />
             ) : (
-              <Text style={[styles.avatarInitial, { color: isDark ? '#C7D2FE' : '#4F46E5' }]}>
+              <Text style={[styles.avatarInitial, { color: colors.accentLime }]}>
                 {org.name.charAt(0).toUpperCase()}
               </Text>
             )}
           </View>
 
-          {/* Messenger-style Vibrant Green Online Badge */}
+          {/* Online Badge */}
           {isOnline && (
             <View
               style={[
                 styles.onlineBadge,
-                { borderColor: isDark ? colors.background : '#FFFFFF' },
+                { borderColor: colors.background },
               ]}
             />
           )}
@@ -290,8 +290,8 @@ export default function ChatInboxScreen() {
                 style={[
                   styles.timestamp,
                   {
-                    color: hasUnread ? '#6366F1' : colors.textMuted,
-                    fontWeight: hasUnread ? '700' : '500',
+                    color: hasUnread ? colors.textPrimary : colors.textMuted,
+                    fontWeight: hasUnread ? '800' : '500',
                   },
                 ]}
               >
@@ -305,7 +305,7 @@ export default function ChatInboxScreen() {
               style={[
                 styles.snippetText,
                 {
-                  color: hasUnread ? (isDark ? '#F8FAFC' : '#0F172A') : colors.textSecondary,
+                  color: hasUnread ? colors.textPrimary : colors.textSecondary,
                   fontWeight: hasUnread ? '700' : '400',
                 },
               ]}
@@ -316,8 +316,8 @@ export default function ChatInboxScreen() {
 
             {/* Unread Count Badge */}
             {hasUnread && (
-              <View style={styles.unreadBadge}>
-                <Text style={styles.unreadBadgeText}>
+              <View style={[styles.unreadBadge, { backgroundColor: isDark ? colors.accentLime : colors.anchorDark }]}>
+                <Text style={[styles.unreadBadgeText, { color: isDark ? '#0b0b0c' : colors.accentLime }]}>
                   {item.unreadCount > 99 ? '99+' : item.unreadCount}
                 </Text>
               </View>
@@ -373,13 +373,13 @@ export default function ChatInboxScreen() {
           </View>
         </View>
 
-        {/* ── SEARCH BAR (Messenger "Ask Meta AI or search" style) ── */}
+        {/* ── SEARCH BAR ── */}
         <View
           style={[
             styles.searchBar,
             {
-              backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : '#F1F5F9',
-              borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E2E8F0',
+              backgroundColor: colors.inputBackground,
+              borderColor: colors.inputBorder,
             },
           ]}
         >
@@ -425,8 +425,8 @@ export default function ChatInboxScreen() {
                     style={[
                       styles.storyAvatarBox,
                       {
-                        backgroundColor: isDark ? '#312E81' : '#EEF2FF',
-                        borderColor: isOnline ? '#10B981' : isDark ? '#4338CA' : '#C7D2FE',
+                        backgroundColor: colors.anchorDark,
+                        borderColor: isOnline ? colors.accentLime : colors.borderStrong,
                       },
                     ]}
                   >
@@ -435,7 +435,7 @@ export default function ChatInboxScreen() {
                     ) : (
                       <Text
                         style={{
-                          color: isDark ? '#C7D2FE' : '#4F46E5',
+                          color: colors.accentLime,
                           fontWeight: '800',
                           fontSize: 18,
                         }}
@@ -494,10 +494,10 @@ export default function ChatInboxScreen() {
           <View
             style={[
               styles.emptyIconBox,
-              { backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF' },
+              { backgroundColor: colors.anchorDark },
             ]}
           >
-            <Ionicons name="chatbubbles" size={44} color="#6366F1" />
+            <Ionicons name="chatbubbles" size={40} color={colors.accentLime} />
           </View>
           <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>No conversations found</Text>
           <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>
@@ -512,6 +512,8 @@ export default function ChatInboxScreen() {
           keyExtractor={(item) => item.organization._id}
           renderItem={renderConversationItem}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
           refreshControl={
             <RefreshControl
@@ -662,7 +664,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   unreadBadge: {
-    backgroundColor: '#6366F1',
+    backgroundColor: '#122020',
     minWidth: 18,
     height: 18,
     borderRadius: 9,
@@ -671,7 +673,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
   },
   unreadBadgeText: {
-    color: '#FFFFFF',
+    color: '#9efc65',
     fontSize: 10,
     fontWeight: '800',
   },

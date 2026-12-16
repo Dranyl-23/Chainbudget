@@ -137,8 +137,9 @@ const UserSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// High-performance compound indexes for membership lookups and push notifications
+// High-performance compound indexes for membership lookups, secondary wallet auth, and push notifications
 UserSchema.index({ "memberships.organization": 1, "memberships.isActive": 1 });
+UserSchema.index({ linkedWallets: 1 });
 UserSchema.index({ "pushTokens.token": 1 });
 
 // Helper: get role level for a specific organization

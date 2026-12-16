@@ -205,24 +205,30 @@ router.get("/feed", async (req, res) => {
 // ── GET /api/public/verify/:hash ── Verify a specific transaction by blockchain hash
 router.get("/verify/:hash", async (req, res) => {
   try {
+    const mongoose = require("mongoose");
     const { hash } = req.params;
-    
-    // Support querying by either blockchainTxHash or internal ID if someone scans an internal QR
-    const query = hash.startsWith("0x") 
-      ? { blockchainTxHash: hash } 
-      : { _id: hash };
+
+    // Support querying by either blockchainTxHash or valid MongoDB ObjectId
+    let query;
+    if (hash.startsWith("0x")) {
+      query = { blockchainTxHash: hash };
+    } else if (mongoose.Types.ObjectId.isValid(hash)) {
+      query = { _id: hash };
+    } else {
+      return res.status(400).json({ error: "Invalid transaction hash or ID format." });
+    }
 
     const transaction = await Transaction.findOne(query)
-      .populate("organization", "name isPrivate contractAddress")
+      .populate("organization", "name isPrivate isActive contractAddress")
       .populate("submittedBy", "displayName walletAddress")
       .lean();
 
-    if (!transaction) {
-      return res.status(404).json({ error: "Transaction not found on this system." });
+    if (!transaction || transaction.status !== "approved") {
+      return res.status(404).json({ error: "Verified transaction not found on this system." });
     }
 
-    if (transaction.organization && transaction.organization.isPrivate) {
-      return res.status(403).json({ error: "This transaction belongs to a private organization and cannot be publicly audited." });
+    if (transaction.organization && (transaction.organization.isPrivate || transaction.organization.isActive === false)) {
+      return res.status(403).json({ error: "This transaction belongs to a private or inactive organization and cannot be publicly audited." });
     }
 
     // Fetch approval signatures from the separate Approval collection
@@ -250,13 +256,19 @@ router.get("/verify/:hash", async (req, res) => {
       documentHash: transaction.documentHash || transaction.receiptIpfsHash || null,
       documentUrl: sanitizePublicDocumentUrl(transaction.documentUrl || transaction.receiptUrl || null),
       submittedBy: transaction.submittedBy?.displayName || transaction.submittedBy?.walletAddress,
-      signatures: approvals.map(a => ({
-        name: a.approver?.displayName,
-        wallet: a.approver?.walletAddress || a.walletAddress,
-        signature: a.digitalSignature, // Cryptographic proof of approval
-        action: a.action,
-        date: a.createdAt
-      }))
+      signatures: approvals
+        .filter((a) => a.action === "approved")
+        .map((a) => ({
+          name: a.approver?.displayName,
+          wallet: a.approver?.walletAddress || a.walletAddress,
+          // C-01: Never expose raw replayable EIP-712 signatures on unauthenticated endpoints
+          signatureVerified: Boolean(a.digitalSignature),
+          signatureFingerprint: a.digitalSignature
+            ? `${a.digitalSignature.slice(0, 12)}...${a.digitalSignature.slice(-6)}`
+            : null,
+          action: a.action,
+          date: a.createdAt,
+        })),
     };
 
     res.json(report);
@@ -268,7 +280,8 @@ router.get("/verify/:hash", async (req, res) => {
 // ── GET /api/public/protocol ── Dynamic live protocol & smart contract discovery endpoint
 router.get("/protocol", async (req, res) => {
   try {
-    const amoyRpc = process.env.AMOY_RPC_URL || "https://rpc-amoy.polygon.technology";
+    // P1-7: Never expose private/keyed AMOY_RPC_URL on unauthenticated public endpoint
+    const amoyRpc = process.env.PUBLIC_AMOY_RPC_URL || "https://rpc-amoy.polygon.technology";
     const masterContract = process.env.CONTRACT_ADDRESS || "";
     const daoContract = process.env.DAO_CONTRACT_ADDRESS || "";
     const sbtContract = process.env.SBT_CONTRACT_ADDRESS || "";

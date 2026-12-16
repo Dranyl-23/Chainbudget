@@ -836,6 +836,7 @@ describe("Phase 5: Concurrency, Atomicity, Consent Flow & Query Safety Suite", (
         walletAddress: member3.walletAddress,
         displayName: member3.displayName,
       },
+      status: "approved",
       isEscrow: true,
       escrowStatus: "locked",
       payerApproved: false,
@@ -843,6 +844,30 @@ describe("Phase 5: Concurrency, Atomicity, Consent Flow & Query Safety Suite", (
       executed: false,
       onChainTxId: null,
     });
+
+    // C-04: Unapproved escrow transactions must NOT be releasable
+    const unapprovedEscrowId = oid();
+    txStore.set(String(unapprovedEscrowId), {
+      _id: unapprovedEscrowId,
+      organization: orgAId,
+      submittedBy: {
+        _id: member3Id,
+        walletAddress: member3.walletAddress,
+        displayName: member3.displayName,
+      },
+      status: "pending_approval",
+      isEscrow: true,
+      escrowStatus: "locked",
+      payerApproved: false,
+      payeeApproved: false,
+      executed: false,
+      onChainTxId: null,
+    });
+    const unapprovedRes = await reqHttp("POST", `/api/transactions/${unapprovedEscrowId}/release-escrow`, {
+      token: tokenFor(exec1),
+      body: {},
+    });
+    assert.equal(unapprovedRes.status, 400, "pending_approval escrow must not be releasable");
 
     // Two concurrent payer calls -> one 200, one 409
     const [p1, p2] = await Promise.all([

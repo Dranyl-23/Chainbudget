@@ -10,11 +10,13 @@ import {
   Alert,
   Modal,
   Animated,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import * as Device from 'expo-device';
+import Constants from 'expo-constants';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
@@ -26,13 +28,14 @@ import api from '../lib/api';
 type FeedbackType = 'bug' | 'suggestion' | 'usability' | 'general';
 
 const CATEGORIES: { id: FeedbackType; label: string; icon: keyof typeof Ionicons.glyphMap; color: string; desc: string }[] = [
-  { id: 'bug', label: 'Bug Report', icon: 'bug-outline', color: '#EF4444', desc: 'Broken feature or glitch' },
-  { id: 'suggestion', label: 'Feature Idea', icon: 'bulb-outline', color: '#10B981', desc: 'New functionality request' },
-  { id: 'usability', label: 'UI / UX', icon: 'color-palette-outline', color: '#6366F1', desc: 'Design or layout feedback' },
-  { id: 'general', label: 'General Feedback', icon: 'chatbox-ellipses-outline', color: '#F59E0B', desc: 'General thoughts or compliments' },
+  { id: 'bug', label: 'Bug Report', icon: 'bug-outline', color: '#DC2626', desc: 'Broken feature or glitch' },
+  { id: 'suggestion', label: 'Feature Idea', icon: 'bulb-outline', color: '#15803D', desc: 'New functionality request' },
+  { id: 'usability', label: 'UI / UX', icon: 'color-palette-outline', color: '#0F766E', desc: 'Design or layout feedback' },
+  { id: 'general', label: 'General Feedback', icon: 'chatbox-ellipses-outline', color: '#D97706', desc: 'General thoughts or compliments' },
 ];
 
 export default function FeedbackScreen() {
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { colors, isDark } = useTheme();
   const { activeOrgId } = useOrg();
@@ -93,10 +96,18 @@ export default function FeedbackScreen() {
         const formData = new FormData();
         const filename = screenshotUri.split('/').pop() || 'feedback_screenshot.jpg';
         const match = /\.(\w+)$/.exec(filename);
-        const mimeType = match ? `image/${match[1]}` : 'image/jpeg';
+        const ext = match ? match[1].toLowerCase() : 'jpg';
+        const mimeType =
+          ext === 'png'
+            ? 'image/png'
+            : ext === 'webp'
+            ? 'image/webp'
+            : ext === 'gif'
+            ? 'image/gif'
+            : 'image/jpeg';
 
         formData.append('file', {
-          uri: Platform.OS === 'ios' ? screenshotUri.replace('file://', '') : screenshotUri,
+          uri: screenshotUri,
           name: filename,
           type: mimeType,
         } as any);
@@ -111,9 +122,9 @@ export default function FeedbackScreen() {
       const deviceInfo = {
         platform: Platform.OS === 'android' ? 'Android' : 'iOS',
         osVersion: `${Platform.Version || Device.osVersion || ''}`,
-        appVersion: '1.1.7',
+        appVersion: Constants.expoConfig?.version || '1.1.16',
         deviceModel: Device.modelName || Device.productName || 'Mobile Device',
-        brand: Device.brand || 'Android',
+        brand: Device.brand || (Platform.OS === 'ios' ? 'Apple' : 'Android'),
       };
 
       // Submit feedback payload
@@ -157,19 +168,26 @@ export default function FeedbackScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior="padding"
+      keyboardVerticalOffset={Math.max(insets.top, 12) + 57}
+    >
       <KeyboardAwareScrollView
-        contentContainerStyle={{ padding: 20, paddingBottom: 50 }}
+        contentContainerStyle={{ padding: 20, paddingBottom: 80 }}
         keyboardShouldPersistTaps="handled"
+        enableOnAndroid={true}
+        enableAutomaticScroll={true}
+        extraScrollHeight={Platform.OS === 'android' ? 120 : 60}
         showsVerticalScrollIndicator={false}
       >
         {/* Banner Card */}
         <View
           style={{
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
+            backgroundColor: colors.anchorDark,
+            borderColor: colors.anchorDarkMuted,
             borderWidth: 1,
-            borderRadius: 20,
+            borderRadius: 24,
             padding: 18,
             marginBottom: 20,
             flexDirection: 'row',
@@ -181,19 +199,19 @@ export default function FeedbackScreen() {
             style={{
               width: 46,
               height: 46,
-              borderRadius: 14,
-              backgroundColor: colors.primaryMuted,
+              borderRadius: 16,
+              backgroundColor: 'rgba(158, 252, 101, 0.14)',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Ionicons name="chatbubbles" size={24} color={colors.primary} />
+            <Ionicons name="chatbubbles" size={24} color={colors.accentLime} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '700' }}>
+            <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>
               Tester Feedback & Bug Reports
             </Text>
-            <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 2 }}>
+            <Text style={{ color: '#b8c4c4', fontSize: 12, marginTop: 2 }}>
               Share your testing observations or suggestions to help us improve ChainBudget.
             </Text>
           </View>
@@ -296,10 +314,10 @@ export default function FeedbackScreen() {
           value={title}
           onChangeText={setTitle}
           placeholder="e.g. Escrow Release button font alignment"
-          placeholderTextColor={colors.textMuted}
+          placeholderTextColor={colors.inputPlaceholder}
           style={{
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
+            backgroundColor: colors.inputBackground,
+            borderColor: colors.inputBorder,
             borderWidth: 1,
             borderRadius: 14,
             paddingHorizontal: 16,
@@ -320,13 +338,13 @@ export default function FeedbackScreen() {
           value={message}
           onChangeText={setMessage}
           placeholder="Describe what happened, error message, steps to reproduce, or ideas..."
-          placeholderTextColor={colors.textMuted}
+          placeholderTextColor={colors.inputPlaceholder}
           multiline
           numberOfLines={6}
           textAlignVertical="top"
           style={{
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
+            backgroundColor: colors.inputBackground,
+            borderColor: colors.inputBorder,
             borderWidth: 1,
             borderRadius: 16,
             paddingHorizontal: 16,
@@ -424,42 +442,30 @@ export default function FeedbackScreen() {
           activeOpacity={0.85}
           style={{
             opacity: submitting || uploadingImage ? 0.6 : 1,
-            shadowColor: '#6366F1',
-            shadowOffset: { width: 0, height: 6 },
-            shadowOpacity: 0.35,
-            shadowRadius: 10,
-            elevation: 5,
+            backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+            borderRadius: 999,
+            paddingVertical: 16,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
           }}
         >
-          <LinearGradient
-            colors={['#4F46E5', '#7C3AED']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={{
-              borderRadius: 18,
-              paddingVertical: 16,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-            }}
-          >
-            {submitting ? (
-              <View className="flex-row items-center justify-center gap-2">
-                <ActivityIndicator size="small" color="#ffffff" />
-                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 15, includeFontPadding: false }}>
-                  {uploadingImage ? 'Uploading screenshot...' : 'Submitting feedback...'}
-                </Text>
-              </View>
-            ) : (
-              <View className="flex-row items-center justify-center gap-2">
-                <Ionicons name="paper-plane" size={20} color="#ffffff" />
-                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 15, includeFontPadding: false }}>
-                  Send Feedback Report
-                </Text>
-              </View>
-            )}
-          </LinearGradient>
+          {submitting ? (
+            <View className="flex-row items-center justify-center gap-2">
+              <ActivityIndicator size="small" color={isDark ? '#0b0b0c' : colors.accentLime} />
+              <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 15, includeFontPadding: false }}>
+                {uploadingImage ? 'Uploading screenshot...' : 'Submitting feedback...'}
+              </Text>
+            </View>
+          ) : (
+            <View className="flex-row items-center justify-center gap-2">
+              <Ionicons name="paper-plane" size={20} color={isDark ? '#0b0b0c' : colors.accentLime} />
+              <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 15, includeFontPadding: false }}>
+                Send Feedback Report
+              </Text>
+            </View>
+          )}
         </TouchableOpacity>
       </KeyboardAwareScrollView>
 
@@ -486,7 +492,7 @@ export default function FeedbackScreen() {
           <Animated.View
             style={{
               transform: [{ scale: scaleAnim }],
-              backgroundColor: isDark ? '#13121d' : '#ffffff',
+              backgroundColor: colors.card,
               borderColor: colors.border,
               borderWidth: 1.5,
               borderRadius: 28,
@@ -501,7 +507,7 @@ export default function FeedbackScreen() {
               elevation: 10,
             }}
           >
-            {/* Glowing Pulse Rings + Gradient Icon */}
+            {/* Glowing Pulse Rings + Overtake Anchor Badge */}
             <View style={{ alignItems: 'center', justifyContent: 'center', marginBottom: 18, marginTop: 4 }}>
               <Animated.View
                 style={{
@@ -509,29 +515,26 @@ export default function FeedbackScreen() {
                   width: 86,
                   height: 86,
                   borderRadius: 43,
-                  backgroundColor: colors.successBg || 'rgba(34, 197, 94, 0.15)',
+                  backgroundColor: 'rgba(158, 252, 101, 0.14)',
                   borderWidth: 1.5,
-                  borderColor: colors.successBorder || 'rgba(34, 197, 94, 0.3)',
+                  borderColor: 'rgba(158, 252, 101, 0.35)',
                   transform: [{ scale: pulseAnim }],
                 }}
               />
-              <LinearGradient
-                colors={['#10B981', '#059669']}
+              <View
                 style={{
                   width: 64,
                   height: 64,
                   borderRadius: 32,
+                  backgroundColor: colors.anchorDark,
+                  borderWidth: 1.5,
+                  borderColor: 'rgba(158, 252, 101, 0.45)',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  shadowColor: '#10B981',
-                  shadowOffset: { width: 0, height: 4 },
-                  shadowOpacity: 0.4,
-                  shadowRadius: 10,
-                  elevation: 6,
                 }}
               >
-                <Ionicons name="checkmark-sharp" size={34} color="#ffffff" />
-              </LinearGradient>
+                <Ionicons name="checkmark-sharp" size={34} color={colors.accentLime} />
+              </View>
             </View>
 
             {/* Title & Description */}
@@ -603,32 +606,20 @@ export default function FeedbackScreen() {
               activeOpacity={0.85}
               style={{
                 width: '100%',
-                shadowColor: '#6366F1',
-                shadowOffset: { width: 0, height: 4 },
-                shadowOpacity: 0.35,
-                shadowRadius: 8,
-                elevation: 4,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                paddingVertical: 14,
+                borderRadius: 999,
+                alignItems: 'center',
+                justifyContent: 'center',
               }}
             >
-              <LinearGradient
-                colors={['#4F46E5', '#7C3AED']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{
-                  paddingVertical: 14,
-                  borderRadius: 16,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>
-                  Done & Return
-                </Text>
-              </LinearGradient>
+              <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 14 }}>
+                Done & Return
+              </Text>
             </TouchableOpacity>
           </Animated.View>
         </View>
       </Modal>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

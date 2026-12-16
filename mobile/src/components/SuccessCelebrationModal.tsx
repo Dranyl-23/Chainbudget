@@ -94,7 +94,7 @@ export default function SuccessCelebrationModal({
             {
               opacity,
               transform: [{ scale }],
-              backgroundColor: isDark ? 'rgba(20, 20, 28, 0.98)' : 'rgba(255, 255, 255, 0.98)',
+              backgroundColor: isDark ? '#171718' : '#ffffff',
               borderColor: colors.border,
             },
           ]}
@@ -111,8 +111,8 @@ export default function SuccessCelebrationModal({
                 },
               ]}
             />
-            <View style={[styles.iconCircle, { backgroundColor: colors.success }]}>
-              <Ionicons name="checkmark-sharp" size={36} color="#ffffff" />
+            <View style={[styles.iconCircle, { backgroundColor: isDark ? colors.accentLime : colors.anchorDark }]}>
+              <Ionicons name="checkmark-sharp" size={36} color={isDark ? '#0b0b0c' : colors.accentLime} />
             </View>
           </View>
 

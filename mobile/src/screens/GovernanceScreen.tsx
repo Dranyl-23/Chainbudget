@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Alert, TextInput, Modal, BackHandler, FlatList, Animated } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Alert, TextInput, Modal, BackHandler, FlatList, Animated, KeyboardAvoidingView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -335,13 +335,23 @@ export default function GovernanceScreen() {
             </Text>
             <TouchableOpacity
               onPress={() => handleAnalyzeProposal(proposal)}
-              style={{ backgroundColor: colors.primaryMuted, borderColor: colors.primary + '40', alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, borderWidth: 1 }}
+              style={{
+                backgroundColor: colors.anchorDark,
+                borderColor: 'rgba(158, 252, 101, 0.25)',
+                alignSelf: 'flex-start',
+                flexDirection: 'row',
+                alignItems: 'center',
+                paddingHorizontal: 10,
+                paddingVertical: 4.5,
+                borderRadius: 999,
+                borderWidth: 1,
+              }}
               accessible={true}
               accessibilityRole="button"
               accessibilityLabel="Run AI risk analysis on proposal"
             >
-              <Ionicons name="sparkles" size={12} color={colors.primary} style={{ marginRight: 4 }} />
-              <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700' }}>AI Risk Analysis</Text>
+              <Ionicons name="sparkles" size={12} color={colors.accentLime} style={{ marginRight: 4 }} />
+              <Text style={{ color: colors.accentLime, fontSize: 11, fontWeight: '800' }}>AI Risk Analysis</Text>
             </TouchableOpacity>
             {formatDeadline(proposal.endTime) && (
               <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}>
@@ -353,11 +363,11 @@ export default function GovernanceScreen() {
             )}
           </View>
           <View style={{
-            backgroundColor: proposal.status === 'executed' ? 'rgba(139, 92, 246, 0.15)' : isClosed ? colors.cardGlass : colors.successBg,
-            borderColor: proposal.status === 'executed' ? 'rgba(139, 92, 246, 0.3)' : isClosed ? colors.border : colors.successBorder
+            backgroundColor: proposal.status === 'executed' ? colors.anchorDark : isClosed ? colors.cardGlass : colors.successBg,
+            borderColor: proposal.status === 'executed' ? 'rgba(158, 252, 101, 0.35)' : isClosed ? colors.border : colors.successBorder
           }} className="px-2.5 py-1 rounded-full border">
             <Text style={{
-              color: proposal.status === 'executed' ? '#A78BFA' : isClosed ? colors.textMuted : colors.success,
+              color: proposal.status === 'executed' ? colors.accentLime : isClosed ? colors.textMuted : colors.success,
               fontSize: 10,
               fontWeight: '800',
               textTransform: 'uppercase'
@@ -423,7 +433,7 @@ export default function GovernanceScreen() {
                 flex: 1,
                 borderWidth: 1,
                 paddingVertical: 11,
-                borderRadius: 12,
+                borderRadius: 999,
                 alignItems: 'center',
                 justifyContent: 'center',
                 flexDirection: 'row',
@@ -436,8 +446,8 @@ export default function GovernanceScreen() {
                 <ActivityIndicator size="small" color={colors.error} />
               ) : (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Ionicons name="close" size={18} color={colors.error} style={{ marginRight: 4 }} />
-                  <Text style={{ color: colors.error, fontWeight: 'bold' }}>Vote No</Text>
+                  <Ionicons name="close" size={17} color={colors.error} style={{ marginRight: 4 }} />
+                  <Text style={{ color: colors.error, fontWeight: '800' }}>Vote No</Text>
                 </View>
               )}
             </ScaleButton>
@@ -446,12 +456,10 @@ export default function GovernanceScreen() {
               onPress={() => handleVote(proposal._id, true)}
               disabled={isVotingAny}
               style={{
-                backgroundColor: colors.successBg,
-                borderColor: colors.successBorder,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
                 flex: 1,
-                borderWidth: 1,
                 paddingVertical: 11,
-                borderRadius: 12,
+                borderRadius: 999,
                 alignItems: 'center',
                 justifyContent: 'center',
                 flexDirection: 'row',
@@ -461,11 +469,11 @@ export default function GovernanceScreen() {
               accessibilityLabel="Vote Yes on proposal"
             >
               {isVotingYes ? (
-                <ActivityIndicator size="small" color={colors.success} />
+                <ActivityIndicator size="small" color={isDark ? '#0b0b0c' : colors.accentLime} />
               ) : (
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Ionicons name="checkmark" size={18} color={colors.success} style={{ marginRight: 4 }} />
-                  <Text style={{ color: colors.success, fontWeight: 'bold' }}>Vote Yes</Text>
+                  <Ionicons name="checkmark" size={17} color={isDark ? '#0b0b0c' : colors.accentLime} style={{ marginRight: 4 }} />
+                  <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800' }}>Vote Yes</Text>
                 </View>
               )}
             </ScaleButton>
@@ -473,7 +481,7 @@ export default function GovernanceScreen() {
         )}
 
         {hasVoted && (
-          <View style={{ backgroundColor: colors.cardGlass, borderColor: colors.borderSubtle }} className="p-2.5 rounded-xl border items-center">
+          <View style={{ backgroundColor: colors.cardGlass, borderColor: colors.borderSubtle }} className="p-2.5 rounded-full border items-center">
             <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
               You voted <Text style={{ color: myVote?.support ? colors.success : colors.error, fontWeight: 'bold' }}>
                 {myVote?.support ? 'Yes' : 'No'}
@@ -487,9 +495,9 @@ export default function GovernanceScreen() {
             onPress={() => handleExecute(proposal._id)}
             disabled={executingId === proposal._id}
             style={{
-              backgroundColor: '#8B5CF6',
-              borderRadius: 12,
-              paddingVertical: 12,
+              backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+              borderRadius: 999,
+              paddingVertical: 13,
               alignItems: 'center',
               justifyContent: 'center',
               flexDirection: 'row',
@@ -497,11 +505,11 @@ export default function GovernanceScreen() {
             }}
           >
             {executingId === proposal._id ? (
-              <ActivityIndicator size="small" color="#fff" />
+              <ActivityIndicator size="small" color={isDark ? '#0b0b0c' : colors.accentLime} />
             ) : (
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="flash" size={16} color="#fff" style={{ marginRight: 6 }} />
-                <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 13 }}>Execute Proposal</Text>
+                <Ionicons name="flash" size={16} color={isDark ? '#0b0b0c' : colors.accentLime} style={{ marginRight: 6 }} />
+                <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 13 }}>Execute Proposal</Text>
               </View>
             )}
           </TouchableOpacity>
@@ -533,6 +541,8 @@ export default function GovernanceScreen() {
           keyExtractor={(item) => item._id}
           renderItem={renderProposal}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
@@ -585,15 +595,16 @@ export default function GovernanceScreen() {
               {/* Search Bar */}
               <View
                 style={{
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
+                  backgroundColor: colors.inputBackground,
+                  borderColor: colors.inputBorder,
+                  borderRadius: 999,
                 }}
-                className="flex-row items-center px-3.5 py-2.5 rounded-2xl border mb-3"
+                className="flex-row items-center px-4 py-2.5 border mb-3"
               >
                 <Ionicons name="search" size={18} color={colors.textMuted} />
                 <TextInput
                   placeholder="Search proposals, details, or author..."
-                  placeholderTextColor={colors.textMuted}
+                  placeholderTextColor={colors.inputPlaceholder}
                   value={searchQuery}
                   onChangeText={setSearchQuery}
                   style={{ color: colors.textPrimary }}
@@ -629,13 +640,13 @@ export default function GovernanceScreen() {
                         triggerLightHaptic();
                         setFilterTab(tab.key as any);
                       }}
-                      activeOpacity={0.7}
+                      activeOpacity={0.75}
                       style={{
                         backgroundColor: isSelected ? colors.primary : colors.surface,
                         borderColor: isSelected ? colors.primary : colors.border,
                         borderWidth: 1,
-                        paddingVertical: 6,
-                        paddingHorizontal: 12,
+                        paddingVertical: 7,
+                        paddingHorizontal: 13,
                         borderRadius: 999,
                         flexDirection: 'row',
                         alignItems: 'center',
@@ -644,13 +655,13 @@ export default function GovernanceScreen() {
                       <Ionicons
                         name={tab.icon as any}
                         size={13}
-                        color={isSelected ? '#fff' : colors.textSecondary}
+                        color={isSelected ? colors.textInverse : colors.textSecondary}
                         style={{ marginRight: 4 }}
                       />
                       <Text
                         style={{
-                          color: isSelected ? '#fff' : colors.textSecondary,
-                          fontWeight: isSelected ? '700' : '600',
+                          color: isSelected ? colors.textInverse : colors.textSecondary,
+                          fontWeight: isSelected ? '800' : '600',
                           fontSize: 12,
                         }}
                       >
@@ -659,9 +670,11 @@ export default function GovernanceScreen() {
                       <View
                         style={{
                           backgroundColor: isSelected
-                            ? 'rgba(255,255,255,0.25)'
+                            ? isDark
+                              ? 'rgba(11, 11, 12, 0.22)'
+                              : 'rgba(255, 255, 255, 0.22)'
                             : colors.cardGlass,
-                          paddingHorizontal: 5,
+                          paddingHorizontal: 6,
                           paddingVertical: 1,
                           borderRadius: 999,
                           marginLeft: 5,
@@ -669,7 +682,7 @@ export default function GovernanceScreen() {
                       >
                         <Text
                           style={{
-                            color: isSelected ? '#fff' : colors.textMuted,
+                            color: isSelected ? colors.textInverse : colors.textMuted,
                             fontSize: 10,
                             fontWeight: '800',
                           }}
@@ -716,21 +729,21 @@ export default function GovernanceScreen() {
             width: 56,
             height: 56,
             borderRadius: 28,
-            backgroundColor: colors.primary,
+            backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
             justifyContent: 'center',
             alignItems: 'center',
             shadowColor: '#000',
             shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.3,
-            shadowRadius: 4,
-            elevation: 5,
+            shadowOpacity: 0.25,
+            shadowRadius: 8,
+            elevation: 6,
             zIndex: 100,
           }}
           accessible={true}
           accessibilityRole="button"
           accessibilityLabel="Create new DAO proposal"
         >
-          <Ionicons name="add" size={32} color="#fff" />
+          <Ionicons name="add" size={30} color={isDark ? '#0b0b0c' : colors.accentLime} />
         </ScaleButton>
       )}
 
@@ -741,39 +754,57 @@ export default function GovernanceScreen() {
         transparent={true}
         onRequestClose={() => setCreateModalVisible(false)}
       >
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
-          <View style={{ backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 }}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={{ flex: 1, backgroundColor: colors.modalBackdrop, justifyContent: 'flex-end' }}
+        >
+          <View
+            style={{
+              backgroundColor: colors.card,
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              borderTopWidth: 1,
+              borderColor: colors.border,
+              maxHeight: '90%',
+            }}
+          >
+            <ScrollView
+              bounces={false}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ padding: 24, paddingBottom: Math.max(insets.bottom, 20) + 12 }}
+            >
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <Text style={{ color: colors.textPrimary, fontSize: 20, fontWeight: 'bold' }}>Create DAO Proposal</Text>
+              <Text style={{ color: colors.textPrimary, fontSize: 20, fontWeight: '900' }}>Create DAO Proposal</Text>
               <TouchableOpacity onPress={() => setCreateModalVisible(false)}>
                 <Ionicons name="close" size={24} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Title</Text>
+            <Text style={{ color: colors.textSecondary, marginBottom: 6, fontSize: 12, fontWeight: '700' }}>Title</Text>
             <TextInput
-              style={{ backgroundColor: colors.background, color: colors.textPrimary, borderColor: colors.border, borderWidth: 1, borderRadius: 8, padding: 12, marginBottom: 16 }}
+              style={{ backgroundColor: colors.inputBackground, color: colors.textPrimary, borderColor: colors.inputBorder, borderWidth: 1, borderRadius: 14, padding: 13, marginBottom: 14 }}
               placeholder="e.g. Funding for Q3 Marketing"
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={colors.inputPlaceholder}
               value={newProposalTitle}
               onChangeText={setNewProposalTitle}
             />
 
-            <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Amount (PHP)</Text>
+            <Text style={{ color: colors.textSecondary, marginBottom: 6, fontSize: 12, fontWeight: '700' }}>Amount (PHP)</Text>
             <TextInput
-              style={{ backgroundColor: colors.background, color: colors.textPrimary, borderColor: colors.border, borderWidth: 1, borderRadius: 8, padding: 12, marginBottom: 16 }}
+              style={{ backgroundColor: colors.inputBackground, color: colors.textPrimary, borderColor: colors.inputBorder, borderWidth: 1, borderRadius: 14, padding: 13, marginBottom: 14 }}
               placeholder="e.g. 50000"
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={colors.inputPlaceholder}
               keyboardType="numeric"
               value={newProposalAmount}
               onChangeText={setNewProposalAmount}
             />
 
-            <Text style={{ color: colors.textSecondary, marginBottom: 8 }}>Description</Text>
+            <Text style={{ color: colors.textSecondary, marginBottom: 6, fontSize: 12, fontWeight: '700' }}>Description</Text>
             <TextInput
-              style={{ backgroundColor: colors.background, color: colors.textPrimary, borderColor: colors.border, borderWidth: 1, borderRadius: 8, padding: 12, marginBottom: 24, height: 100 }}
+              style={{ backgroundColor: colors.inputBackground, color: colors.textPrimary, borderColor: colors.inputBorder, borderWidth: 1, borderRadius: 14, padding: 13, marginBottom: 22, height: 100 }}
               placeholder="Detailed description of the proposal..."
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={colors.inputPlaceholder}
               multiline
               textAlignVertical="top"
               value={newProposalDescription}
@@ -781,18 +812,19 @@ export default function GovernanceScreen() {
             />
 
             <ScaleButton
-              style={{ backgroundColor: colors.primary, padding: 16, borderRadius: 12, alignItems: 'center' }}
+              style={{ backgroundColor: isDark ? colors.accentLime : colors.anchorDark, padding: 16, borderRadius: 999, alignItems: 'center' }}
               onPress={handleCreateProposal}
               disabled={creatingProposal}
             >
               {creatingProposal ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
               ) : (
-                <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 16 }}>Submit Proposal</Text>
+                <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 16 }}>Submit Proposal</Text>
               )}
             </ScaleButton>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* AI Analysis Modal */}

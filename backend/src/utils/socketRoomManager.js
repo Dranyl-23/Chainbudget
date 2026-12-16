@@ -66,11 +66,12 @@ function createSocketSession({
     try {
       let user;
       if (authSource === "chainbudget" || authSource === "ticket") {
-        user = await User.findById(userId).select("_id memberships").lean();
+        user = await User.findById(userId).select("_id isActive memberships").lean();
       } else {
-        user = await User.findOne({ asgardeoId: userId }).select("_id memberships").lean();
+        user = await User.findOne({ asgardeoId: userId }).select("_id isActive memberships").lean();
       }
-      if (user) {
+      // P1-8: Reject inactive users and abort if socket disconnected during async DB lookup
+      if (user && user.isActive !== false && !socket.disconnected) {
         mongoUserId = user._id.toString();
         socket.mongoUserId = mongoUserId;
         socket.join(`user:${mongoUserId}`);
@@ -82,12 +83,17 @@ function createSocketSession({
 
         if (user.memberships) {
           for (const m of user.memberships.filter((entry) => entry.isActive)) {
+            if (socket.disconnected) break;
             const orgId = (m.organization?._id || m.organization).toString();
             userOrgIds.add(orgId);
             socket.join(`org:${orgId}`);
             await redisService.addOrgOnlineUser(orgId, mongoUserId);
             void broadcastOrgOnline(orgId);
           }
+        }
+        if (socket.disconnected) {
+          await leaveCurrentRoomsAndPresence();
+          return;
         }
         socket.emit("authenticated", { userId: mongoUserId });
       }

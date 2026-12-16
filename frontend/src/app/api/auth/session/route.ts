@@ -27,6 +27,25 @@ const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, private",
 };
 
+async function fetchBackendWithRetry(
+  url: string,
+  init: RequestInit,
+  retries = 1
+): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fetch(url, init);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 // ── POST /api/auth/session — Establish session ───────────────────────────────
 export async function POST(req: NextRequest) {
   try {
@@ -39,8 +58,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Validate the Asgardeo token by hitting the backend /auth/me
-    const backendRes = await fetch(`${BACKEND_API_URL}/auth/me`, {
+    // Validate the Asgardeo token by hitting the backend /auth/me (retry once on transient connect timeout)
+    const backendRes = await fetchBackendWithRetry(`${BACKEND_API_URL}/auth/me`, {
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
@@ -64,10 +83,15 @@ export async function POST(req: NextRequest) {
     res.cookies.set(COOKIE_NAME, token, COOKIE_OPTIONS);
     return res;
   } catch (err) {
-    console.error("[session/POST] Error:", err);
+    const isNetworkError = err instanceof TypeError;
+    console.warn("[session/POST] Upstream error:", err instanceof Error ? err.message : err);
     return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500, headers: NO_STORE_HEADERS }
+      {
+        error: isNetworkError
+          ? "Backend API temporarily unreachable. Please try again."
+          : "Internal server error",
+      },
+      { status: isNetworkError ? 503 : 500, headers: NO_STORE_HEADERS }
     );
   }
 }
@@ -81,7 +105,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Verify the stored token is still valid against backend /users/me
-    const backendRes = await fetch(`${BACKEND_API_URL}/users/me`, {
+    const backendRes = await fetchBackendWithRetry(`${BACKEND_API_URL}/users/me`, {
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
@@ -90,9 +114,12 @@ export async function GET(req: NextRequest) {
     });
 
     if (!backendRes.ok) {
-      // Token expired or revoked — clear the stale cookie
+      // Only clear the HttpOnly cookie when the backend explicitly rejects the token (401/403).
+      // Preserve the cookie across transient 5xx/429 outages so users are not logged out spuriously.
       const res = NextResponse.json({ user: null }, { status: 200, headers: NO_STORE_HEADERS });
-      res.cookies.delete(COOKIE_NAME);
+      if (backendRes.status === 401 || backendRes.status === 403) {
+        res.cookies.delete(COOKIE_NAME);
+      }
       return res;
     }
 
@@ -101,7 +128,7 @@ export async function GET(req: NextRequest) {
     // H-05 FIX: Never expose the raw token to JavaScript
     return NextResponse.json({ user }, { status: 200, headers: NO_STORE_HEADERS });
   } catch (err) {
-    console.error("[session/GET] Error:", err);
+    console.warn("[session/GET] Upstream error:", err instanceof Error ? err.message : err);
     return NextResponse.json({ user: null }, { status: 200, headers: NO_STORE_HEADERS });
   }
 }

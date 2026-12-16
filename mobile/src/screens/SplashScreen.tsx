@@ -185,7 +185,7 @@ export default function SplashScreen({ onFinish }: SplashScreenProps) {
       {/* ── ATMOSPHERIC BACKGROUND ── */}
       <View style={StyleSheet.absoluteFill}>
         <LinearGradient
-          colors={['#03020A', '#070617', '#020108']}
+          colors={['#122020', '#0e1717', '#0b0b0c']}
           style={StyleSheet.absoluteFill}
           locations={[0, 0.5, 1]}
         />
@@ -285,10 +285,10 @@ export default function SplashScreen({ onFinish }: SplashScreenProps) {
           >
             <Text style={styles.titleText}>
               <Text style={{ color: '#ffffff' }}>Chain</Text>
-              <Text style={{ color: '#00E5FF' }}>Budget</Text>
+              <Text style={{ color: '#9efc65' }}>Budget</Text>
             </Text>
 
-            {/* Futuristic Protocol Tagline Pill */}
+            {/* Overtake Protocol Tagline Pill */}
             <View style={styles.taglinePill}>
               <View style={styles.livePulseDot} />
               <Text style={styles.subtitleText}>ON-CHAIN TREASURY PROTOCOL</Text>
@@ -296,7 +296,7 @@ export default function SplashScreen({ onFinish }: SplashScreenProps) {
           </Animated.View>
         </Animated.View>
 
-        {/* ── SLEEK QUANTUM NEON LOADER ── */}
+        {/* ── OVERTAKE ACCENT LOADER ── */}
         <Animated.View
           style={[
             styles.loaderSection,
@@ -320,7 +320,7 @@ export default function SplashScreen({ onFinish }: SplashScreenProps) {
               ]}
             >
               <LinearGradient
-                colors={['#00E5FF', '#8B5CF6', '#EC4899', '#10B981']}
+                colors={['#9efc65', '#fde589', '#ffbcfc']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={StyleSheet.absoluteFill}
@@ -340,7 +340,7 @@ export default function SplashScreen({ onFinish }: SplashScreenProps) {
       {/* ── MINIMALIST SECURITY FOOTER ── */}
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 22) }]}>
         <View style={styles.footerInner}>
-          <Ionicons name="shield-checkmark" size={13} color="#00E5FF" style={{ opacity: 0.9 }} />
+          <Ionicons name="shield-checkmark" size={13} color="#9efc65" style={{ opacity: 0.95 }} />
           <Text style={styles.footerText}>SECURED BY POLYGON</Text>
         </View>
       </View>
@@ -351,7 +351,7 @@ export default function SplashScreen({ onFinish }: SplashScreenProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#03020A',
+    backgroundColor: '#0b0b0c',
   },
   topAmbientMesh: {
     position: 'absolute',
@@ -360,7 +360,7 @@ const styles = StyleSheet.create({
     width: 320,
     height: 320,
     borderRadius: 160,
-    backgroundColor: 'rgba(0, 229, 255, 0.05)',
+    backgroundColor: 'rgba(158, 252, 101, 0.06)',
   },
   bottomAmbientMesh: {
     position: 'absolute',
@@ -369,7 +369,7 @@ const styles = StyleSheet.create({
     width: 340,
     height: 340,
     borderRadius: 170,
-    backgroundColor: 'rgba(147, 51, 234, 0.04)',
+    backgroundColor: 'rgba(255, 188, 252, 0.05)',
   },
   contentContainer: {
     flex: 1,
@@ -423,22 +423,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0, 229, 255, 0.06)',
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(158, 252, 101, 0.10)',
     borderWidth: 1,
-    borderColor: 'rgba(0, 229, 255, 0.18)',
+    borderColor: 'rgba(158, 252, 101, 0.28)',
   },
   livePulseDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#10b981',
+    backgroundColor: '#9efc65',
     marginRight: 8,
   },
   subtitleText: {
     fontSize: 10.5,
-    color: '#00E5FF',
+    color: '#9efc65',
     fontWeight: '800',
     letterSpacing: 1.4,
   },
@@ -476,12 +476,12 @@ const styles = StyleSheet.create({
   footerInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     paddingHorizontal: 14,
-    paddingVertical: 5.5,
-    borderRadius: 20,
+    paddingVertical: 6,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(0, 229, 255, 0.1)',
+    borderColor: 'rgba(158, 252, 101, 0.20)',
   },
   footerText: {
     color: 'rgba(255, 255, 255, 0.65)',

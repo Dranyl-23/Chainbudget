@@ -346,7 +346,7 @@ export default function ReportsScreen() {
               key={r.label}
               onPress={() => { setRangeIdx(i); triggerLightHaptic(); }}
               style={{
-                flex: 1, paddingVertical: 10, borderRadius: 14,
+                flex: 1, paddingVertical: 10, borderRadius: 999,
                 backgroundColor: rangeIdx === i ? colors.primary : colors.surface,
                 borderWidth: 1, borderColor: rangeIdx === i ? colors.primary : colors.border,
                 alignItems: 'center',
@@ -357,7 +357,7 @@ export default function ReportsScreen() {
             >
               <Text
                 maxFontSizeMultiplier={1.3}
-                style={{ color: rangeIdx === i ? '#fff' : colors.textMuted, fontWeight: '800', fontSize: 13 }}
+                style={{ color: rangeIdx === i ? colors.textInverse : colors.textSecondary, fontWeight: '800', fontSize: 13 }}
               >
                 {r.label}
               </Text>
@@ -576,15 +576,15 @@ export default function ReportsScreen() {
                             flexDirection: 'row',
                             alignItems: 'center',
                             gap: 4,
-                            backgroundColor: 'rgba(147, 51, 234, 0.15)',
-                            borderColor: '#9333EA40',
+                            backgroundColor: colors.anchorDark,
+                            borderColor: 'rgba(158, 252, 101, 0.30)',
                             borderWidth: 1,
-                            borderRadius: 12,
-                            paddingHorizontal: 8,
-                            paddingVertical: 2,
+                            borderRadius: 999,
+                            paddingHorizontal: 9,
+                            paddingVertical: 3,
                           }}>
-                            <Ionicons name="sparkles" size={10} color="#9333EA" />
-                            <Text style={{ color: '#9333EA', fontSize: 10, fontWeight: '700' }}>Gemini AI</Text>
+                            <Ionicons name="sparkles" size={10} color={colors.accentLime} />
+                            <Text style={{ color: colors.accentLime, fontSize: 10, fontWeight: '800' }}>Gemini AI</Text>
                           </View>
                         )}
                       </View>
@@ -675,17 +675,17 @@ export default function ReportsScreen() {
                       <TouchableOpacity
                         onPress={() => fetchForecast(true)}
                         style={{
-                          backgroundColor: colors.primary,
-                          borderRadius: 10,
-                          paddingHorizontal: 16,
-                          paddingVertical: 8,
+                          backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                          borderRadius: 999,
+                          paddingHorizontal: 18,
+                          paddingVertical: 9,
                           flexDirection: 'row',
                           alignItems: 'center',
                           gap: 6,
                         }}
                       >
-                        <Ionicons name="refresh-outline" size={14} color="#fff" />
-                        <Text style={{ color: '#fff', fontWeight: '700', fontSize: 12 }}>Retry Forecast</Text>
+                        <Ionicons name="refresh-outline" size={14} color={isDark ? '#0b0b0c' : colors.accentLime} />
+                        <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 12 }}>Retry Forecast</Text>
                       </TouchableOpacity>
                     </View>
                   ) : (
@@ -1006,17 +1006,17 @@ export default function ReportsScreen() {
                     }}
                     disabled={isSubmittingLiquidation}
                     style={{
-                      backgroundColor: colors.primary,
-                      borderRadius: 14,
-                      paddingVertical: 12,
+                      backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                      borderRadius: 999,
+                      paddingVertical: 14,
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
                   >
                     {isSubmittingLiquidation ? (
-                      <ActivityIndicator color="#fff" size="small" />
+                      <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} size="small" />
                     ) : (
-                      <Text style={{ color: '#fff', fontSize: 13, fontWeight: '800' }}>
+                      <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontSize: 13.5, fontWeight: '800' }}>
                         Submit Liquidation to Authority
                       </Text>
                     )}
@@ -1028,8 +1028,8 @@ export default function ReportsScreen() {
                     backgroundColor: colors.surfaceElevated,
                     borderColor: colors.border,
                     borderWidth: 1,
-                    borderRadius: 14,
-                    paddingVertical: 12,
+                    borderRadius: 999,
+                    paddingVertical: 13,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}

@@ -19,7 +19,6 @@ import {
   ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
 import { useNavigation } from '@react-navigation/native';
 import api from '../lib/api';
@@ -39,14 +38,57 @@ interface MyOrgApplication {
   updatedAt?: string;
 }
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft Incomplete', color: '#818CF8', bg: 'rgba(129, 140, 248, 0.15)' },
-  submitted: { label: 'Submitted (Review Queue)', color: '#38BDF8', bg: 'rgba(56, 189, 248, 0.15)' },
-  under_review: { label: 'Under Super-Admin Review', color: '#6366F1', bg: 'rgba(99, 102, 241, 0.15)' },
-  needs_info: { label: 'Action Required (Changes Requested)', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.15)' },
-  approved: { label: 'Verified & Approved', color: '#10B981', bg: 'rgba(16, 185, 129, 0.15)' },
-  rejected: { label: 'Application Rejected', color: '#EF4444', bg: 'rgba(239, 68, 68, 0.15)' },
-  revoked: { label: 'Verification Revoked', color: '#EF4444', bg: 'rgba(239, 68, 68, 0.15)' },
+const getStatusBadge = (status: string, isDark: boolean) => {
+  switch (status) {
+    case 'draft':
+      return {
+        label: 'Draft Incomplete',
+        color: isDark ? '#fde589' : '#0b0b0c',
+        bg: isDark ? 'rgba(253, 229, 137, 0.16)' : '#fde589',
+      };
+    case 'submitted':
+      return {
+        label: 'Submitted · Queue',
+        color: isDark ? '#ffbcfc' : '#0b0b0c',
+        bg: isDark ? 'rgba(255, 188, 252, 0.16)' : '#ffbcfc',
+      };
+    case 'under_review':
+      return {
+        label: 'Under Review',
+        color: isDark ? '#ffbcfc' : '#0b0b0c',
+        bg: isDark ? 'rgba(255, 188, 252, 0.16)' : '#ffbcfc',
+      };
+    case 'needs_info':
+      return {
+        label: 'Action Required',
+        color: isDark ? '#fde589' : '#0b0b0c',
+        bg: isDark ? 'rgba(253, 229, 137, 0.18)' : '#fde589',
+      };
+    case 'approved':
+      return {
+        label: 'Verified & Approved',
+        color: '#9efc65',
+        bg: '#122020',
+      };
+    case 'rejected':
+      return {
+        label: 'Rejected',
+        color: isDark ? '#f87171' : '#dc2626',
+        bg: isDark ? 'rgba(248, 113, 113, 0.14)' : 'rgba(220, 38, 38, 0.10)',
+      };
+    case 'revoked':
+      return {
+        label: 'Revoked',
+        color: isDark ? '#f87171' : '#dc2626',
+        bg: isDark ? 'rgba(248, 113, 113, 0.14)' : 'rgba(220, 38, 38, 0.10)',
+      };
+    default:
+      return {
+        label: status,
+        color: isDark ? '#ffffff' : '#0b0b0c',
+        bg: isDark ? 'rgba(255, 255, 255, 0.10)' : '#f0f0f0',
+      };
+  }
 };
 
 export default function NoOrganizationScreen() {
@@ -136,21 +178,42 @@ export default function NoOrganizationScreen() {
           />
         }
       >
-        {/* Icon */}
+        {/* Overtake Anchor Hero Card */}
         <View
-          style={{ backgroundColor: colors.primaryMuted, borderColor: colors.primary + '40' }}
-          className="w-20 h-20 rounded-3xl border items-center justify-center mb-5 shadow-sm"
+          style={{
+            width: '100%',
+            backgroundColor: colors.anchorDark,
+            borderRadius: 28,
+            padding: 24,
+            alignItems: 'center',
+            marginBottom: 22,
+            borderWidth: 1,
+            borderColor: 'rgba(158, 252, 101, 0.2)',
+          }}
         >
-          <Ionicons name="shield-checkmark-outline" size={40} color={colors.primary} />
-        </View>
+          <View
+            style={{
+              width: 68,
+              height: 68,
+              borderRadius: 24,
+              backgroundColor: 'rgba(158, 252, 101, 0.14)',
+              borderColor: 'rgba(158, 252, 101, 0.3)',
+              borderWidth: 1,
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 16,
+            }}
+          >
+            <Ionicons name="shield-checkmark-outline" size={34} color={colors.accentLime} />
+          </View>
 
-        {/* Heading */}
-        <Text style={{ color: colors.textPrimary }} className="text-2xl font-extrabold text-center mb-2">
-          No Organization Yet
-        </Text>
-        <Text style={{ color: colors.textSecondary }} className="text-sm text-center leading-6 mb-6">
-          Register your organization through the legitimacy verification process or get invited by an administrator.
-        </Text>
+          <Text style={{ color: '#ffffff', fontSize: 22, fontWeight: '900', textAlign: 'center', marginBottom: 6 }}>
+            No Organization Yet
+          </Text>
+          <Text style={{ color: '#b7bcbc', fontSize: 13.5, textAlign: 'center', lineHeight: 20 }}>
+            Register your organization through the 3-pillar verification process or get invited by an administrator.
+          </Text>
+        </View>
 
         {/* ── Active Verification Applications Section ── */}
         {applications.length > 0 && (
@@ -164,11 +227,7 @@ export default function NoOrganizationScreen() {
 
             <View style={{ gap: 10 }}>
               {applications.map((app) => {
-                const cfg = STATUS_CONFIG[app.status] || {
-                  label: app.status,
-                  color: colors.primary,
-                  bg: colors.primaryMuted,
-                };
+                const cfg = getStatusBadge(app.status, isDark);
                 return (
                   <TouchableOpacity
                     key={app.id}
@@ -177,23 +236,18 @@ export default function NoOrganizationScreen() {
                       navigation.navigate('CreateOrganization', { applicationId: app.id });
                     }}
                     style={{
-                      backgroundColor: colors.surface,
+                      backgroundColor: colors.card,
                       borderColor: app.status === 'needs_info' ? colors.warning : colors.border,
                       borderWidth: 1,
-                      borderRadius: 18,
-                      padding: 14,
-                      shadowColor: '#000',
-                      shadowOffset: { width: 0, height: 2 },
-                      shadowOpacity: isDark ? 0.2 : 0.05,
-                      shadowRadius: 4,
-                      elevation: 2,
+                      borderRadius: 22,
+                      padding: 16,
                     }}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
                       <Text style={{ color: colors.textPrimary, fontSize: 14, fontWeight: '800', flex: 1 }} numberOfLines={1}>
                         {app.displayName || 'Untitled Draft'}
                       </Text>
-                      <View style={{ backgroundColor: cfg.bg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 }}>
+                      <View style={{ backgroundColor: cfg.bg, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
                         <Text style={{ color: cfg.color, fontSize: 10, fontWeight: '800' }}>{cfg.label}</Text>
                       </View>
                     </View>
@@ -208,15 +262,15 @@ export default function NoOrganizationScreen() {
                       </Text>
                     )}
 
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 8, borderTopColor: colors.border, borderTopWidth: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, borderTopColor: colors.border, borderTopWidth: 1 }}>
                       <Text style={{ color: colors.textMuted, fontSize: 10.5 }}>
                         Updated: {app.updatedAt ? new Date(app.updatedAt).toLocaleDateString() : 'Recently'}
                       </Text>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-                        <Text style={{ color: colors.primary, fontSize: 11.5, fontWeight: '700' }}>
+                        <Text style={{ color: colors.textPrimary, fontSize: 11.5, fontWeight: '700' }}>
                           {app.status === 'needs_info' ? 'Update Documents' : 'View Status'}
                         </Text>
-                        <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+                        <Ionicons name="chevron-forward" size={14} color={colors.textPrimary} />
                       </View>
                     </View>
                   </TouchableOpacity>
@@ -234,42 +288,30 @@ export default function NoOrganizationScreen() {
           }}
           style={{
             width: '100%',
-            marginBottom: 20,
-            shadowColor: '#6366F1',
-            shadowOffset: { width: 0, height: 6 },
-            shadowOpacity: 0.35,
-            shadowRadius: 10,
-            elevation: 5,
+            marginBottom: 22,
+            borderRadius: 999,
+            backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+            paddingVertical: 16,
+            paddingHorizontal: 24,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
           }}
           activeOpacity={0.85}
         >
-          <LinearGradient
-            colors={['#4F46E5', '#7C3AED']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
+          <Ionicons name="shield-outline" size={20} color={isDark ? '#0b0b0c' : colors.accentLime} />
+          <Text
             style={{
-              borderRadius: 20,
-              paddingVertical: 16,
-              paddingHorizontal: 24,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 10,
+              color: isDark ? '#0b0b0c' : colors.accentLime,
+              fontWeight: '800',
+              fontSize: 15,
+              textAlign: 'center',
+              includeFontPadding: false,
             }}
           >
-            <Ionicons name="shield-outline" size={22} color="#FFFFFF" />
-            <Text
-              style={{
-                color: '#FFFFFF',
-                fontWeight: '800',
-                fontSize: 15,
-                textAlign: 'center',
-                includeFontPadding: false,
-              }}
-            >
-              Start Verified Org Registration
-            </Text>
-          </LinearGradient>
+            Start Verified Org Registration
+          </Text>
         </TouchableOpacity>
 
         {/* Divider */}
@@ -293,7 +335,7 @@ export default function NoOrganizationScreen() {
         {/* Step 1 — share identifier */}
         <View
           style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          className="w-full border rounded-3xl p-5 mb-4 shadow-sm"
+          className="w-full border rounded-3xl p-5 mb-4"
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
             <View
@@ -301,12 +343,12 @@ export default function NoOrganizationScreen() {
                 width: 28,
                 height: 28,
                 borderRadius: 14,
-                backgroundColor: colors.primaryMuted,
+                backgroundColor: colors.anchorDark,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <Text style={{ color: colors.primary, fontWeight: '900', fontSize: 13, includeFontPadding: false }}>1</Text>
+              <Text style={{ color: colors.accentLime, fontWeight: '900', fontSize: 13, includeFontPadding: false }}>1</Text>
             </View>
             <Text style={{ color: colors.textPrimary, fontWeight: '800', fontSize: 16 }}>
               Share your {identifierLabel}
@@ -317,12 +359,12 @@ export default function NoOrganizationScreen() {
           </Text>
           <TouchableOpacity
             onPress={copyIdentifier}
-            activeOpacity={0.7}
+            activeOpacity={0.75}
             style={{
-              backgroundColor: isDark ? 'rgba(0,0,0,0.5)' : colors.backgroundSecondary,
-              borderColor: colors.primary + '40',
+              backgroundColor: colors.inputBackground,
+              borderColor: colors.inputBorder,
               borderWidth: 1,
-              borderRadius: 16,
+              borderRadius: 999,
               paddingVertical: 13,
               paddingHorizontal: 16,
               flexDirection: 'row',
@@ -332,7 +374,7 @@ export default function NoOrganizationScreen() {
           >
             <Text
               style={{
-                color: colors.primary,
+                color: colors.textPrimary,
                 flex: 1,
                 fontFamily: 'monospace',
                 fontSize: 12,
@@ -346,7 +388,7 @@ export default function NoOrganizationScreen() {
             <Ionicons
               name={isCopied ? 'checkmark-circle' : 'copy-outline'}
               size={18}
-              color={isCopied ? colors.success : colors.primary}
+              color={isCopied ? colors.success : colors.textPrimary}
             />
           </TouchableOpacity>
           {isCopied && (
@@ -359,7 +401,7 @@ export default function NoOrganizationScreen() {
         {/* Step 2 — wait */}
         <View
           style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          className="w-full border rounded-3xl p-5 mb-4 shadow-sm"
+          className="w-full border rounded-3xl p-5 mb-4"
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
             <View
@@ -367,12 +409,12 @@ export default function NoOrganizationScreen() {
                 width: 28,
                 height: 28,
                 borderRadius: 14,
-                backgroundColor: colors.primaryMuted,
+                backgroundColor: colors.anchorDark,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <Text style={{ color: colors.primary, fontWeight: '900', fontSize: 13, includeFontPadding: false }}>2</Text>
+              <Text style={{ color: colors.accentLime, fontWeight: '900', fontSize: 13, includeFontPadding: false }}>2</Text>
             </View>
             <Text style={{ color: colors.textPrimary, fontWeight: '800', fontSize: 16 }}>
               Wait for your invite
@@ -384,10 +426,10 @@ export default function NoOrganizationScreen() {
 
           <TouchableOpacity
             style={{
-              backgroundColor: colors.primaryMuted,
-              borderColor: colors.primary + '50',
+              backgroundColor: colors.card,
+              borderColor: colors.borderStrong,
               borderWidth: 1,
-              borderRadius: 16,
+              borderRadius: 999,
               paddingVertical: 13,
               paddingHorizontal: 18,
               flexDirection: 'row',
@@ -396,14 +438,14 @@ export default function NoOrganizationScreen() {
               gap: 8,
             }}
             onPress={handleRefresh}
-            activeOpacity={0.7}
+            activeOpacity={0.75}
           >
             {isRefreshing ? (
-              <ActivityIndicator color={colors.primary} size="small" />
+              <ActivityIndicator color={colors.textPrimary} size="small" />
             ) : (
               <>
-                <Ionicons name="refresh-outline" size={18} color={colors.primary} />
-                <Text style={{ color: colors.primary, fontWeight: '800', fontSize: 13.5 }}>Check for Membership</Text>
+                <Ionicons name="refresh-outline" size={18} color={colors.textPrimary} />
+                <Text style={{ color: colors.textPrimary, fontWeight: '800', fontSize: 13.5 }}>Check for Membership</Text>
               </>
             )}
           </TouchableOpacity>

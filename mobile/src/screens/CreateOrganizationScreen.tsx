@@ -11,10 +11,11 @@ import {
   Image,
   ScrollView,
   Linking,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
@@ -64,19 +65,31 @@ const WIZARD_STEPS = [
   { key: 'review', number: 5, title: 'Review & submit', subtitle: 'Confirm everything and send for verification' },
 ];
 
-const getPillarBadge = (grp: any) => {
+const getPillarBadge = (grp: any, isDark: boolean) => {
   const kinds = grp?.kinds || [];
   if (grp?.id?.startsWith('rep_') || kinds.some((k: string) => k.includes('id') || k.includes('selfie'))) {
-    return { name: 'Pillar 3 · Signatory KYC', color: '#A855F7', bg: 'rgba(168, 85, 247, 0.15)' };
+    return {
+      name: 'Pillar 3 · Signatory KYC',
+      color: isDark ? '#ffbcfc' : '#0b0b0c',
+      bg: isDark ? 'rgba(255, 188, 252, 0.16)' : '#ffbcfc',
+    };
   }
   if (
     grp?.id?.includes('authorization') ||
     grp?.id?.includes('resolution') ||
     kinds.some((k: string) => k.includes('resolution') || k.includes('endorsement') || k.includes('authorization') || k.includes('plan'))
   ) {
-    return { name: 'Pillar 2 · Signatory Authority', color: '#3B82F6', bg: 'rgba(59, 130, 246, 0.15)' };
+    return {
+      name: 'Pillar 2 · Signatory Authority',
+      color: isDark ? '#fde589' : '#0b0b0c',
+      bg: isDark ? 'rgba(253, 229, 137, 0.16)' : '#fde589',
+    };
   }
-  return { name: 'Pillar 1 · Institutional Existence', color: '#10B981', bg: 'rgba(16, 185, 129, 0.15)' };
+  return {
+    name: 'Pillar 1 · Institutional Existence',
+    color: '#9efc65',
+    bg: isDark ? 'rgba(158, 252, 101, 0.15)' : '#122020',
+  };
 };
 
 export default function CreateOrganizationScreen() {
@@ -294,7 +307,19 @@ export default function CreateOrganizationScreen() {
     }
   }, [user]);
 
-  // 2. Initialize application on mount
+  // Safe exit helper works in both RootStackNavigator (MainTabs) and NoOrganizationNavigator (NoOrganization)
+  const navigateHomeSafely = useCallback(() => {
+    const routeNames = navigation.getState?.()?.routeNames || [];
+    if (routeNames.includes('MainTabs')) {
+      navigation.navigate('MainTabs');
+    } else if (navigation.canGoBack?.()) {
+      navigation.goBack();
+    } else if (routeNames.includes('NoOrganization')) {
+      navigation.navigate('NoOrganization');
+    }
+  }, [navigation]);
+
+  // 2. Initialize application on mount / explicit appId change (do NOT re-run on category toggle!)
   useEffect(() => {
     let isCancelled = false;
 
@@ -324,7 +349,7 @@ export default function CreateOrganizationScreen() {
               return;
             }
           }
-          await loadRequirements(selectedType);
+          await loadRequirements('student_org');
         }
       } catch {
         if (!isCancelled) showToast('Failed to initialize application.', 'error');
@@ -337,7 +362,14 @@ export default function CreateOrganizationScreen() {
     return () => {
       isCancelled = true;
     };
-  }, [appId, loadRequirements, populateFromApp, selectedType, showToast]);
+  }, [appId, loadRequirements, populateFromApp, showToast]);
+
+  // 2b. Refresh requirements preview when user picks a category on Step 0 without re-fetching drafts
+  useEffect(() => {
+    if (!appId && stepIndex === 0) {
+      void loadRequirements(selectedType);
+    }
+  }, [appId, stepIndex, selectedType, loadRequirements]);
 
   // 3. Listen to Socket events for live verification updates
   useEffect(() => {
@@ -476,6 +508,19 @@ export default function CreateOrganizationScreen() {
 
   // Step 2: OTP Actions & Save Representative
   const handleSendOtp = async () => {
+    if (repFullName.trim().length < 2) {
+      showToast('Please enter your full name before requesting a verification code.', 'warning');
+      return;
+    }
+    if (repPosition.trim().length < 2) {
+      showToast('Please enter your official position before requesting a verification code.', 'warning');
+      return;
+    }
+    const cleanId = repIdLast4.trim();
+    if (!cleanId || cleanId.length < 4 || cleanId.length > 40 || !/^[A-Za-z0-9]+$/.test(cleanId)) {
+      showToast('Please enter a valid ID number (4-40 alphanumeric chars) before sending OTP.', 'warning');
+      return;
+    }
     const trimmedEmail = contactEmail.trim().toLowerCase();
     if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
       showToast('Please enter a valid official contact email.', 'warning');
@@ -497,12 +542,12 @@ export default function CreateOrganizationScreen() {
     setSendingOtp(true);
     await triggerLightHaptic();
     try {
-      // 1. Save identity step first so backend has contact.email
+      // 1. Save validated identity step first so backend has contact.email
       await api.patch(`/org-applications/${appId}/steps/representative`, {
-        fullName: repFullName.trim() || 'Representative',
-        position: repPosition.trim() || 'Officer',
+        fullName: repFullName.trim(),
+        position: repPosition.trim(),
         idType: repIdType,
-        idNumber: repIdLast4.trim() || '0000',
+        idNumber: cleanId,
         email: trimmedEmail,
         phone: repPhone.trim() ? repPhone.trim().replace(/[\s-]/g, '') : undefined,
         authorizedConfirmed: true,
@@ -810,11 +855,11 @@ export default function CreateOrganizationScreen() {
                     gap: 8,
                     paddingHorizontal: 12,
                     paddingVertical: 7,
-                    borderRadius: 16,
+                    borderRadius: 999,
                     borderWidth: 1,
-                    borderColor: isActive ? colors.primary : isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)',
+                    borderColor: isActive ? colors.primary : colors.border,
                     backgroundColor: isActive
-                      ? (isDark ? 'rgba(99, 102, 241, 0.15)' : 'rgba(99, 102, 241, 0.08)')
+                      ? colors.primaryMuted
                       : 'transparent',
                   }}
                 >
@@ -823,15 +868,19 @@ export default function CreateOrganizationScreen() {
                       width: 22,
                       height: 22,
                       borderRadius: 11,
-                      backgroundColor: isPast ? '#10b981' : isActive ? colors.primary : (isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)'),
+                      backgroundColor: isPast
+                        ? (isDark ? colors.accentLime : colors.anchorDark)
+                        : isActive
+                          ? colors.primary
+                          : colors.backgroundSecondary,
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
                   >
                     {isPast ? (
-                      <Ionicons name="checkmark" size={13} color="#fff" />
+                      <Ionicons name="checkmark" size={13} color={isDark ? '#0b0b0c' : colors.accentLime} />
                     ) : (
-                      <Text style={{ color: isActive ? '#fff' : colors.textSecondary, fontSize: 11, fontWeight: '700' }}>
+                      <Text style={{ color: isActive ? colors.textInverse : colors.textSecondary, fontSize: 11, fontWeight: '800' }}>
                         {s.number}
                       </Text>
                     )}
@@ -866,11 +915,16 @@ export default function CreateOrganizationScreen() {
         </View>
       )}
 
-      <KeyboardAwareScrollView
-        contentContainerStyle={{ padding: 20, paddingBottom: 60 }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={0}>
+        <KeyboardAwareScrollView
+          contentContainerStyle={{ padding: 20, paddingBottom: 60 }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          enableOnAndroid={true}
+          enableAutomaticScroll={true}
+          extraScrollHeight={Platform.OS === 'android' ? 120 : 60}
+          showsVerticalScrollIndicator={false}
+        >
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* STEP 0: CATEGORY SELECTION                                        */}
         {/* ══════════════════════════════════════════════════════════════════ */}
@@ -899,14 +953,14 @@ export default function CreateOrganizationScreen() {
                       }}
                       style={{
                         paddingHorizontal: 14,
-                        paddingVertical: 7,
-                        borderRadius: 20,
+                        paddingVertical: 8,
+                        borderRadius: 999,
                         backgroundColor: isActive ? colors.primary : colors.surface,
                         borderColor: isActive ? colors.primary : colors.border,
                         borderWidth: 1,
                       }}
                     >
-                      <Text style={{ color: isActive ? '#FFFFFF' : colors.textSecondary, fontSize: 12, fontWeight: '700' }}>
+                      <Text style={{ color: isActive ? colors.textInverse : colors.textSecondary, fontSize: 12, fontWeight: '700' }}>
                         {cat}
                       </Text>
                     </TouchableOpacity>
@@ -947,13 +1001,22 @@ export default function CreateOrganizationScreen() {
                         justifyContent: 'center',
                       }}
                     >
-                      <Ionicons name={t.icon as any} size={22} color={isSelected ? '#FFFFFF' : colors.textPrimary} />
+                      <Ionicons name={t.icon as any} size={22} color={isSelected ? colors.textInverse : colors.textPrimary} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <Text style={{ color: colors.textPrimary, fontSize: 14, fontWeight: '800' }}>{t.label}</Text>
-                        <View style={{ backgroundColor: isSelected ? 'rgba(255,255,255,0.15)' : colors.backgroundSecondary, paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6 }}>
-                          <Text style={{ color: isSelected ? '#FFFFFF' : colors.textSecondary, fontSize: 9.5, fontWeight: '700' }}>{t.governing}</Text>
+                        <View
+                          style={{
+                            backgroundColor: isSelected ? colors.anchorDark : colors.backgroundSecondary,
+                            paddingHorizontal: 7,
+                            paddingVertical: 2,
+                            borderRadius: 999,
+                          }}
+                        >
+                          <Text style={{ color: isSelected ? colors.accentLime : colors.textSecondary, fontSize: 9.5, fontWeight: '700' }}>
+                            {t.governing}
+                          </Text>
                         </View>
                       </View>
                       <Text style={{ color: colors.textSecondary, fontSize: 11.5, marginTop: 2 }}>{t.desc}</Text>
@@ -966,38 +1029,40 @@ export default function CreateOrganizationScreen() {
 
             {/* Category Requirements Preview Card */}
             {requirements && (
-              <View style={{ backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 24 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 }}>
-                  <Ionicons name="shield-checkmark" size={18} color={colors.primary} />
-                  <Text style={{ color: colors.textPrimary, fontSize: 13, fontWeight: '800' }}>
+              <View style={{ backgroundColor: colors.anchorDark, borderColor: 'rgba(158, 252, 101, 0.2)', borderWidth: 1, borderRadius: 24, padding: 18, marginBottom: 24 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                  <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(158, 252, 101, 0.14)', alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="shield-checkmark" size={16} color={colors.accentLime} />
+                  </View>
+                  <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '800', flex: 1 }}>
                     3-Pillar Verification Preview ({requirements.label})
                   </Text>
                 </View>
                 <View style={{ gap: 8 }}>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
-                    <Ionicons name="checkmark-circle-outline" size={15} color={colors.success} style={{ marginTop: 1 }} />
-                    <Text style={{ color: colors.textSecondary, fontSize: 11.5, flex: 1, lineHeight: 16 }}>
-                      <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>Pillar 1 (Existence): </Text>
+                    <Ionicons name="checkmark-circle-outline" size={15} color={colors.accentLime} style={{ marginTop: 1 }} />
+                    <Text style={{ color: '#b7bcbc', fontSize: 11.5, flex: 1, lineHeight: 16 }}>
+                      <Text style={{ color: '#ffffff', fontWeight: '700' }}>Pillar 1 (Existence): </Text>
                       {requirements.governingBody || 'Accreditation'} · {requirements.details?.registrationRequired ? 'Registration ID Required' : 'Self-Governed'}
                     </Text>
                   </View>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
-                    <Ionicons name="checkmark-circle-outline" size={15} color={colors.success} style={{ marginTop: 1 }} />
-                    <Text style={{ color: colors.textSecondary, fontSize: 11.5, flex: 1, lineHeight: 16 }}>
-                      <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>Pillar 2 (Authority): </Text>
+                    <Ionicons name="checkmark-circle-outline" size={15} color={colors.accentYellow} style={{ marginTop: 1 }} />
+                    <Text style={{ color: '#b7bcbc', fontSize: 11.5, flex: 1, lineHeight: 16 }}>
+                      <Text style={{ color: '#ffffff', fontWeight: '700' }}>Pillar 2 (Authority): </Text>
                       Official resolution, appointment, or adviser endorsement
                     </Text>
                   </View>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
-                    <Ionicons name="checkmark-circle-outline" size={15} color={colors.success} style={{ marginTop: 1 }} />
-                    <Text style={{ color: colors.textSecondary, fontSize: 11.5, flex: 1, lineHeight: 16 }}>
-                      <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>Pillar 3 (KYC): </Text>
+                    <Ionicons name="checkmark-circle-outline" size={15} color={colors.accentPink} style={{ marginTop: 1 }} />
+                    <Text style={{ color: '#b7bcbc', fontSize: 11.5, flex: 1, lineHeight: 16 }}>
+                      <Text style={{ color: '#ffffff', fontWeight: '700' }}>Pillar 3 (KYC): </Text>
                       Signatory IDs + Email OTP verification
                     </Text>
                   </View>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
-                    <Ionicons name="sparkles-outline" size={15} color="#818CF8" style={{ marginTop: 1 }} />
-                    <Text style={{ color: '#818CF8', fontSize: 11, flex: 1, lineHeight: 15 }}>
+                  <View style={{ flexDirection: 'row', gap: 6, marginTop: 2 }}>
+                    <Ionicons name="sparkles-outline" size={15} color={colors.accentLime} style={{ marginTop: 1 }} />
+                    <Text style={{ color: colors.accentLime, fontSize: 11, flex: 1, lineHeight: 15 }}>
                       Evidence pinned to Pinata IPFS. Soulbound Token (SBT) & trust badge issued upon SuperAdmin approval.
                     </Text>
                   </View>
@@ -1008,17 +1073,22 @@ export default function CreateOrganizationScreen() {
             <TouchableOpacity
               onPress={handleStartApplication}
               disabled={savingStep}
-              style={{ borderRadius: 16, overflow: 'hidden' }}
+              activeOpacity={0.85}
+              style={{
+                borderRadius: 999,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                paddingVertical: 16,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
             >
-              <LinearGradient colors={['#4F46E5', '#7C3AED']} style={{ paddingVertical: 16, alignItems: 'center' }}>
-                {savingStep ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
-                    Begin Application →
-                  </Text>
-                )}
-              </LinearGradient>
+              {savingStep ? (
+                <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
+              ) : (
+                <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontSize: 15, fontWeight: '800' }}>
+                  Begin Application →
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
@@ -1349,11 +1419,22 @@ export default function CreateOrganizationScreen() {
             <TouchableOpacity
               onPress={handleSaveDetails}
               disabled={savingStep}
-              style={{ marginTop: 24, borderRadius: 16, overflow: 'hidden' }}
+              activeOpacity={0.85}
+              style={{
+                marginTop: 24,
+                borderRadius: 999,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                paddingVertical: 16,
+                alignItems: 'center',
+              }}
             >
-              <LinearGradient colors={['#4F46E5', '#7C3AED']} style={{ paddingVertical: 15, alignItems: 'center' }}>
-                {savingStep ? <ActivityIndicator color="#FFFFFF" /> : <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>Save & Next Step →</Text>}
-              </LinearGradient>
+              {savingStep ? (
+                <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
+              ) : (
+                <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontSize: 15, fontWeight: '800' }}>
+                  Save & Next Step →
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
@@ -1407,15 +1488,15 @@ export default function CreateOrganizationScreen() {
                       key={idT.value}
                       onPress={() => setRepIdType(idT.value)}
                       style={{
-                        paddingHorizontal: 10,
-                        paddingVertical: 6,
-                        borderRadius: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 7,
+                        borderRadius: 999,
                         backgroundColor: repIdType === idT.value ? colors.primary : colors.surface,
                         borderColor: repIdType === idT.value ? colors.primary : colors.border,
                         borderWidth: 1,
                       }}
                     >
-                      <Text style={{ color: repIdType === idT.value ? '#FFFFFF' : colors.textSecondary, fontSize: 11, fontWeight: '700' }}>
+                      <Text style={{ color: repIdType === idT.value ? colors.textInverse : colors.textSecondary, fontSize: 11, fontWeight: '700' }}>
                         {idT.label}
                       </Text>
                     </TouchableOpacity>
@@ -1466,7 +1547,7 @@ export default function CreateOrganizationScreen() {
                 </View>
 
                 {requirements?.representative?.emailDomainSuffixes?.length > 0 && (
-                  <Text style={{ color: '#818CF8', fontSize: 11, marginBottom: 8 }}>
+                  <Text style={{ color: colors.textSecondary, fontSize: 11, marginBottom: 8, fontWeight: '600' }}>
                     Must use official institutional email ending in: {requirements.representative.emailDomainSuffixes.join(', ')}
                   </Text>
                 )}
@@ -1482,16 +1563,16 @@ export default function CreateOrganizationScreen() {
                     keyboardType="email-address"
                     autoCapitalize="none"
                     placeholder="official@institution.edu.ph"
-                    placeholderTextColor={colors.textMuted}
-                    style={{ flex: 1, backgroundColor: colors.backgroundSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary, fontSize: 12.5 }}
+                    placeholderTextColor={colors.inputPlaceholder}
+                    style={{ flex: 1, backgroundColor: colors.inputBackground, borderColor: colors.inputBorder, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, color: colors.textPrimary, fontSize: 12.5 }}
                   />
                   {!emailVerified && (
                     <TouchableOpacity
                       onPress={handleSendOtp}
                       disabled={sendingOtp}
-                      style={{ backgroundColor: colors.primary, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, justifyContent: 'center' }}
+                      style={{ backgroundColor: colors.primary, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999, justifyContent: 'center' }}
                     >
-                      {sendingOtp ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>{otpSent ? 'Resend' : 'Send Code'}</Text>}
+                      {sendingOtp ? <ActivityIndicator color={colors.textInverse} size="small" /> : <Text style={{ color: colors.textInverse, fontSize: 11.5, fontWeight: '800' }}>{otpSent ? 'Resend' : 'Send Code'}</Text>}
                     </TouchableOpacity>
                   )}
                 </View>
@@ -1508,15 +1589,15 @@ export default function CreateOrganizationScreen() {
                         keyboardType="number-pad"
                         maxLength={6}
                         placeholder="123456"
-                        placeholderTextColor={colors.textMuted}
-                        style={{ flex: 1, backgroundColor: colors.backgroundSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8, color: colors.textPrimary, fontSize: 14, fontWeight: '700', letterSpacing: 4 }}
+                        placeholderTextColor={colors.inputPlaceholder}
+                        style={{ flex: 1, backgroundColor: colors.inputBackground, borderColor: colors.inputBorder, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9, color: colors.textPrimary, fontSize: 14, fontWeight: '700', letterSpacing: 4 }}
                       />
                       <TouchableOpacity
                         onPress={handleConfirmOtp}
                         disabled={confirmingOtp}
-                        style={{ backgroundColor: colors.success, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10, justifyContent: 'center' }}
+                        style={{ backgroundColor: isDark ? colors.accentLime : colors.anchorDark, paddingHorizontal: 18, paddingVertical: 9, borderRadius: 999, justifyContent: 'center' }}
                       >
-                        {confirmingOtp ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Confirm</Text>}
+                        {confirmingOtp ? <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} size="small" /> : <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontSize: 12, fontWeight: '800' }}>Confirm</Text>}
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -1543,11 +1624,22 @@ export default function CreateOrganizationScreen() {
             <TouchableOpacity
               onPress={handleSaveRepresentative}
               disabled={savingStep}
-              style={{ marginTop: 24, borderRadius: 16, overflow: 'hidden' }}
+              activeOpacity={0.85}
+              style={{
+                marginTop: 24,
+                borderRadius: 999,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                paddingVertical: 16,
+                alignItems: 'center',
+              }}
             >
-              <LinearGradient colors={['#4F46E5', '#7C3AED']} style={{ paddingVertical: 15, alignItems: 'center' }}>
-                {savingStep ? <ActivityIndicator color="#FFFFFF" /> : <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>Save & Upload Evidence →</Text>}
-              </LinearGradient>
+              {savingStep ? (
+                <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
+              ) : (
+                <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontSize: 15, fontWeight: '800' }}>
+                  Save & Upload Evidence →
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
@@ -1580,9 +1672,9 @@ export default function CreateOrganizationScreen() {
                     }}
                   >
                     {(() => {
-                      const pillar = getPillarBadge(grp);
+                      const pillar = getPillarBadge(grp, isDark);
                       return (
-                        <View style={{ backgroundColor: pillar.bg, paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 6, alignSelf: 'flex-start', marginBottom: 6 }}>
+                        <View style={{ backgroundColor: pillar.bg, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, alignSelf: 'flex-start', marginBottom: 8 }}>
                           <Text style={{ color: pillar.color, fontSize: 10, fontWeight: '800' }}>{pillar.name}</Text>
                         </View>
                       );
@@ -1661,8 +1753,8 @@ export default function CreateOrganizationScreen() {
                             SHA-256: {doc.sha256?.substring(0, 10)}...
                           </Text>
                           {doc.ipfsCid && (
-                            <View style={{ backgroundColor: 'rgba(99, 102, 241, 0.15)', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 }}>
-                              <Text style={{ color: '#818CF8', fontSize: 9.5, fontFamily: 'monospace' }}>
+                            <View style={{ backgroundColor: colors.anchorDark, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 }}>
+                              <Text style={{ color: colors.accentLime, fontSize: 9.5, fontFamily: 'monospace', fontWeight: '700' }}>
                                 IPFS: {doc.ipfsCid.substring(0, 8)}...
                               </Text>
                             </View>
@@ -1681,11 +1773,21 @@ export default function CreateOrganizationScreen() {
             <TouchableOpacity
               onPress={handleSaveDocumentsStep}
               disabled={savingStep}
-              style={{ borderRadius: 16, overflow: 'hidden' }}
+              activeOpacity={0.85}
+              style={{
+                borderRadius: 999,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                paddingVertical: 16,
+                alignItems: 'center',
+              }}
             >
-              <LinearGradient colors={['#4F46E5', '#7C3AED']} style={{ paddingVertical: 15, alignItems: 'center' }}>
-                {savingStep ? <ActivityIndicator color="#FFFFFF" /> : <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>Confirm Documents & Next →</Text>}
-              </LinearGradient>
+              {savingStep ? (
+                <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
+              ) : (
+                <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontSize: 15, fontWeight: '800' }}>
+                  Confirm Documents & Next →
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
@@ -1717,8 +1819,8 @@ export default function CreateOrganizationScreen() {
                   style={{ backgroundColor: colors.backgroundSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, color: colors.textPrimary, fontSize: 14, fontWeight: '700' }}
                 />
                 {officers.length < Math.max(0, (Number(requiredApprovals) || 2) - 1) && (
-                  <View style={{ backgroundColor: 'rgba(245, 158, 11, 0.12)', borderColor: 'rgba(245, 158, 11, 0.3)', borderWidth: 1, borderRadius: 10, padding: 10, marginTop: 8 }}>
-                    <Text style={{ color: '#F59E0B', fontSize: 11, fontWeight: '700' }}>
+                  <View style={{ backgroundColor: colors.warningBg, borderColor: colors.warningBorder, borderWidth: 1, borderRadius: 12, padding: 10, marginTop: 8 }}>
+                    <Text style={{ color: colors.warning, fontSize: 11, fontWeight: '700' }}>
                       ⚠️ Quorum of {requiredApprovals} requires at least {Math.max(0, (Number(requiredApprovals) || 2) - 1)} co-officers. Please add {Math.max(0, (Number(requiredApprovals) || 2) - 1) - officers.length} more below.
                     </Text>
                   </View>
@@ -1782,11 +1884,22 @@ export default function CreateOrganizationScreen() {
             <TouchableOpacity
               onPress={handleSaveGovernance}
               disabled={savingStep}
-              style={{ marginTop: 24, borderRadius: 16, overflow: 'hidden' }}
+              activeOpacity={0.85}
+              style={{
+                marginTop: 24,
+                borderRadius: 999,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                paddingVertical: 16,
+                alignItems: 'center',
+              }}
             >
-              <LinearGradient colors={['#4F46E5', '#7C3AED']} style={{ paddingVertical: 15, alignItems: 'center' }}>
-                {savingStep ? <ActivityIndicator color="#FFFFFF" /> : <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>Review & Consents →</Text>}
-              </LinearGradient>
+              {savingStep ? (
+                <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
+              ) : (
+                <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontSize: 15, fontWeight: '800' }}>
+                  Review & Consents →
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
@@ -1857,13 +1970,13 @@ export default function CreateOrganizationScreen() {
             </View>
 
             {/* Dual On-Chain Attestation Guarantee Notice */}
-            <View style={{ backgroundColor: 'rgba(99, 102, 241, 0.1)', borderColor: 'rgba(99, 102, 241, 0.25)', borderWidth: 1, borderRadius: 16, padding: 14, marginBottom: 20, flexDirection: 'row', gap: 10 }}>
-              <Ionicons name="shield-checkmark" size={20} color="#818CF8" style={{ marginTop: 1 }} />
+            <View style={{ backgroundColor: colors.anchorDark, borderColor: 'rgba(158, 252, 101, 0.22)', borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 20, flexDirection: 'row', gap: 10 }}>
+              <Ionicons name="shield-checkmark" size={20} color={colors.accentLime} style={{ marginTop: 1 }} />
               <View style={{ flex: 1 }}>
-                <Text style={{ color: colors.textPrimary, fontSize: 12, fontWeight: '800', marginBottom: 2 }}>
+                <Text style={{ color: '#ffffff', fontSize: 12.5, fontWeight: '800', marginBottom: 3 }}>
                   Dual Blockchain Attestation Guarantee
                 </Text>
-                <Text style={{ color: colors.textSecondary, fontSize: 11, lineHeight: 16 }}>
+                <Text style={{ color: '#b7bcbc', fontSize: 11, lineHeight: 16 }}>
                   Upon SuperAdmin review approval, your organization will be anchored on Polygon Amoy (OrgRegistry.sol) and non-transferable Soulbound Tokens (CB-SBT) will be minted to authorized officers.
                 </Text>
               </View>
@@ -1917,11 +2030,23 @@ export default function CreateOrganizationScreen() {
             <TouchableOpacity
               onPress={handleSubmitApplication}
               disabled={submitting}
-              style={{ borderRadius: 16, overflow: 'hidden' }}
+              activeOpacity={0.85}
+              style={{
+                borderRadius: 999,
+                backgroundColor: colors.accentLime,
+                borderWidth: isDark ? 0 : 1,
+                borderColor: '#122020',
+                paddingVertical: 16,
+                alignItems: 'center',
+              }}
             >
-              <LinearGradient colors={['#10B981', '#059669']} style={{ paddingVertical: 16, alignItems: 'center' }}>
-                {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '900' }}>Submit Application for Review</Text>}
-              </LinearGradient>
+              {submitting ? (
+                <ActivityIndicator color="#0b0b0c" />
+              ) : (
+                <Text style={{ color: '#0b0b0c', fontSize: 15, fontWeight: '900' }}>
+                  Submit Application for Review
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
@@ -1934,17 +2059,26 @@ export default function CreateOrganizationScreen() {
             {/* Status Icon */}
             <View
               style={{
-                width: 72,
-                height: 72,
-                borderRadius: 24,
+                width: 76,
+                height: 76,
+                borderRadius: 28,
                 backgroundColor:
                   application?.status === 'approved'
-                    ? 'rgba(16, 185, 129, 0.15)'
+                    ? colors.anchorDark
                     : application?.status === 'needs_info'
-                    ? 'rgba(245, 158, 11, 0.15)'
+                    ? colors.warningBg
                     : application?.status === 'rejected'
-                    ? 'rgba(239, 68, 68, 0.15)'
-                    : 'rgba(99, 102, 241, 0.15)',
+                    ? colors.errorBg
+                    : colors.anchorDark,
+                borderWidth: 1,
+                borderColor:
+                  application?.status === 'approved'
+                    ? 'rgba(158, 252, 101, 0.35)'
+                    : application?.status === 'needs_info'
+                    ? colors.warningBorder
+                    : application?.status === 'rejected'
+                    ? colors.errorBorder
+                    : 'rgba(158, 252, 101, 0.25)',
                 alignItems: 'center',
                 justifyContent: 'center',
                 marginBottom: 16,
@@ -1963,12 +2097,12 @@ export default function CreateOrganizationScreen() {
                 size={38}
                 color={
                   application?.status === 'approved'
-                    ? '#10B981'
+                    ? colors.accentLime
                     : application?.status === 'needs_info'
-                    ? '#F59E0B'
+                    ? colors.warning
                     : application?.status === 'rejected'
-                    ? '#EF4444'
-                    : colors.primary
+                    ? colors.error
+                    : colors.accentLime
                 }
               />
             </View>
@@ -2019,25 +2153,33 @@ export default function CreateOrganizationScreen() {
             {application?.status === 'needs_info' && (
               <TouchableOpacity
                 onPress={() => setStepIndex(3)} // Return to documents
-                style={{ width: '100%', borderRadius: 16, overflow: 'hidden', marginBottom: 12 }}
+                activeOpacity={0.85}
+                style={{
+                  width: '100%',
+                  borderRadius: 999,
+                  backgroundColor: colors.accentYellow,
+                  paddingVertical: 15,
+                  alignItems: 'center',
+                  marginBottom: 12,
+                }}
               >
-                <LinearGradient colors={['#F59E0B', '#D97706']} style={{ paddingVertical: 15, alignItems: 'center' }}>
-                  <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
-                    Replace Documents & Resubmit
-                  </Text>
-                </LinearGradient>
+                <Text style={{ color: '#0b0b0c', fontSize: 14, fontWeight: '800' }}>
+                  Replace Documents & Resubmit
+                </Text>
               </TouchableOpacity>
             )}
 
             {application?.status === 'approved' && (
               <View style={{ width: '100%', gap: 10, marginBottom: 16 }}>
-                <View style={{ backgroundColor: 'rgba(16, 185, 129, 0.12)', borderColor: 'rgba(16, 185, 129, 0.3)', borderWidth: 1, borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Ionicons name="ribbon-outline" size={24} color="#10B981" />
+                <View style={{ backgroundColor: colors.anchorDark, borderColor: 'rgba(158, 252, 101, 0.25)', borderWidth: 1, borderRadius: 20, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(158, 252, 101, 0.14)', alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="ribbon-outline" size={22} color={colors.accentLime} />
+                  </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: '#10B981', fontSize: 13, fontWeight: '800' }}>
+                    <Text style={{ color: colors.accentLime, fontSize: 13, fontWeight: '800' }}>
                       ✓ Verified Philippine Entity
                     </Text>
-                    <Text style={{ color: colors.textSecondary, fontSize: 11, marginTop: 1 }}>
+                    <Text style={{ color: '#b7bcbc', fontSize: 11, marginTop: 2 }}>
                       Soulbound Token (CB-SBT) minted to officer wallet. On-chain legitimacy guaranteed.
                     </Text>
                   </View>
@@ -2050,19 +2192,20 @@ export default function CreateOrganizationScreen() {
                     }}
                     style={{
                       width: '100%',
-                      backgroundColor: 'rgba(99, 102, 241, 0.12)',
-                      borderColor: 'rgba(99, 102, 241, 0.3)',
+                      backgroundColor: colors.surface,
+                      borderColor: colors.borderStrong,
                       borderWidth: 1,
-                      borderRadius: 14,
-                      padding: 12,
+                      borderRadius: 999,
+                      paddingVertical: 12,
+                      paddingHorizontal: 16,
                       flexDirection: 'row',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 6,
                     }}
                   >
-                    <Ionicons name="link-outline" size={16} color="#818CF8" />
-                    <Text style={{ color: '#818CF8', fontSize: 12, fontWeight: '700' }}>
+                    <Ionicons name="link-outline" size={16} color={colors.textPrimary} />
+                    <Text style={{ color: colors.textPrimary, fontSize: 12.5, fontWeight: '700' }}>
                       View on PolygonScan Amoy ↗
                     </Text>
                   </TouchableOpacity>
@@ -2072,27 +2215,35 @@ export default function CreateOrganizationScreen() {
                   onPress={async () => {
                     if (refreshUser) await refreshUser();
                     if (refreshOrgs) await refreshOrgs();
-                    navigation.navigate('MainTabs');
+                    navigateHomeSafely();
                   }}
-                  style={{ width: '100%', borderRadius: 16, overflow: 'hidden', marginTop: 4 }}
+                  activeOpacity={0.85}
+                  style={{
+                    width: '100%',
+                    borderRadius: 999,
+                    backgroundColor: colors.accentLime,
+                    borderWidth: isDark ? 0 : 1,
+                    borderColor: '#122020',
+                    paddingVertical: 15,
+                    alignItems: 'center',
+                    marginTop: 4,
+                  }}
                 >
-                  <LinearGradient colors={['#10B981', '#059669']} style={{ paddingVertical: 15, alignItems: 'center' }}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
-                      Go to Organization Dashboard →
-                    </Text>
-                  </LinearGradient>
+                  <Text style={{ color: '#0b0b0c', fontSize: 14, fontWeight: '800' }}>
+                    Go to Organization Dashboard →
+                  </Text>
                 </TouchableOpacity>
               </View>
             )}
 
             <TouchableOpacity
-              onPress={() => navigation.navigate('MainTabs')}
+              onPress={navigateHomeSafely}
               style={{
                 width: '100%',
                 backgroundColor: colors.surface,
                 borderColor: colors.border,
                 borderWidth: 1,
-                borderRadius: 16,
+                borderRadius: 999,
                 paddingVertical: 14,
                 alignItems: 'center',
               }}
@@ -2103,68 +2254,79 @@ export default function CreateOrganizationScreen() {
             </TouchableOpacity>
           </View>
         )}
-      </KeyboardAwareScrollView>
+        </KeyboardAwareScrollView>
+      </KeyboardAvoidingView>
 
       {/* Add Officer Modal */}
       <Modal visible={showOfficerModal} transparent animationType="slide">
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' }}>
-          <View style={{ backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-              <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '800' }}>Add Initial Co-Officer</Text>
-              <TouchableOpacity onPress={() => setShowOfficerModal(false)}>
-                <Ionicons name="close" size={22} color={colors.textSecondary} />
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' }}
+        >
+          <View style={{ backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '85%' }}>
+            <ScrollView
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ padding: 20 }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+                <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '800' }}>Add Initial Co-Officer</Text>
+                <TouchableOpacity onPress={() => setShowOfficerModal(false)}>
+                  <Ionicons name="close" size={22} color={colors.textSecondary} />
+                </TouchableOpacity>
+              </View>
+
+              <TextInput
+                value={newOfficerName}
+                onChangeText={setNewOfficerName}
+                placeholder="Officer Full Name"
+                placeholderTextColor={colors.textMuted}
+                style={{ backgroundColor: colors.backgroundSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, color: colors.textPrimary, fontSize: 13, marginBottom: 10 }}
+              />
+              <TextInput
+                value={newOfficerEmail}
+                onChangeText={setNewOfficerEmail}
+                placeholder="Officer Email Address"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                placeholderTextColor={colors.textMuted}
+                style={{ backgroundColor: colors.backgroundSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, color: colors.textPrimary, fontSize: 13, marginBottom: 10 }}
+              />
+              <TextInput
+                value={newOfficerLabel}
+                onChangeText={setNewOfficerLabel}
+                placeholder="Title (e.g., Vice President, Treasurer)"
+                placeholderTextColor={colors.textMuted}
+                style={{ backgroundColor: colors.backgroundSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, color: colors.textPrimary, fontSize: 13, marginBottom: 16 }}
+              />
+
+              <TouchableOpacity onPress={handleAddOfficer} style={{ backgroundColor: colors.primary, borderRadius: 999, paddingVertical: 14, alignItems: 'center' }}>
+                <Text style={{ color: colors.textInverse, fontSize: 14, fontWeight: '800' }}>Confirm Officer</Text>
               </TouchableOpacity>
-            </View>
-
-            <TextInput
-              value={newOfficerName}
-              onChangeText={setNewOfficerName}
-              placeholder="Officer Full Name"
-              placeholderTextColor={colors.textMuted}
-              style={{ backgroundColor: colors.backgroundSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, color: colors.textPrimary, fontSize: 13, marginBottom: 10 }}
-            />
-            <TextInput
-              value={newOfficerEmail}
-              onChangeText={setNewOfficerEmail}
-              placeholder="Officer Email Address"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              placeholderTextColor={colors.textMuted}
-              style={{ backgroundColor: colors.backgroundSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, color: colors.textPrimary, fontSize: 13, marginBottom: 10 }}
-            />
-            <TextInput
-              value={newOfficerLabel}
-              onChangeText={setNewOfficerLabel}
-              placeholder="Title (e.g., Vice President, Treasurer)"
-              placeholderTextColor={colors.textMuted}
-              style={{ backgroundColor: colors.backgroundSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, color: colors.textPrimary, fontSize: 13, marginBottom: 16 }}
-            />
-
-            <TouchableOpacity onPress={handleAddOfficer} style={{ backgroundColor: colors.primary, borderRadius: 14, paddingVertical: 13, alignItems: 'center' }}>
-              <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>Confirm Officer</Text>
-            </TouchableOpacity>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Success Celebration Modal */}
       <Modal visible={showSuccessModal} transparent animationType="fade">
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <View style={{ flex: 1, backgroundColor: colors.modalBackdrop, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
           <Animated.View
             style={{
               transform: [{ scale: scaleAnim }],
-              backgroundColor: colors.surface,
+              backgroundColor: colors.card,
               borderColor: colors.border,
               borderWidth: 1,
-              borderRadius: 24,
+              borderRadius: 28,
               padding: 24,
               alignItems: 'center',
               width: '100%',
               maxWidth: 340,
             }}
           >
-            <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(16, 185, 129, 0.2)', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
-              <Ionicons name="checkmark-done" size={36} color="#10B981" />
+            <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.anchorDark, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+              <Ionicons name="checkmark-done" size={34} color={colors.accentLime} />
             </View>
             <Text style={{ color: colors.textPrimary, fontSize: 18, fontWeight: '900', textAlign: 'center', marginBottom: 6 }}>
               Legitimacy Verified!
@@ -2177,11 +2339,11 @@ export default function CreateOrganizationScreen() {
                 setShowSuccessModal(false);
                 if (refreshUser) await refreshUser();
                 if (refreshOrgs) await refreshOrgs();
-                navigation.navigate('MainTabs');
+                navigateHomeSafely();
               }}
-              style={{ backgroundColor: colors.primary, width: '100%', borderRadius: 14, paddingVertical: 13, alignItems: 'center' }}
+              style={{ backgroundColor: colors.primary, width: '100%', borderRadius: 999, paddingVertical: 14, alignItems: 'center' }}
             >
-              <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>Enter Dashboard</Text>
+              <Text style={{ color: colors.textInverse, fontSize: 14, fontWeight: '800' }}>Enter Dashboard</Text>
             </TouchableOpacity>
           </Animated.View>
         </View>
@@ -2189,7 +2351,10 @@ export default function CreateOrganizationScreen() {
 
       {/* Philippine Address Cascading Picker Modal */}
       <Modal visible={addressPickerType !== null} transparent animationType="slide">
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' }}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' }}
+        >
           <View style={{ backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '80%' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
               <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '800' }}>
@@ -2239,7 +2404,12 @@ export default function CreateOrganizationScreen() {
             </View>
 
             {/* Options List */}
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              contentContainerStyle={{ paddingBottom: 20 }}
+            >
               {filteredAddressOptions.length === 0 ? (
                 <View style={{ paddingVertical: 24, alignItems: 'center' }}>
                   <Text style={{ color: colors.textMuted, fontSize: 13 }}>No matching locations found.</Text>
@@ -2267,12 +2437,8 @@ export default function CreateOrganizationScreen() {
                         paddingHorizontal: 10,
                         borderBottomWidth: 1,
                         borderBottomColor: colors.border,
-                        backgroundColor: isSelected
-                          ? isDark
-                            ? 'rgba(99, 102, 241, 0.15)'
-                            : 'rgba(99, 102, 241, 0.08)'
-                          : 'transparent',
-                        borderRadius: 10,
+                        backgroundColor: isSelected ? colors.primaryMuted : 'transparent',
+                        borderRadius: 12,
                       }}
                     >
                       <View style={{ flex: 1 }}>
@@ -2290,7 +2456,7 @@ export default function CreateOrganizationScreen() {
               )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

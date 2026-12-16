@@ -18,7 +18,6 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../lib/api';
@@ -29,8 +28,8 @@ import { useTheme } from '../context/ThemeContext';
 import { triggerSuccessHaptic, triggerErrorHaptic, triggerLightHaptic } from '../lib/biometrics';
 
 const PRESET_COLORS = [
-  '#8B5CF6', '#3B82F6', '#10B981', '#F59E0B',
-  '#EF4444', '#EC4899', '#06B6D4', '#84CC16',
+  '#9efc65', '#122020', '#ffbcfc', '#fde589',
+  '#15803d', '#f8c74a', '#0f766e', '#ef4444',
 ];
 
 export default function BudgetScreen() {
@@ -39,7 +38,7 @@ export default function BudgetScreen() {
   const { user } = useAuth();
   const { activeOrgId } = useOrg();
   const { showToast } = useToast();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
 
   const orgId: string = route.params?.orgId || activeOrgId;
 
@@ -208,27 +207,38 @@ export default function BudgetScreen() {
           />
         }
       >
-        {/* Summary Cards */}
-        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 20 }}>
+        {/* Summary Anchor Card */}
+        <View
+          style={{
+            backgroundColor: colors.anchorDark,
+            borderColor: 'rgba(158, 252, 101, 0.22)',
+            borderWidth: 1,
+            borderRadius: 26,
+            padding: 16,
+            marginBottom: 20,
+            flexDirection: 'row',
+            gap: 8,
+          }}
+        >
           {[
-            { label: 'Allocated', value: totalAllocated, color: colors.primary },
-            { label: 'Spent', value: totalSpent, color: colors.error },
-            { label: 'Remaining', value: totalRemaining, color: colors.success },
+            { label: 'Allocated', value: totalAllocated, color: '#ffffff' },
+            { label: 'Spent', value: totalSpent, color: '#ffbcfc' },
+            { label: 'Remaining', value: totalRemaining, color: colors.accentLime },
           ].map(({ label, value, color }) => (
             <View
               key={label}
               style={{
                 flex: 1,
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
+                backgroundColor: colors.anchorDarkMuted,
+                borderColor: 'rgba(255, 255, 255, 0.08)',
                 borderWidth: 1,
-                borderRadius: 16,
+                borderRadius: 18,
                 padding: 12,
               }}
             >
               <Text
                 style={{
-                  color: colors.textMuted,
+                  color: '#b7bcbc',
                   fontSize: 10,
                   fontWeight: '700',
                   marginBottom: 4,
@@ -237,7 +247,7 @@ export default function BudgetScreen() {
               >
                 {label}
               </Text>
-              <Text style={{ color, fontWeight: '800', fontSize: 14 }} numberOfLines={1}>
+              <Text style={{ color, fontWeight: '900', fontSize: 14 }} numberOfLines={1}>
                 ₱{value.toLocaleString()}
               </Text>
             </View>
@@ -326,17 +336,17 @@ export default function BudgetScreen() {
                     {(isOver || isHigh) && (
                       <View
                         style={{
-                          backgroundColor: isOver ? colors.errorBg : '#FEF3C7',
-                          borderColor: isOver ? colors.errorBorder : '#FCD34D',
+                          backgroundColor: isOver ? colors.errorBg : colors.warningBg,
+                          borderColor: isOver ? colors.errorBorder : colors.warningBorder,
                           borderWidth: 1,
-                          borderRadius: 12,
+                          borderRadius: 999,
                           paddingHorizontal: 8,
                           paddingVertical: 2,
                         }}
                       >
                         <Text
                           style={{
-                            color: isOver ? colors.error : '#D97706',
+                            color: isOver ? colors.error : colors.warning,
                             fontSize: 9,
                             fontWeight: '800',
                           }}
@@ -384,7 +394,7 @@ export default function BudgetScreen() {
         )}
       </ScrollView>
 
-      {/* FAB — Level 1 & 2 only (Option 2 Web3 Indigo/Violet) */}
+      {/* FAB — Level 1 & 2 only (Overtake Signature) */}
       {canManage && (
         <TouchableOpacity
           onPress={openCreateModal}
@@ -396,27 +406,17 @@ export default function BudgetScreen() {
             width: 58,
             height: 58,
             borderRadius: 29,
-            shadowColor: '#6366F1',
+            backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+            justifyContent: 'center',
+            alignItems: 'center',
+            shadowColor: '#000',
             shadowOffset: { width: 0, height: 6 },
-            shadowOpacity: 0.4,
+            shadowOpacity: 0.25,
             shadowRadius: 8,
             elevation: 6,
           }}
         >
-          <LinearGradient
-            colors={['#4F46E5', '#7C3AED']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={{
-              width: '100%',
-              height: '100%',
-              borderRadius: 29,
-              justifyContent: 'center',
-              alignItems: 'center',
-            }}
-          >
-            <Ionicons name="add" size={32} color="#fff" />
-          </LinearGradient>
+          <Ionicons name="add" size={30} color={isDark ? '#0b0b0c' : colors.accentLime} />
         </TouchableOpacity>
       )}
 
@@ -428,17 +428,25 @@ export default function BudgetScreen() {
         onRequestClose={() => setModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}
+          behavior="padding"
+          style={{ flex: 1, backgroundColor: colors.modalBackdrop, justifyContent: 'flex-end' }}
         >
           <View
             style={{
-              backgroundColor: colors.surface,
-              borderTopLeftRadius: 24,
-              borderTopRightRadius: 24,
-              padding: 24,
+              backgroundColor: colors.card,
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              borderTopWidth: 1,
+              borderColor: colors.border,
+              maxHeight: '90%',
             }}
           >
+            <ScrollView
+              bounces={false}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ padding: 24, paddingBottom: 32 }}
+            >
             <View
               style={{
                 flexDirection: 'row',
@@ -447,7 +455,7 @@ export default function BudgetScreen() {
                 marginBottom: 20,
               }}
             >
-              <Text style={{ color: colors.textPrimary, fontSize: 20, fontWeight: '800' }}>
+              <Text style={{ color: colors.textPrimary, fontSize: 20, fontWeight: '900' }}>
                 {isEditing ? 'Edit Category' : 'Add Budget Category'}
               </Text>
               <TouchableOpacity onPress={() => setModalVisible(false)}>
@@ -455,46 +463,46 @@ export default function BudgetScreen() {
               </TouchableOpacity>
             </View>
 
-            <Text style={{ color: colors.textSecondary, marginBottom: 6, fontWeight: '600' }}>
+            <Text style={{ color: colors.textSecondary, marginBottom: 6, fontWeight: '700', fontSize: 12 }}>
               Category Name
             </Text>
             <TextInput
               style={{
-                backgroundColor: colors.background,
+                backgroundColor: colors.inputBackground,
                 color: colors.textPrimary,
-                borderColor: colors.border,
+                borderColor: colors.inputBorder,
                 borderWidth: 1,
-                borderRadius: 10,
-                padding: 12,
+                borderRadius: 14,
+                padding: 13,
                 marginBottom: 16,
               }}
               placeholder="e.g. Events, Supplies, Transport"
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={colors.inputPlaceholder}
               value={catName}
               onChangeText={setCatName}
             />
 
-            <Text style={{ color: colors.textSecondary, marginBottom: 6, fontWeight: '600' }}>
+            <Text style={{ color: colors.textSecondary, marginBottom: 6, fontWeight: '700', fontSize: 12 }}>
               Allocated Amount (PHP)
             </Text>
             <TextInput
               style={{
-                backgroundColor: colors.background,
+                backgroundColor: colors.inputBackground,
                 color: colors.textPrimary,
-                borderColor: colors.border,
+                borderColor: colors.inputBorder,
                 borderWidth: 1,
-                borderRadius: 10,
-                padding: 12,
+                borderRadius: 14,
+                padding: 13,
                 marginBottom: 16,
               }}
               placeholder="e.g. 25000"
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={colors.inputPlaceholder}
               keyboardType="numeric"
               value={catAmount}
               onChangeText={setCatAmount}
             />
 
-            <Text style={{ color: colors.textSecondary, marginBottom: 10, fontWeight: '600' }}>
+            <Text style={{ color: colors.textSecondary, marginBottom: 10, fontWeight: '700', fontSize: 12 }}>
               Color
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 24 }}>
@@ -507,8 +515,8 @@ export default function BudgetScreen() {
                     height: 36,
                     borderRadius: 18,
                     backgroundColor: c,
-                    borderWidth: catColor === c ? 3 : 0,
-                    borderColor: colors.textPrimary,
+                    borderWidth: catColor === c ? 3 : 1,
+                    borderColor: catColor === c ? colors.textPrimary : colors.border,
                   }}
                 />
               ))}
@@ -523,7 +531,7 @@ export default function BudgetScreen() {
                     borderColor: colors.errorBorder,
                     borderWidth: 1,
                     padding: 16,
-                    borderRadius: 14,
+                    borderRadius: 999,
                     alignItems: 'center',
                     justifyContent: 'center',
                     flex: 1,
@@ -541,34 +549,23 @@ export default function BudgetScreen() {
                 activeOpacity={0.85}
                 style={{
                   flex: isEditing ? 2 : 1,
-                  shadowColor: '#6366F1',
-                  shadowOffset: { width: 0, height: 4 },
-                  shadowOpacity: 0.35,
-                  shadowRadius: 6,
-                  elevation: 4,
+                  backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                  padding: 16,
+                  borderRadius: 999,
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
-                <LinearGradient
-                  colors={['#4F46E5', '#7C3AED']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={{
-                    padding: 16,
-                    borderRadius: 14,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  {submitting ? (
-                    <ActivityIndicator color="#fff" />
-                  ) : (
-                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>
-                      {isEditing ? 'Save Changes' : 'Create Category'}
-                    </Text>
-                  )}
-                </LinearGradient>
+                {submitting ? (
+                  <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
+                ) : (
+                  <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 16 }}>
+                    {isEditing ? 'Save Changes' : 'Create Category'}
+                  </Text>
+                )}
               </TouchableOpacity>
             </View>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>

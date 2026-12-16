@@ -87,47 +87,50 @@ export default function InstallPrompt() {
   if (!showPrompt) return null;
 
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-100 w-[90%] max-w-sm animate-fade-in-up">
-      <div className="bg-[#121215] rounded-2xl shadow-2xl border border-zinc-800 p-4 relative overflow-hidden">
-        <button 
+    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm animate-fade-in">
+      <div className="bg-[#122020] rounded-[24px] shadow-2xl border border-white/12 p-4 relative overflow-hidden text-white">
+        <button
+          type="button"
           onClick={handleDismiss}
-          className="absolute top-3 right-3 text-zinc-400 hover:text-white transition-colors p-1 rounded-lg hover:bg-zinc-850"
+          className="absolute top-3 right-3 text-white/55 hover:text-white transition-colors p-1.5 rounded-full hover:bg-white/10 cursor-pointer"
           aria-label="Dismiss install prompt"
         >
-          <X className="w-4 h-4" />
+          <X className="w-4 h-4" aria-hidden="true" />
         </button>
 
-        <div className="flex items-start gap-3.5 pr-6">
-          <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0 mt-0.5">
+        <div className="flex items-start gap-3.5 pr-7">
+          <div className="w-10 h-10 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0 mt-0.5">
             <Image src="/icon.png" alt="App Icon" width={24} height={24} className="w-6 h-6 object-contain" />
           </div>
-          
+
           <div className="flex-1">
-            <h3 className="font-bold text-white text-sm mb-1">Install ChainBudget</h3>
-            
+            <h3 className="font-display font-semibold text-white text-sm mb-1">Install ChainBudget</h3>
+
             {isIOS ? (
-              <div className="text-xs text-zinc-400 mb-3 leading-relaxed">
-                Install this app on your iPhone: tap <Share className="w-3 h-3 inline mx-1 text-zinc-300" /> and select <strong className="text-white">Add to Home Screen</strong>.
+              <div className="text-xs text-white/70 mb-3 leading-relaxed">
+                Install this app on your iPhone: tap <Share className="w-3 h-3 inline mx-1 text-[#9efc65]" aria-hidden="true" /> and select <strong className="text-white">Add to Home Screen</strong>.
               </div>
             ) : (
-              <div className="text-xs text-zinc-400 mb-3 leading-relaxed">
-                Add to your home screen for instant institutional access, offline mode, and push notifications.
+              <div className="text-xs text-white/70 mb-3 leading-relaxed">
+                Add to your home screen for instant institutional access, offline caching, and alerts.
               </div>
             )}
-            
+
             {!isIOS && (
               <div className="flex gap-2">
-                <button 
+                <button
+                  type="button"
                   onClick={handleDismiss}
-                  className="flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white bg-zinc-900 hover:bg-zinc-800 transition-colors border border-zinc-800"
+                  className="flex-1 py-2 px-3 rounded-full text-xs font-medium text-white/75 hover:text-white bg-white/8 hover:bg-white/12 transition-colors border border-white/10 cursor-pointer"
                 >
-                  Not Now
+                  Not now
                 </button>
-                <button 
+                <button
+                  type="button"
                   onClick={handleInstall}
-                  className="btn-primary flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all shadow-xs flex items-center justify-center gap-1.5"
+                  className="flex-1 py-2 px-3 rounded-full text-xs font-display font-semibold bg-[#9efc65] hover:bg-[#b1ff80] text-[#0b0b0c] transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Download className="w-3 h-3" /> Install
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" /> Install
                 </button>
               </div>
             )}

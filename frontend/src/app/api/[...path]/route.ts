@@ -30,6 +30,7 @@ const FORWARDED_RESPONSE_HEADERS = [
   "content-disposition",
   "cache-control",
   "etag",
+  "x-csrf-token",
   "x-request-id",
   "retry-after",
   "x-ratelimit-limit",

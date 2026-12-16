@@ -261,16 +261,16 @@ export default function AppLockOverlay() {
 
   return (
     <Modal visible={isLocked} animationType="fade" transparent={false} statusBarTranslucent={true}>
-      <View style={{ flex: 1, backgroundColor: '#090616', width: '100%', height: '100%' }}>
-        {/* Background Ambient Glowing Rings */}
+      <View style={{ flex: 1, backgroundColor: '#0b0b0c', width: '100%', height: '100%' }}>
+        {/* Overtake Forest-Slate to Obsidian Vault Gradient */}
         <LinearGradient
-          colors={['#1e1045', '#0f0a26', '#090616']}
+          colors={['#122020', '#0e1717', '#0b0b0c']}
           start={{ x: 0, y: 0 }}
           end={{ x: 0.5, y: 1 }}
           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' }}
         />
 
-        {/* Ambient Top Glow Orb */}
+        {/* Ambient Electric Lime Glow Orb */}
         <View
           style={{
             position: 'absolute',
@@ -279,7 +279,7 @@ export default function AppLockOverlay() {
             width: width * 0.85,
             height: width * 0.85,
             borderRadius: (width * 0.85) / 2,
-            backgroundColor: 'rgba(99, 102, 241, 0.18)',
+            backgroundColor: 'rgba(158, 252, 101, 0.08)',
             transform: [{ scaleX: 1.2 }],
           }}
         />
@@ -303,19 +303,19 @@ export default function AppLockOverlay() {
                   width: 64,
                   height: 64,
                   borderRadius: 22,
-                  backgroundColor: 'rgba(99, 102, 241, 0.2)',
-                  borderColor: 'rgba(99, 102, 241, 0.4)',
+                  backgroundColor: 'rgba(158, 252, 101, 0.14)',
+                  borderColor: 'rgba(158, 252, 101, 0.35)',
                   borderWidth: 1.5,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  shadowColor: '#6366f1',
+                  shadowColor: '#9efc65',
                   shadowOffset: { width: 0, height: 6 },
-                  shadowOpacity: 0.4,
+                  shadowOpacity: 0.3,
                   shadowRadius: 12,
                   elevation: 6,
                 }}
               >
-                <Ionicons name="shield-checkmark" size={34} color="#818cf8" />
+                <Ionicons name="shield-checkmark" size={34} color="#9efc65" />
               </View>
             </Animated.View>
 
@@ -325,7 +325,7 @@ export default function AppLockOverlay() {
                 color: '#FFFFFF',
                 fontSize: 21,
                 fontWeight: '900',
-                letterSpacing: 0.3,
+                letterSpacing: -0.3,
                 marginBottom: 4,
                 textAlign: 'center',
               }}
@@ -334,7 +334,7 @@ export default function AppLockOverlay() {
             </Text>
             <Text
               style={{
-                color: '#94A3B8',
+                color: '#b7bcbc',
                 fontSize: 12.5,
                 textAlign: 'center',
                 marginBottom: 16,
@@ -366,31 +366,31 @@ export default function AppLockOverlay() {
                       height: 18,
                       borderRadius: 9,
                       backgroundColor: isFilled
-                        ? '#818cf8'
+                        ? '#9efc65'
                         : isCurrent
-                        ? 'rgba(99, 102, 241, 0.3)'
+                        ? 'rgba(158, 252, 101, 0.22)'
                         : 'rgba(255, 255, 255, 0.08)',
                       borderColor: isFilled
-                        ? '#c7d2fe'
+                        ? '#9efc65'
                         : isCurrent
-                        ? '#6366f1'
-                        : 'rgba(255, 255, 255, 0.2)',
+                        ? '#9efc65'
+                        : 'rgba(255, 255, 255, 0.22)',
                       borderWidth: 1.5,
                       alignItems: 'center',
                       justifyContent: 'center',
-                      shadowColor: isFilled ? '#6366f1' : 'transparent',
+                      shadowColor: isFilled ? '#9efc65' : 'transparent',
                       shadowOffset: { width: 0, height: 0 },
-                      shadowOpacity: isFilled ? 0.8 : 0,
+                      shadowOpacity: isFilled ? 0.7 : 0,
                       shadowRadius: 6,
                     }}
                   >
                     {isFilled && (
                       <View
                         style={{
-                          width: 8,
-                          height: 8,
+                          width: 7,
+                          height: 7,
                           borderRadius: 4,
-                          backgroundColor: '#FFFFFF',
+                          backgroundColor: '#0b0b0c',
                         }}
                       />
                     )}
@@ -517,10 +517,10 @@ export default function AppLockOverlay() {
                   height: buttonSize,
                   borderRadius: buttonSize / 2,
                   backgroundColor: isBiometricEnabled
-                    ? 'rgba(99, 102, 241, 0.18)'
+                    ? 'rgba(158, 252, 101, 0.14)'
                     : 'transparent',
                   borderColor: isBiometricEnabled
-                    ? 'rgba(99, 102, 241, 0.4)'
+                    ? 'rgba(158, 252, 101, 0.35)'
                     : 'transparent',
                   borderWidth: isBiometricEnabled ? 1 : 0,
                   alignItems: 'center',
@@ -528,7 +528,7 @@ export default function AppLockOverlay() {
                 }}
               >
                 {isBiometricEnabled && (
-                  <Ionicons name="finger-print-outline" size={28} color="#818cf8" />
+                  <Ionicons name="finger-print-outline" size={28} color="#9efc65" />
                 )}
               </TouchableOpacity>
 

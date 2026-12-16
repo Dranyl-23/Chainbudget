@@ -10,19 +10,21 @@
 
 import React, { useState } from 'react';
 import {
-  View, Text, TouchableOpacity, ActivityIndicator, Alert, StyleSheet, ImageBackground, Image
+  View, Text, TouchableOpacity, ActivityIndicator, Alert, StyleSheet, Image,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import * as LocalAuthentication from 'expo-local-authentication';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { getStoredWalletAddress } from '../lib/wallet';
 import { clearAll } from '../lib/secureStorage';
-
+import { triggerLightHaptic } from '../lib/biometrics';
 
 export default function LoginScreen({ navigation }: any) {
   const { login, hasLocalWallet, resetWalletState } = useAuth();
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSignIn = async () => {
@@ -36,7 +38,7 @@ export default function LoginScreen({ navigation }: any) {
       await login(walletAddress);
     } catch (err: any) {
       const msg = err?.response?.data?.error || err?.message || 'Sign in failed. Please try again.';
-      
+
       if (msg.includes('cancel') || msg.includes('Cancel')) {
         Alert.alert('Authentication Cancelled', 'Please authenticate to sign in.');
       } else if (err?.response?.status === 404) {
@@ -45,9 +47,9 @@ export default function LoginScreen({ navigation }: any) {
           'Your local wallet is not registered on the server. This usually happens if the backend database was reset.\n\nWould you like to clear your local wallet to register again?',
           [
             { text: 'Cancel', style: 'cancel' },
-            { 
-              text: 'Clear Wallet', 
-              style: 'destructive', 
+            {
+              text: 'Clear Wallet',
+              style: 'destructive',
               onPress: async () => {
                 try {
                   await clearAll();
@@ -55,9 +57,8 @@ export default function LoginScreen({ navigation }: any) {
                 } catch (e) {
                   console.error('Failed to clear wallet storage:', e);
                 }
-              }
-            }
-
+              },
+            },
           ]
         );
       } else {
@@ -69,180 +70,267 @@ export default function LoginScreen({ navigation }: any) {
   };
 
   return (
-    <KeyboardAwareScrollView 
-      contentContainerStyle={{ flexGrow: 1 }}
+    <KeyboardAwareScrollView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={{
+        flexGrow: 1,
+        paddingHorizontal: 24,
+        paddingTop: Math.max(insets.top, 14) + 8,
+        paddingBottom: Math.max(insets.bottom, 20) + 16,
+        justifyContent: 'space-between',
+      }}
       keyboardShouldPersistTaps="handled"
       enableOnAndroid={true}
       extraScrollHeight={20}
       showsVerticalScrollIndicator={false}
     >
-      <ImageBackground 
-        source={require('../../assets/login_bg.jpg')} 
-        style={styles.container}
-        resizeMode="cover"
-      >
-        {/* Floating Blocks Decorator */}
-        <Image 
-          source={require('../../assets/Blocks.png')}
-          style={{ position: 'absolute', top: -60, right: -80, width: 400, height: 400, opacity: 0.8 }}
-          resizeMode="contain"
-        />
-        <LinearGradient 
-          colors={['rgba(9,9,11,0.4)', 'rgba(9,9,11,0.8)', '#09090b']} 
-          style={StyleSheet.absoluteFill} 
-        />
+      {/* Top Bar */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start' }}>
+        <TouchableOpacity
+          onPress={() => {
+            triggerLightHaptic();
+            navigation.goBack();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
+        </TouchableOpacity>
+      </View>
 
-        {/* Logo / Icon */}
-        <View style={styles.hero}>
-          <View style={styles.logoContainer}>
-            <Image 
-              source={require('../../assets/3D-Chainbudget.png')} 
-              style={{ width: 240, height: 240 }} 
-              resizeMode="contain" 
-            />
-          </View>
-          
-          <Text style={styles.appName}>
-            Chain<Text style={{ color: '#00E5FF' }}>Budget</Text>
-          </Text>
-          
-          {hasLocalWallet ? (
-            <>
-              <Text style={styles.welcomeText}>Welcome back</Text>
-              <Text style={styles.tagline}>
-                Secure, private, and built for your{'\n'}financial freedom.
-              </Text>
-            </>
-          ) : (
-            <>
-              <Text style={styles.welcomeText}>Get started</Text>
-              <Text style={styles.tagline}>
-                Transparent on-chain budgets for{'\n'}your organization
-              </Text>
-            </>
-          )}
+      {/* Center Hero & Actions */}
+      <View style={{ width: '100%', alignItems: 'center', marginVertical: 20 }}>
+        {/* Overtake Forest Emblem Anchor */}
+        <View
+          style={{
+            width: 148,
+            height: 148,
+            borderRadius: 36,
+            backgroundColor: colors.anchorDark,
+            borderWidth: 1,
+            borderColor: 'rgba(158, 252, 101, 0.2)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: 22,
+          }}
+        >
+          <Image
+            source={require('../../assets/3D-Chainbudget.png')}
+            style={{ width: 120, height: 120 }}
+            resizeMode="contain"
+          />
         </View>
 
+        <Text style={[styles.appName, { color: colors.textPrimary }]}>
+          Chain<Text style={{ color: isDark ? colors.accentLime : '#15803d' }}>Budget</Text>
+        </Text>
 
-        {/* Actions */}
-        <View style={styles.actions}>
+        {hasLocalWallet ? (
+          <>
+            <Text style={[styles.welcomeText, { color: colors.textPrimary }]}>Welcome back</Text>
+            <Text style={[styles.tagline, { color: colors.textSecondary }]}>
+              Secure, non-custodial access built for{'\n'}transparent governance.
+            </Text>
+          </>
+        ) : (
+          <>
+            <Text style={[styles.welcomeText, { color: colors.textPrimary }]}>Get started</Text>
+            <Text style={[styles.tagline, { color: colors.textSecondary }]}>
+              Transparent on-chain budgets for{'\n'}your organization.
+            </Text>
+          </>
+        )}
+
+        {/* Actions Card */}
+        <View
+          style={{
+            width: '100%',
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            borderWidth: 1,
+            borderRadius: 26,
+            padding: 18,
+            marginTop: 28,
+          }}
+        >
           {hasLocalWallet ? (
-            // ── Returning user ─────────────────────────────────────────────────
             <>
-              <TouchableOpacity onPress={handleSignIn} disabled={isLoading} activeOpacity={0.85}>
-                <LinearGradient
-                  colors={['#4F46E5', '#7C3AED']}
-                  style={styles.primaryBtn}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                >
-                  {isLoading ? (
-                    <ActivityIndicator color="#fff" />
-                  ) : (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                      <Ionicons name="finger-print" size={20} color="#fff" style={{ marginRight: 8 }} />
-                      <Text style={styles.primaryBtnText}>Sign In</Text>
-                    </View>
-                  )}
-                </LinearGradient>
+              <TouchableOpacity
+                onPress={handleSignIn}
+                disabled={isLoading}
+                activeOpacity={0.85}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: isDark ? colors.accentLime : colors.anchorDark },
+                ]}
+              >
+                {isLoading ? (
+                  <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
+                ) : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons
+                      name="finger-print"
+                      size={20}
+                      color={isDark ? '#0b0b0c' : colors.accentLime}
+                      style={{ marginRight: 8 }}
+                    />
+                    <Text
+                      style={[
+                        styles.primaryBtnText,
+                        { color: isDark ? '#0b0b0c' : colors.accentLime },
+                      ]}
+                    >
+                      Sign In
+                    </Text>
+                  </View>
+                )}
               </TouchableOpacity>
 
               <View style={styles.dividerWrap}>
-                <View style={styles.dividerLine} />
-                <Text style={styles.dividerText}>OR</Text>
-                <View style={styles.dividerLine} />
+                <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+                <Text style={[styles.dividerText, { color: colors.textMuted }]}>OR</Text>
+                <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
               </View>
 
               <TouchableOpacity
-                style={styles.secondaryBtn}
+                style={[
+                  styles.secondaryBtn,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                ]}
                 onPress={() => navigation.navigate('RestoreWallet')}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
               >
-                <Ionicons name="person-outline" size={18} color="rgba(255,255,255,0.8)" style={{ marginRight: 4 }} />
-                <Text style={styles.secondaryBtnText}>Use a different account</Text>
+                <Ionicons
+                  name="person-outline"
+                  size={18}
+                  color={colors.textPrimary}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={[styles.secondaryBtnText, { color: colors.textPrimary }]}>
+                  Use a different account
+                </Text>
               </TouchableOpacity>
             </>
           ) : (
-            // ── New user ───────────────────────────────────────────────────────
             <>
-              <TouchableOpacity onPress={() => navigation.navigate('Register')} activeOpacity={0.85}>
-                <LinearGradient
-                  colors={['#4F46E5', '#7C3AED']}
-                  style={styles.primaryBtn}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
+              <TouchableOpacity
+                onPress={() => navigation.navigate('Register')}
+                activeOpacity={0.85}
+                style={[
+                  styles.primaryBtn,
+                  { backgroundColor: isDark ? colors.accentLime : colors.anchorDark },
+                ]}
+              >
+                <Ionicons
+                  name="add-circle-outline"
+                  size={20}
+                  color={isDark ? '#0b0b0c' : colors.accentLime}
+                />
+                <Text
+                  style={[
+                    styles.primaryBtnText,
+                    { color: isDark ? '#0b0b0c' : colors.accentLime },
+                  ]}
                 >
-                  <Ionicons name="add-circle-outline" size={20} color="#fff" />
-                  <Text style={styles.primaryBtnText}>Create Account</Text>
-                </LinearGradient>
+                  Create Account
+                </Text>
               </TouchableOpacity>
 
               <View style={styles.dividerWrap}>
-                <View style={styles.dividerLine} />
-                <Text style={styles.dividerText}>OR</Text>
-                <View style={styles.dividerLine} />
+                <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+                <Text style={[styles.dividerText, { color: colors.textMuted }]}>OR</Text>
+                <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
               </View>
 
               <TouchableOpacity
-                style={styles.secondaryBtn}
+                style={[
+                  styles.secondaryBtn,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                ]}
                 onPress={() => navigation.navigate('RestoreWallet')}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
               >
-                <Ionicons name="key-outline" size={16} color="#00E5FF" style={{ marginRight: 6 }} />
-                <Text style={[styles.secondaryBtnText, { color: '#00E5FF', fontWeight: '600' }]}>
+                <Ionicons
+                  name="key-outline"
+                  size={17}
+                  color={colors.textPrimary}
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={[styles.secondaryBtnText, { color: colors.textPrimary, fontWeight: '700' }]}>
                   Log In with Recovery Phrase
                 </Text>
               </TouchableOpacity>
             </>
           )}
         </View>
+      </View>
 
-        <View style={styles.footerWrap}>
-          <Ionicons name="lock-closed-outline" size={16} color="#00E5FF" style={{ marginBottom: 8 }} />
-          <Text style={styles.footer}>
-            Your private key never leaves your device.{'\n'}You're always in control.
+      {/* Non-Custodial Footer */}
+      <View style={styles.footerWrap}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 14,
+            paddingVertical: 6,
+            borderRadius: 999,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            marginBottom: 8,
+          }}
+        >
+          <Ionicons name="lock-closed-outline" size={14} color={colors.success} />
+          <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textPrimary }}>
+            Non-Custodial Hardware Enclave
           </Text>
         </View>
-      </ImageBackground>
+        <Text style={[styles.footer, { color: colors.textMuted }]}>
+          Your private key never leaves your device.{'\n'}You&apos;re always in control.
+        </Text>
+      </View>
     </KeyboardAwareScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, backgroundColor: '#09090b' },
-  hero: { alignItems: 'center', marginBottom: 36 },
-  logoContainer: {
-    marginBottom: -10,
-    shadowColor: '#00E5FF', shadowOpacity: 0.3, shadowRadius: 30, shadowOffset: { width: 0, height: 10 },
-  },
-  appName: { fontSize: 36, fontWeight: '800', color: '#ffffff', letterSpacing: -0.5, marginBottom: 12 },
-  welcomeText: { fontSize: 18, fontWeight: '600', color: '#e4e4e7', marginBottom: 8 },
-  tagline: { fontSize: 13, color: 'rgba(255,255,255,0.5)', textAlign: 'center', lineHeight: 20 },
-  secureBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: 'rgba(52,211,153,0.06)',
-    borderWidth: 1, borderColor: 'rgba(52,211,153,0.15)',
-    paddingHorizontal: 16, paddingVertical: 10, borderRadius: 100,
-    marginBottom: 44,
-  },
-  secureBadgeText: { fontSize: 12, color: '#34d399', fontWeight: '500' },
-  actions: { width: '100%', marginBottom: 40 },
+  appName: { fontSize: 34, fontWeight: '900', letterSpacing: -0.8, marginBottom: 6 },
+  welcomeText: { fontSize: 18, fontWeight: '700', marginBottom: 6 },
+  tagline: { fontSize: 13.5, textAlign: 'center', lineHeight: 20 },
   primaryBtn: {
-    width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 10, paddingVertical: 18,
-    borderRadius: 16,
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingVertical: 16,
+    borderRadius: 999,
   },
-  primaryBtnText: { color: '#fff', fontWeight: '600', fontSize: 16 },
-  dividerWrap: { flexDirection: 'row', alignItems: 'center', marginVertical: 20, paddingHorizontal: 10 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.08)' },
-  dividerText: { color: 'rgba(255,255,255,0.4)', fontSize: 12, fontWeight: '600', marginHorizontal: 16 },
+  primaryBtnText: { fontWeight: '800', fontSize: 16 },
+  dividerWrap: { flexDirection: 'row', alignItems: 'center', marginVertical: 16, paddingHorizontal: 8 },
+  dividerLine: { flex: 1, height: 1 },
+  dividerText: { fontSize: 11, fontWeight: '700', marginHorizontal: 14 },
   secondaryBtn: {
-    width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    paddingVertical: 16, borderRadius: 16,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)',
-    backgroundColor: 'rgba(255,255,255,0.02)',
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 15,
+    borderRadius: 999,
+    borderWidth: 1,
   },
-  secondaryBtnText: { color: 'rgba(255,255,255,0.85)', fontWeight: '500', fontSize: 15 },
-  footerWrap: { alignItems: 'center', position: 'absolute', bottom: 40 },
-  footer: { fontSize: 12, color: 'rgba(255,255,255,0.3)', textAlign: 'center', lineHeight: 18 },
+  secondaryBtnText: { fontWeight: '600', fontSize: 14.5 },
+  footerWrap: { alignItems: 'center' },
+  footer: { fontSize: 12, textAlign: 'center', lineHeight: 18 },
 });

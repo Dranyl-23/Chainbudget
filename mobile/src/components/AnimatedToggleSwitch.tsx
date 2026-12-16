@@ -22,9 +22,9 @@ interface AnimatedToggleSwitchProps {
 export default function AnimatedToggleSwitch({
   value,
   onValueChange,
-  activeColor = '#10B981',
-  inactiveColor = '#334155',
-  thumbColor = '#FFFFFF',
+  activeColor = '#9efc65',
+  inactiveColor = '#525656',
+  thumbColor = '#ffffff',
   disabled = false,
 }: AnimatedToggleSwitchProps) {
   const animatedValue = useRef(new Animated.Value(value ? 1 : 0)).current;

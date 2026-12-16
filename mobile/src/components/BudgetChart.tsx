@@ -10,17 +10,19 @@ import { View, Text, ScrollView } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
 
 const CATEGORY_COLORS = [
-  '#e879f9', // Fuchsia
-  '#38bdf8', // Sky Blue
-  '#34d399', // Emerald
-  '#fbbf24', // Amber
-  '#f43f5e', // Rose
-  '#a78bfa', // Purple
+  '#9efc65', // Electric Lime
+  '#ffbcfc', // Candy Pink
+  '#fde589', // Butter Yellow
+  '#122020', // Deep Forest
+  '#f8c74a', // Warm Gold
+  '#15803d', // Emerald
 ];
 
 type BudgetChartProps = {
   budgets: Array<{
-    category: string;
+    name?: string;
+    category?: string;
+    allocated?: number;
     allocatedAmount?: number;
     spentAmount?: number;
     amount?: number;
@@ -36,22 +38,21 @@ function BudgetChart({ budgets, currency = '₱' }: BudgetChartProps) {
     return null;
   }
 
+  const getAllocated = (b: BudgetChartProps['budgets'][number]) =>
+    Number(b.allocated ?? b.allocatedAmount ?? b.amount ?? 0);
+  const getSpent = (b: BudgetChartProps['budgets'][number]) =>
+    Number(b.spent ?? b.spentAmount ?? 0);
+
   // Calculate totals
-  const totalAllocated = budgets.reduce(
-    (sum, b) => sum + (b.allocatedAmount || b.amount || 0),
-    0
-  );
-  const totalSpent = budgets.reduce(
-    (sum, b) => sum + (b.spentAmount || b.spent || 0),
-    0
-  );
+  const totalAllocated = budgets.reduce((sum, b) => sum + getAllocated(b), 0);
+  const totalSpent = budgets.reduce((sum, b) => sum + getSpent(b), 0);
 
   const utilizationRate = totalAllocated > 0 ? Math.min(100, Math.round((totalSpent / totalAllocated) * 100)) : 0;
   const remaining = Math.max(0, totalAllocated - totalSpent);
 
   return (
     <View 
-      style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+      style={{ backgroundColor: colors.card, borderColor: colors.border }}
       className="p-5 rounded-3xl mb-8 border shadow-sm"
     >
       {/* Header & Overall Metric */}
@@ -82,7 +83,7 @@ function BudgetChart({ budgets, currency = '₱' }: BudgetChartProps) {
         className="h-3 w-full rounded-full flex-row overflow-hidden mb-4 p-0.5"
       >
         {budgets.map((b, idx) => {
-          const spent = b.spentAmount || b.spent || 0;
+          const spent = getSpent(b);
           const pct = totalAllocated > 0 ? (spent / totalAllocated) * 100 : 0;
           if (pct <= 0) return null;
 
@@ -105,8 +106,8 @@ function BudgetChart({ budgets, currency = '₱' }: BudgetChartProps) {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row -mx-1">
         {budgets.map((b, idx) => {
           const color = CATEGORY_COLORS[idx % CATEGORY_COLORS.length];
-          const allocated = b.allocatedAmount || b.amount || 0;
-          const spent = b.spentAmount || b.spent || 0;
+          const allocated = getAllocated(b);
+          const spent = getSpent(b);
           const catPct = allocated > 0 ? Math.round((spent / allocated) * 100) : 0;
 
           return (
@@ -118,7 +119,7 @@ function BudgetChart({ budgets, currency = '₱' }: BudgetChartProps) {
               <View className="flex-row items-center gap-1.5 mb-1">
                 <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
                 <Text style={{ color: colors.textPrimary }} className="text-xs font-bold" numberOfLines={1}>
-                  {b.category}
+                  {b.name || b.category || 'Category'}
                 </Text>
               </View>
               <Text style={{ color: colors.textPrimary }} className="font-extrabold text-xs">

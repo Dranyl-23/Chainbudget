@@ -74,7 +74,7 @@ export default function VerificationReportScreen() {
   if (loading) {
     return (
       <View style={{ backgroundColor: colors.background }} className="flex-1 items-center justify-center">
-        <ActivityIndicator color={colors.success} size="large" />
+        <ActivityIndicator color={colors.primary} size="large" />
         <Text style={{ color: colors.textSecondary }} className="mt-4">Querying blockchain...</Text>
       </View>
     );
@@ -82,13 +82,13 @@ export default function VerificationReportScreen() {
 
   if (error) {
     return (
-      <View style={{ backgroundColor: colors.background }} className="flex-1 pt-12 p-6">
+      <View style={{ backgroundColor: colors.background, paddingTop: (insets.top || 0) + 12 }} className="flex-1 p-6">
         <TouchableOpacity 
           onPress={() => navigation.goBack()} 
-          style={{ backgroundColor: colors.cardGlass }}
+          style={{ backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }}
           className="w-10 h-10 items-center justify-center mb-6 rounded-full"
         >
-          <Ionicons name="close" size={24} color={colors.textPrimary} />
+          <Ionicons name="close" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
         <View className="items-center mt-10">
           <View 
@@ -97,7 +97,7 @@ export default function VerificationReportScreen() {
           >
             <Ionicons name="close-circle" size={40} color={colors.error} />
           </View>
-          <Text style={{ color: colors.textPrimary }} className="text-2xl font-bold mb-2">Verification Failed</Text>
+          <Text style={{ color: colors.textPrimary }} className="text-2xl font-black mb-2">Verification Failed</Text>
           <Text style={{ color: colors.textSecondary }} className="text-center px-4 leading-relaxed">{error}</Text>
         </View>
       </View>
@@ -109,36 +109,60 @@ export default function VerificationReportScreen() {
       <View 
         style={{ 
           paddingTop: (insets.top || 0) + 8,
+          backgroundColor: colors.headerBackground,
           borderBottomColor: colors.borderSubtle,
         }} 
-        className="flex-row items-center p-4 border-b"
+        className="flex-row items-center justify-between px-4 pb-3 border-b"
       >
-        <TouchableOpacity onPress={() => navigation.goBack()} className="w-10 h-10 items-center justify-center -ml-2">
-          <Ionicons name="close" size={24} color={colors.textPrimary} />
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 999,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name="close" size={20} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={{ color: colors.textPrimary }} className="font-bold text-lg">Audit Report</Text>
+        <Text style={{ color: colors.textPrimary }} className="font-extrabold text-lg">Audit Report</Text>
+        <View style={{ width: 38 }} />
       </View>
 
       <ScrollView className="flex-1 p-4" showsVerticalScrollIndicator={false}>
-        {/* Status Badge */}
-        <View className="items-center py-6">
+        {/* Status Anchor Hero Card */}
+        <View
+          style={{
+            backgroundColor: colors.anchorDark,
+            borderColor: report.isVerified ? 'rgba(158, 252, 101, 0.25)' : 'rgba(253, 229, 137, 0.30)',
+            borderWidth: 1,
+            borderRadius: 28,
+            padding: 24,
+            alignItems: 'center',
+            marginBottom: 16,
+          }}
+        >
           <View 
             style={{
-              backgroundColor: report.isVerified ? colors.successBg : colors.warningBg,
-              borderColor: report.isVerified ? colors.successBorder : colors.warningBorder,
+              backgroundColor: report.isVerified ? 'rgba(158, 252, 101, 0.14)' : 'rgba(253, 229, 137, 0.16)',
+              borderColor: report.isVerified ? 'rgba(158, 252, 101, 0.35)' : 'rgba(253, 229, 137, 0.38)',
             }}
-            className="w-24 h-24 rounded-full items-center justify-center mb-4 border"
+            className="w-20 h-20 rounded-full items-center justify-center mb-4 border"
           >
             <Ionicons 
               name={report.isVerified ? 'shield-checkmark' : 'warning'} 
-              size={48} 
-              color={report.isVerified ? colors.success : colors.warning} 
+              size={40} 
+              color={report.isVerified ? colors.accentLime : colors.accentYellow} 
             />
           </View>
-          <Text style={{ color: colors.textPrimary }} className="text-2xl font-black mb-2">
+          <Text style={{ color: '#ffffff' }} className="text-2xl font-black mb-2 text-center">
             {report.isVerified ? 'Verified Authentic' : 'Pending Verification'}
           </Text>
-          <Text style={{ color: colors.textSecondary }} className="text-center px-4">
+          <Text style={{ color: '#b7bcbc' }} className="text-center px-2 text-xs leading-5">
             {report.isVerified 
               ? 'This transaction exists on the Polygon blockchain and matches our internal ledger.' 
               : 'This transaction is recognized but has not yet been cryptographically verified on-chain.'}
@@ -148,7 +172,7 @@ export default function VerificationReportScreen() {
         {/* Amount & Organization */}
         <View 
           style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          className="rounded-3xl border p-5 mb-4 shadow-sm"
+          className="rounded-3xl border p-5 mb-4"
         >
           <Text style={{ color: colors.textMuted }} className="text-[10px] uppercase font-bold tracking-widest mb-1">Total Amount</Text>
           <Text 
@@ -168,19 +192,19 @@ export default function VerificationReportScreen() {
           <Text style={{ color: colors.textMuted }} className="text-[10px] uppercase font-bold tracking-widest mb-1">Description</Text>
           <Text style={{ color: colors.textSecondary }}>{report.description}</Text>
           <View 
-            style={{ backgroundColor: colors.cardGlass }}
-            className="flex-row items-center mt-3 self-start px-2.5 py-1 rounded-lg"
+            style={{ backgroundColor: colors.anchorDark, borderRadius: 999 }}
+            className="flex-row items-center mt-3 self-start px-3 py-1"
           >
-            <Text style={{ color: colors.textMuted }} className="text-xs font-bold">{report.category}</Text>
+            <Text style={{ color: colors.accentLime }} className="text-xs font-bold">{report.category}</Text>
           </View>
         </View>
 
         {/* Blockchain Details */}
         <View 
           style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          className="rounded-3xl border p-5 mb-4 shadow-sm"
+          className="rounded-3xl border p-5 mb-4"
         >
-          <Text style={{ color: colors.textPrimary }} className="font-bold mb-4 text-lg">Blockchain Data</Text>
+          <Text style={{ color: colors.textPrimary }} className="font-extrabold mb-4 text-lg">Blockchain Data</Text>
           
           <View className="mb-4">
             <Text style={{ color: colors.textMuted }} className="text-xs mb-1">Transaction Hash</Text>
@@ -189,7 +213,7 @@ export default function VerificationReportScreen() {
 
           <View className="mb-4">
             <Text style={{ color: colors.textMuted }} className="text-xs mb-1">Smart Contract Address</Text>
-            <Text style={{ color: colors.accentPurple }} className="font-mono text-xs">{report.contractAddress || 'N/A'}</Text>
+            <Text style={{ color: colors.textPrimary }} className="font-mono text-xs">{report.contractAddress || 'N/A'}</Text>
           </View>
 
           <View className="mb-4">
@@ -201,11 +225,14 @@ export default function VerificationReportScreen() {
 
           <TouchableOpacity 
             onPress={openPolygonScan} 
-            style={{ backgroundColor: colors.cardGlass, borderColor: colors.border }}
-            className="flex-row items-center p-3 rounded-2xl justify-center mt-2 border"
+            style={{
+              backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+              borderRadius: 999,
+            }}
+            className="flex-row items-center py-3.5 px-4 justify-center mt-2"
           >
-            <Ionicons name="open-outline" size={16} color={colors.success} style={{ marginRight: 8 }} />
-            <Text style={{ color: colors.textPrimary }} className="font-bold">View on PolygonScan</Text>
+            <Ionicons name="open-outline" size={16} color={isDark ? '#0b0b0c' : colors.accentLime} style={{ marginRight: 8 }} />
+            <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime }} className="font-extrabold">View on PolygonScan</Text>
           </TouchableOpacity>
         </View>
 
@@ -213,24 +240,26 @@ export default function VerificationReportScreen() {
         {(report.receiptUrl || report.signatures?.length > 0) && (
           <View 
             style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-            className="rounded-3xl border p-5 mb-8 shadow-sm"
+            className="rounded-3xl border p-5 mb-8"
           >
-            <Text style={{ color: colors.textPrimary }} className="font-bold mb-4 text-lg">Audit Trail</Text>
+            <Text style={{ color: colors.textPrimary }} className="font-extrabold mb-4 text-lg">Audit Trail</Text>
             
             {report.receiptUrl && (
               <TouchableOpacity 
                 onPress={openIpfsReceipt} 
-                style={{ backgroundColor: colors.infoBg, borderColor: colors.infoBorder }}
+                style={{ backgroundColor: colors.card, borderColor: colors.borderStrong }}
                 className="flex-row items-center justify-between p-4 rounded-2xl border mb-4"
               >
                 <View className="flex-row items-center">
-                  <Ionicons name="document-text" size={24} color={colors.accentBlue} style={{ marginRight: 12 }} />
+                  <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: colors.anchorDark, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                    <Ionicons name="document-text" size={20} color={colors.accentLime} />
+                  </View>
                   <View>
-                    <Text style={{ color: colors.accentBlue }} className="font-bold">View Original Receipt</Text>
+                    <Text style={{ color: colors.textPrimary }} className="font-extrabold">View Original Receipt</Text>
                     <Text style={{ color: colors.textMuted }} className="text-xs font-mono mt-0.5">Stored on IPFS</Text>
                   </View>
                 </View>
-                <Ionicons name="chevron-forward" size={20} color={colors.accentBlue} />
+                <Ionicons name="chevron-forward" size={20} color={colors.textPrimary} />
               </TouchableOpacity>
             )}
 
@@ -240,17 +269,17 @@ export default function VerificationReportScreen() {
                 {report.signatures.map((sig: any, idx: number) => (
                   <View 
                     key={idx} 
-                    style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.4)' : colors.backgroundSecondary }}
-                    className="p-3.5 rounded-xl mb-2"
+                    style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }}
+                    className="p-3.5 rounded-2xl mb-2"
                   >
                     <Text style={{ color: colors.textPrimary }} className="font-bold text-sm mb-1">{sig.name}</Text>
                     <Text style={{ color: colors.textMuted }} className="text-[10px] font-mono mb-2">{sig.wallet}</Text>
                     <View 
-                      style={{ backgroundColor: colors.successBg, borderColor: colors.successBorder }}
-                      className="flex-row items-center self-start px-2 py-1 rounded-lg border"
+                      style={{ backgroundColor: colors.anchorDark, borderRadius: 999 }}
+                      className="flex-row items-center self-start px-2.5 py-1"
                     >
-                      <Ionicons name="checkmark-done" size={12} color={colors.success} style={{ marginRight: 4 }} />
-                      <Text style={{ color: colors.success }} className="text-[10px] font-mono" numberOfLines={1}>Signed</Text>
+                      <Ionicons name="checkmark-done" size={12} color={colors.accentLime} style={{ marginRight: 4 }} />
+                      <Text style={{ color: colors.accentLime }} className="text-[10px] font-mono font-bold" numberOfLines={1}>Signed</Text>
                     </View>
                   </View>
                 ))}

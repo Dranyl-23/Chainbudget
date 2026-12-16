@@ -2,23 +2,31 @@
   "expo": {
     "name": "ChainBudget",
     "slug": "lynard",
-    "version": "1.1.15",
+    "version": "1.1.17",
     "scheme": "chainbudget",
     "orientation": "portrait",
-    "platforms": ["android", "ios"],
+    "platforms": [
+      "android",
+      "ios"
+    ],
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#09090b",
+    "backgroundColor": "#122020",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.chainbudget.app",
-      "buildNumber": "17"
+      "buildNumber": "19",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Allow ChainBudget to access your photo library to attach receipts, organization emblems, and verification documents.",
+        "NSCameraUsageDescription": "Allow ChainBudget to access your camera to scan transaction receipts and QR codes."
+      }
     },
     "android": {
       "package": "com.chainbudget.app",
-      "versionCode": 17,
+      "versionCode": 19,
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#05040F",
+        "backgroundColor": "#122020",
         "foregroundImage": "./assets/adaptive-icon.png"
       },
       "permissions": [
@@ -47,12 +55,19 @@
           "cameraPermission": "Chainbudget needs access to your camera to scan transaction receipts."
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow ChainBudget to access your photo library to attach receipts, emblems, and verification documents.",
+          "cameraPermission": "Allow ChainBudget to use your camera to capture receipt photos."
+        }
+      ],
       "expo-font",
       [
         "expo-notifications",
         {
           "icon": "./assets/android-icon-monochrome.png",
-          "color": "#a21caf"
+          "color": "#122020"
         }
       ],
       "expo-status-bar",
@@ -61,7 +76,7 @@
         {
           "image": "./assets/3D-Chainbudget.png",
           "resizeMode": "contain",
-          "backgroundColor": "#05040F"
+          "backgroundColor": "#122020"
         }
       ]
     ],

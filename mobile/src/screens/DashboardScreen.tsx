@@ -6,15 +6,13 @@ import {
   RefreshControl,
   TouchableOpacity,
   Image,
-  ImageBackground,
   Animated,
   useWindowDimensions,
 } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { triggerLightHaptic, triggerSuccessHaptic } from '../lib/biometrics';
-import api from '../lib/api';
+import api, { resolveBackendAssetUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useOrg } from '../context/OrgContext';
 import { useToast } from '../context/ToastContext';
@@ -222,12 +220,12 @@ export default function DashboardScreen() {
                 navigation.navigate('ChatInbox');
               }}
               style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-              className="w-10 h-10 rounded-full border items-center justify-center shadow-sm relative"
+              className="w-10 h-10 rounded-full border items-center justify-center relative"
               accessible={true}
               accessibilityRole="button"
               accessibilityLabel="Open Messenger Chat Inbox"
             >
-              <Ionicons name="chatbubbles-outline" size={20} color={colors.primary} />
+              <Ionicons name="chatbubbles-outline" size={19} color={colors.textPrimary} />
             </TouchableOpacity>
 
             {/* Notifications Button */}
@@ -237,16 +235,16 @@ export default function DashboardScreen() {
                 navigation.navigate('Notifications');
               }}
               style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-              className="w-10 h-10 rounded-full border items-center justify-center shadow-sm relative"
+              className="w-10 h-10 rounded-full border items-center justify-center relative"
               accessible={true}
               accessibilityRole="button"
               accessibilityLabel="View notifications"
             >
-              <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
+              <Ionicons name="notifications-outline" size={19} color={colors.textPrimary} />
               {unreadNotifCount > 0 && (
                 <View 
-                  style={{ backgroundColor: colors.error }}
-                  className="w-2.5 h-2.5 rounded-full absolute top-2 right-2 border-2 border-slate-900" 
+                  style={{ backgroundColor: colors.error, borderColor: colors.background }}
+                  className="w-2.5 h-2.5 rounded-full absolute top-2 right-2 border-2" 
                 />
               )}
             </TouchableOpacity>
@@ -265,9 +263,9 @@ export default function DashboardScreen() {
             accessibilityRole="button"
             accessibilityLabel={`Switch organization. Current organization: ${activeOrg?.name || 'Select Org'}`}
           >
-            {activeOrg?.logoUrl ? (
+            {resolveBackendAssetUrl(activeOrg?.logoUrl) ? (
               <Image
-                source={{ uri: activeOrg.logoUrl }}
+                source={{ uri: resolveBackendAssetUrl(activeOrg?.logoUrl)! }}
                 style={{ width: 18, height: 18, borderRadius: 9, marginRight: 6 }}
                 resizeMode="cover"
               />
@@ -308,405 +306,428 @@ export default function DashboardScreen() {
           </View>
         ) : activeOrg ? (
           <Animated.View style={{ opacity: fadeAnim }}>
-            {/* Balance Card Container */}
+            {/* Balance Card Container (Overtake Signature Forest-Slate Anchor Card) */}
             {viewMode === 'treasury' ? (
               <View
                 style={{
-                  borderRadius: 26,
+                  borderRadius: 28,
                   overflow: 'hidden',
-                  marginBottom: 24,
-                  backgroundColor: '#2A0845',
+                  marginBottom: 20,
+                  backgroundColor: colors.anchorDark,
                   borderWidth: 1,
-                  borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(147, 51, 234, 0.25)',
-                  shadowColor: '#8B5CF6',
-                  shadowOffset: { width: 0, height: 6 },
-                  shadowOpacity: isDark ? 0.45 : 0.18,
-                  shadowRadius: 16,
-                  elevation: 6,
+                  borderColor: 'rgba(158, 252, 101, 0.22)',
+                  padding: 22,
+                  minHeight: 220,
+                  justifyContent: 'space-between',
                 }}
               >
-                <ImageBackground
-                  source={require('../../assets/treasury-card-clean.png')}
-                  resizeMode="cover"
+                {/* Decorative Subtle Overtake Geometric Orbs */}
+                <View
+                  pointerEvents="none"
                   style={{
-                    padding: 22,
-                    minHeight: 215,
-                    justifyContent: 'space-between',
+                    position: 'absolute',
+                    top: -40,
+                    right: -35,
+                    width: 150,
+                    height: 150,
+                    borderRadius: 75,
+                    backgroundColor: 'rgba(158, 252, 101, 0.08)',
                   }}
-                >
-                  {/* Top Bar: Segmented Pill Toggle + Org Icon Button */}
-                  <View className="flex-row justify-between items-center mb-3">
-                    <View
-                      style={{
-                        backgroundColor: 'rgba(15, 6, 32, 0.75)',
-                        borderColor: 'rgba(255, 255, 255, 0.12)',
-                        borderWidth: 1,
-                        borderRadius: 24,
-                        padding: 3,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <TouchableOpacity
-                        onPress={() => setViewMode('treasury')}
-                        style={{
-                          backgroundColor: '#9333EA',
-                          borderRadius: 20,
-                          paddingHorizontal: 16,
-                          paddingVertical: 7,
-                        }}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>Treasury</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        onPress={() => setViewMode('personal')}
-                        style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 7,
-                          borderRadius: 20,
-                        }}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={{ color: 'rgba(255, 255, 255, 0.6)', fontSize: 12.5, fontWeight: '600' }}>Personal</Text>
-                      </TouchableOpacity>
-                    </View>
+                />
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    bottom: -45,
+                    right: 45,
+                    width: 110,
+                    height: 110,
+                    borderRadius: 55,
+                    backgroundColor: 'rgba(255, 188, 252, 0.06)',
+                  }}
+                />
 
+                {/* Top Bar: Segmented Pill Toggle + Org Icon Button */}
+                <View className="flex-row justify-between items-center mb-3">
+                  <View
+                    style={{
+                      backgroundColor: colors.anchorDarkMuted,
+                      borderColor: 'rgba(255, 255, 255, 0.12)',
+                      borderWidth: 1,
+                      borderRadius: 999,
+                      padding: 3,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                    }}
+                  >
                     <TouchableOpacity
-                      onPress={() => setShowOrgSheet(true)}
+                      onPress={() => setViewMode('treasury')}
                       style={{
-                        backgroundColor: 'rgba(255, 255, 255, 0.12)',
-                        borderColor: 'rgba(255, 255, 255, 0.18)',
-                        borderWidth: 1,
-                        borderRadius: 14,
-                        width: 42,
-                        height: 42,
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                        backgroundColor: colors.accentLime,
+                        borderRadius: 999,
+                        paddingHorizontal: 16,
+                        paddingVertical: 7,
                       }}
                       activeOpacity={0.8}
                     >
-                      <Ionicons name="business" size={18} color="#FFFFFF" />
+                      <Text style={{ color: '#0b0b0c', fontSize: 12.5, fontWeight: '800' }}>Treasury</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => setViewMode('personal')}
+                      style={{
+                        paddingHorizontal: 14,
+                        paddingVertical: 7,
+                        borderRadius: 999,
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={{ color: 'rgba(255, 255, 255, 0.7)', fontSize: 12.5, fontWeight: '600' }}>Personal</Text>
                     </TouchableOpacity>
                   </View>
 
-                  {/* Middle: Organization Balance Display */}
-                  <View style={{ marginVertical: 4 }}>
-                    <View style={{ maxWidth: '58%' }}>
-                      <Text
-                        style={{
-                          color: 'rgba(216, 180, 254, 0.95)',
-                          fontSize: 11,
-                          fontWeight: '800',
-                          letterSpacing: 0.6,
-                          textTransform: 'uppercase',
-                          lineHeight: 15,
-                          marginBottom: 2,
-                        }}
-                        numberOfLines={2}
-                        ellipsizeMode="tail"
-                      >
-                        {activeOrg.name}
-                      </Text>
-                      <Text
-                        style={{
-                          color: 'rgba(255, 255, 255, 0.65)',
-                          fontSize: 9.5,
-                          fontWeight: '700',
-                          letterSpacing: 1.2,
-                          textTransform: 'uppercase',
-                          marginBottom: 4,
-                        }}
-                      >
-                        Treasury Balance (PHP)
-                      </Text>
-                    </View>
+                  <TouchableOpacity
+                    onPress={() => setShowOrgSheet(true)}
+                    style={{
+                      backgroundColor: colors.anchorDarkMuted,
+                      borderColor: 'rgba(255, 255, 255, 0.14)',
+                      borderWidth: 1,
+                      borderRadius: 999,
+                      width: 42,
+                      height: 42,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name="business" size={18} color={colors.accentLime} />
+                  </TouchableOpacity>
+                </View>
 
-                    <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                      <Text
-                        style={{
-                          fontSize: 32,
-                          fontWeight: '800',
-                          color: '#FFFFFF',
-                          marginTop: 6,
-                          marginRight: 4,
-                        }}
-                      >
-                        ₱
-                      </Text>
-                      <AnimatedCounter
-                        value={Number(activeOrg.subsidyAmount) || 0}
-                        prefix=""
-                        style={{
-                          fontSize: 52,
-                          fontWeight: '900',
-                          color: '#FFFFFF',
-                          letterSpacing: -1.5,
-                          fontVariant: ['tabular-nums'],
-                        }}
-                      />
-                    </View>
+                {/* Middle: Organization Balance Display */}
+                <View style={{ marginVertical: 6 }}>
+                  <Text
+                    style={{
+                      color: colors.accentLime,
+                      fontSize: 11,
+                      fontWeight: '800',
+                      letterSpacing: 0.7,
+                      textTransform: 'uppercase',
+                      lineHeight: 15,
+                      marginBottom: 2,
+                    }}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {activeOrg.name}
+                  </Text>
+                  <Text
+                    style={{
+                      color: '#b7bcbc',
+                      fontSize: 10,
+                      fontWeight: '700',
+                      letterSpacing: 1.1,
+                      textTransform: 'uppercase',
+                      marginBottom: 4,
+                    }}
+                  >
+                    Treasury Balance (PHP)
+                  </Text>
+
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                    <Text
+                      style={{
+                        fontSize: 30,
+                        fontWeight: '800',
+                        color: colors.accentLime,
+                        marginTop: 7,
+                        marginRight: 4,
+                      }}
+                    >
+                      ₱
+                    </Text>
+                    <AnimatedCounter
+                      value={Number(activeOrg.subsidyAmount) || 0}
+                      prefix=""
+                      style={{
+                        fontSize: 48,
+                        fontWeight: '900',
+                        color: '#ffffff',
+                        letterSpacing: -1.5,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    />
                   </View>
+                </View>
 
-                  {/* Bottom: Secured Vault Pill Badge */}
+                {/* Bottom: Secured Vault Pill Badge */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
                   <View
                     style={{
-                      backgroundColor: 'rgba(15, 6, 32, 0.75)',
-                      borderColor: 'rgba(168, 85, 247, 0.3)',
+                      backgroundColor: 'rgba(158, 252, 101, 0.14)',
+                      borderColor: 'rgba(158, 252, 101, 0.30)',
                       borderWidth: 1,
-                      borderRadius: 22,
+                      borderRadius: 999,
                       paddingHorizontal: 12,
                       paddingVertical: 6,
                       flexDirection: 'row',
                       alignItems: 'center',
-                      alignSelf: 'flex-start',
-                      marginTop: 8,
                     }}
                   >
                     <Ionicons
                       name="shield-checkmark"
-                      size={15}
-                      color="#10B981"
+                      size={14}
+                      color={colors.accentLime}
                       style={{ marginRight: 6 }}
                     />
-                    <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Secured Vault</Text>
+                    <Text style={{ color: colors.accentLime, fontSize: 11.5, fontWeight: '800' }}>Secured Vault</Text>
                   </View>
-                </ImageBackground>
+
+                  <View
+                    style={{
+                      backgroundColor: colors.anchorDarkMuted,
+                      borderColor: 'rgba(255, 255, 255, 0.10)',
+                      borderWidth: 1,
+                      borderRadius: 999,
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                    }}
+                  >
+                    <Text style={{ color: '#b7bcbc', fontSize: 10.5, fontWeight: '700' }}>Polygon Amoy</Text>
+                  </View>
+                </View>
               </View>
             ) : (
               <View
                 style={{
-                  borderRadius: 26,
+                  borderRadius: 28,
                   overflow: 'hidden',
-                  marginBottom: 24,
-                  backgroundColor: '#1E1B4B',
+                  marginBottom: 20,
+                  backgroundColor: colors.obsidian,
                   borderWidth: 1,
-                  borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(147, 51, 234, 0.25)',
-                  shadowColor: '#8B5CF6',
-                  shadowOffset: { width: 0, height: 6 },
-                  shadowOpacity: isDark ? 0.45 : 0.18,
-                  shadowRadius: 16,
-                  elevation: 6,
+                  borderColor: 'rgba(158, 252, 101, 0.22)',
+                  padding: 20,
+                  minHeight: 225,
+                  justifyContent: 'space-between',
                 }}
               >
-                <ImageBackground
-                  source={require('../../assets/personal-card-clean.png')}
-                  resizeMode="cover"
+                {/* Decorative Subtle Accent Glow */}
+                <View
+                  pointerEvents="none"
                   style={{
-                    padding: 20,
-                    minHeight: 225,
-                    justifyContent: 'space-between',
+                    position: 'absolute',
+                    top: -35,
+                    right: -35,
+                    width: 140,
+                    height: 140,
+                    borderRadius: 70,
+                    backgroundColor: 'rgba(253, 229, 137, 0.08)',
                   }}
-                >
-                  {/* Top Bar: Segmented Pill Toggle + Wallet Icon Button */}
-                  <View className="flex-row justify-between items-center mb-3">
-                    <View
-                      style={{
-                        backgroundColor: 'rgba(15, 6, 32, 0.75)',
-                        borderColor: 'rgba(255, 255, 255, 0.12)',
-                        borderWidth: 1,
-                        borderRadius: 24,
-                        padding: 3,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <TouchableOpacity
-                        onPress={() => setViewMode('treasury')}
-                        style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 7,
-                          borderRadius: 20,
-                        }}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={{ color: 'rgba(255, 255, 255, 0.6)', fontSize: 12.5, fontWeight: '600' }}>Treasury</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        onPress={() => setViewMode('personal')}
-                        style={{
-                          backgroundColor: '#9333EA',
-                          borderRadius: 20,
-                          paddingHorizontal: 16,
-                          paddingVertical: 7,
-                        }}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>Personal</Text>
-                      </TouchableOpacity>
-                    </View>
+                />
 
-                    <View
+                {/* Top Bar: Segmented Pill Toggle + Wallet Icon Button */}
+                <View className="flex-row justify-between items-center mb-3">
+                  <View
+                    style={{
+                      backgroundColor: '#171718',
+                      borderColor: 'rgba(255, 255, 255, 0.12)',
+                      borderWidth: 1,
+                      borderRadius: 999,
+                      padding: 3,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <TouchableOpacity
+                      onPress={() => setViewMode('treasury')}
                       style={{
-                        backgroundColor: 'rgba(255, 255, 255, 0.12)',
-                        borderColor: 'rgba(255, 255, 255, 0.18)',
-                        borderWidth: 1,
-                        borderRadius: 14,
-                        width: 42,
-                        height: 42,
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                        paddingHorizontal: 14,
+                        paddingVertical: 7,
+                        borderRadius: 999,
                       }}
+                      activeOpacity={0.8}
                     >
-                      <Ionicons name="wallet" size={18} color="#FFFFFF" />
-                    </View>
+                      <Text style={{ color: 'rgba(255, 255, 255, 0.7)', fontSize: 12.5, fontWeight: '600' }}>Treasury</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => setViewMode('personal')}
+                      style={{
+                        backgroundColor: colors.accentLime,
+                        borderRadius: 999,
+                        paddingHorizontal: 16,
+                        paddingVertical: 7,
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={{ color: '#0b0b0c', fontSize: 12.5, fontWeight: '800' }}>Personal</Text>
+                    </TouchableOpacity>
                   </View>
 
-                  {/* Middle: POL Balance Display */}
-                  <View style={{ marginVertical: 2 }}>
-                    <Text
-                      style={{
-                        color: 'rgba(216, 180, 254, 0.9)',
-                        fontSize: 11,
-                        fontWeight: '700',
-                        letterSpacing: 1.5,
-                        textTransform: 'uppercase',
-                        marginBottom: 2,
-                      }}
-                    >
-                      YOUR BALANCE (POL)
-                    </Text>
+                  <View
+                    style={{
+                      backgroundColor: '#171718',
+                      borderColor: 'rgba(255, 255, 255, 0.14)',
+                      borderWidth: 1,
+                      borderRadius: 999,
+                      width: 42,
+                      height: 42,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Ionicons name="wallet" size={18} color={colors.accentLime} />
+                  </View>
+                </View>
 
+                {/* Middle: POL Balance Display */}
+                <View style={{ marginVertical: 4 }}>
+                  <Text
+                    style={{
+                      color: colors.accentYellow,
+                      fontSize: 11,
+                      fontWeight: '800',
+                      letterSpacing: 1.4,
+                      textTransform: 'uppercase',
+                      marginBottom: 2,
+                    }}
+                  >
+                    YOUR BALANCE (POL)
+                  </Text>
+
+                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
                     <AnimatedCounter
                       value={Number(personalBalance) || 0}
                       prefix=""
                       style={{
-                        fontSize: 52,
+                        fontSize: 48,
                         fontWeight: '900',
-                        color: '#FFFFFF',
+                        color: '#ffffff',
                         letterSpacing: -1.5,
                         fontVariant: ['tabular-nums'],
                       }}
                     />
                     <Text
                       style={{
-                        color: '#C084FC',
-                        fontSize: 26,
+                        color: colors.accentLime,
+                        fontSize: 22,
                         fontWeight: '900',
                         letterSpacing: 0.5,
-                        marginTop: 2,
                       }}
                     >
                       POL
                     </Text>
                   </View>
+                </View>
 
-                  {/* Bottom Panels (Network & Copy Address) */}
+                {/* Bottom Panels (Network & Copy Address) */}
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginTop: 10,
+                    gap: 8,
+                  }}
+                >
+                  {/* Left: Network pill */}
                   <View
                     style={{
+                      flex: 1,
+                      backgroundColor: '#171718',
+                      borderColor: 'rgba(255, 255, 255, 0.10)',
+                      borderWidth: 1,
+                      borderRadius: 18,
+                      paddingVertical: 8,
+                      paddingHorizontal: 10,
                       flexDirection: 'row',
-                      justifyContent: 'space-between',
                       alignItems: 'center',
-                      marginTop: 10,
-                      gap: 8,
                     }}
                   >
-                    {/* Left: Network pill */}
                     <View
                       style={{
-                        flex: 1,
-                        backgroundColor: 'rgba(15, 6, 32, 0.75)',
-                        borderColor: 'rgba(168, 85, 247, 0.25)',
-                        borderWidth: 1,
-                        borderRadius: 16,
-                        paddingVertical: 8,
-                        paddingHorizontal: 10,
-                        flexDirection: 'row',
+                        backgroundColor: 'rgba(158, 252, 101, 0.14)',
+                        borderRadius: 10,
+                        width: 32,
+                        height: 32,
                         alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 8,
                       }}
                     >
-                      <View
-                        style={{
-                          backgroundColor: 'rgba(147, 51, 234, 0.25)',
-                          borderRadius: 10,
-                          width: 32,
-                          height: 32,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          marginRight: 8,
-                        }}
-                      >
-                        <Ionicons name="cube-outline" size={17} color="#C084FC" />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ color: 'rgba(255, 255, 255, 0.5)', fontSize: 8.5, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' }}>
-                          NETWORK
-                        </Text>
-                        <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }} numberOfLines={1}>
-                          Polygon Amoy
-                        </Text>
-                      </View>
+                      <Ionicons name="cube-outline" size={16} color={colors.accentLime} />
                     </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#8b8f8f', fontSize: 8.5, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' }}>
+                        NETWORK
+                      </Text>
+                      <Text style={{ color: '#ffffff', fontSize: 11.5, fontWeight: '700' }} numberOfLines={1}>
+                        Polygon Amoy
+                      </Text>
+                    </View>
+                  </View>
 
-                    {/* Right: Address pill with copy */}
-                    <TouchableOpacity
+                  {/* Right: Address pill with copy */}
+                  <TouchableOpacity
+                    style={{
+                      flex: 1.3,
+                      backgroundColor: '#171718',
+                      borderColor: 'rgba(255, 255, 255, 0.10)',
+                      borderWidth: 1,
+                      borderRadius: 18,
+                      paddingVertical: 8,
+                      paddingHorizontal: 10,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                    }}
+                    activeOpacity={0.75}
+                    onPress={async () => {
+                      if (user?.walletAddress) {
+                        await Clipboard.setStringAsync(user.walletAddress);
+                        showToast('Wallet address copied to clipboard!', 'info');
+                      }
+                    }}
+                  >
+                    <View
                       style={{
-                        flex: 1.3,
-                        backgroundColor: 'rgba(15, 6, 32, 0.75)',
-                        borderColor: 'rgba(168, 85, 247, 0.25)',
-                        borderWidth: 1,
-                        borderRadius: 16,
-                        paddingVertical: 8,
-                        paddingHorizontal: 10,
-                        flexDirection: 'row',
+                        backgroundColor: 'rgba(255, 188, 252, 0.14)',
+                        borderRadius: 10,
+                        width: 32,
+                        height: 32,
                         alignItems: 'center',
-                      }}
-                      activeOpacity={0.7}
-                      onPress={async () => {
-                        if (user?.walletAddress) {
-                          await Clipboard.setStringAsync(user.walletAddress);
-                          showToast('Wallet address copied to clipboard!', 'info');
-                        }
+                        justifyContent: 'center',
+                        marginRight: 8,
                       }}
                     >
-                      <View
-                        style={{
-                          backgroundColor: 'rgba(147, 51, 234, 0.25)',
-                          borderRadius: 10,
-                          width: 32,
-                          height: 32,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          marginRight: 8,
-                        }}
-                      >
-                        <Ionicons name="document-text-outline" size={17} color="#C084FC" />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ color: 'rgba(255, 255, 255, 0.5)', fontSize: 8.5, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' }}>
-                          ADDRESS
-                        </Text>
-                        <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700', fontFamily: 'monospace' }} numberOfLines={1}>
-                          {user?.walletAddress
-                            ? `${user.walletAddress.slice(0, 6)}...${user.walletAddress.slice(-4)}`
-                            : '0x00...000'}
-                        </Text>
-                      </View>
-                      <Ionicons name="copy-outline" size={15} color="rgba(255, 255, 255, 0.6)" style={{ marginLeft: 4 }} />
-                    </TouchableOpacity>
-                  </View>
-                </ImageBackground>
+                      <Ionicons name="document-text-outline" size={16} color={colors.accentPink} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#8b8f8f', fontSize: 8.5, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' }}>
+                        ADDRESS
+                      </Text>
+                      <Text style={{ color: '#ffffff', fontSize: 11.5, fontWeight: '700', fontFamily: 'monospace' }} numberOfLines={1}>
+                        {user?.walletAddress
+                          ? `${user.walletAddress.slice(0, 6)}...${user.walletAddress.slice(-4)}`
+                          : '0x00...000'}
+                      </Text>
+                    </View>
+                    <Ionicons name="copy-outline" size={15} color="#b7bcbc" style={{ marginLeft: 4 }} />
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
 
             {/* ── PRIMARY ACTION BAR (4 CORE ACTIONS) ── */}
             <View
               style={{
-                backgroundColor: isDark ? colors.surface : '#FFFFFF',
-                borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
                 borderWidth: 1,
-                borderRadius: 24,
+                borderRadius: 26,
                 paddingVertical: 14,
                 paddingHorizontal: 8,
                 marginBottom: 20,
                 flexDirection: 'row',
                 justifyContent: 'space-around',
                 alignItems: 'center',
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 4 },
-                shadowOpacity: isDark ? 0.25 : 0.05,
-                shadowRadius: 10,
-                elevation: 3,
               }}
             >
               {[
@@ -714,32 +735,36 @@ export default function DashboardScreen() {
                   id: 'request',
                   label: 'Request',
                   icon: 'paper-plane',
-                  color: '#0284C7',
-                  bgColor: isDark ? 'rgba(2, 132, 199, 0.15)' : '#E0F2FE',
+                  color: colors.accentLime,
+                  bgColor: colors.anchorDark,
+                  borderColor: 'rgba(158, 252, 101, 0.25)',
                   onPress: () => navigation.navigate('Transfer', { orgId: activeOrgId }),
                 },
                 {
                   id: 'receive',
                   label: 'Receive',
                   icon: 'qr-code',
-                  color: '#7C3AED',
-                  bgColor: isDark ? 'rgba(124, 58, 237, 0.15)' : '#EDE9FE',
+                  color: '#0b0b0c',
+                  bgColor: colors.accentLime,
+                  borderColor: isDark ? 'transparent' : 'rgba(18, 32, 32, 0.16)',
                   onPress: () => navigation.navigate('Receive', { orgId: activeOrgId }),
                 },
                 {
                   id: 'reports',
                   label: 'Reports',
                   icon: 'bar-chart',
-                  color: '#8B5CF6',
-                  bgColor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#EDE9FE',
+                  color: '#0b0b0c',
+                  bgColor: colors.accentYellow,
+                  borderColor: 'rgba(18, 32, 32, 0.10)',
                   onPress: () => navigation.navigate('Reports', { orgId: activeOrgId }),
                 },
                 {
                   id: 'history',
                   label: 'History',
                   icon: 'time',
-                  color: '#F59E0B',
-                  bgColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FEF3C7',
+                  color: '#0b0b0c',
+                  bgColor: colors.accentPink,
+                  borderColor: 'rgba(18, 32, 32, 0.10)',
                   onPress: () => navigation.navigate('History', { orgId: activeOrgId }),
                 },
               ].map((action) => (
@@ -749,23 +774,23 @@ export default function DashboardScreen() {
                     triggerLightHaptic();
                     action.onPress();
                   }}
-                  activeOpacity={0.7}
+                  activeOpacity={0.75}
                   style={{ alignItems: 'center', minWidth: 68 }}
                 >
                   <View
                     style={{
                       width: 52,
                       height: 52,
-                      borderRadius: 20,
+                      borderRadius: 18,
                       backgroundColor: action.bgColor,
                       alignItems: 'center',
                       justifyContent: 'center',
                       marginBottom: 8,
                       borderWidth: 1,
-                      borderColor: action.color + '30',
+                      borderColor: action.borderColor,
                     }}
                   >
-                    <Ionicons name={action.icon as any} size={24} color={action.color} />
+                    <Ionicons name={action.icon as any} size={22} color={action.color} />
                   </View>
                   <Text
                     style={{
@@ -805,8 +830,8 @@ export default function DashboardScreen() {
                     title: 'Budget Tracker',
                     subtitle: 'Limits & allocations',
                     icon: 'pie-chart-outline',
-                    color: '#0D9488',
-                    bgColor: isDark ? 'rgba(13, 148, 136, 0.15)' : '#CCFBF1',
+                    color: colors.accentLime,
+                    bgColor: colors.anchorDark,
                     route: 'Budget',
                   },
                   {
@@ -814,8 +839,8 @@ export default function DashboardScreen() {
                     title: 'Audit Trail',
                     subtitle: 'On-chain proof & logs',
                     icon: 'shield-checkmark-outline',
-                    color: '#2563EB',
-                    bgColor: isDark ? 'rgba(37, 99, 235, 0.15)' : '#DBEAFE',
+                    color: '#0b0b0c',
+                    bgColor: colors.accentYellow,
                     route: 'Audit',
                   },
                   {
@@ -823,8 +848,8 @@ export default function DashboardScreen() {
                     title: 'DAO Members',
                     subtitle: 'Soulbound IDs & roles',
                     icon: 'people-outline',
-                    color: '#10B981',
-                    bgColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7',
+                    color: '#0b0b0c',
+                    bgColor: colors.accentPink,
                     route: 'Members',
                   },
                   {
@@ -832,8 +857,8 @@ export default function DashboardScreen() {
                     title: 'Treasury Vault',
                     subtitle: 'Subsidies & balances',
                     icon: 'business-outline',
-                    color: '#EA580C',
-                    bgColor: isDark ? 'rgba(234, 88, 12, 0.15)' : '#FFEDD5',
+                    color: '#0b0b0c',
+                    bgColor: colors.accentLime,
                     route: 'Treasury',
                   },
                 ].map((item) => (
@@ -846,16 +871,11 @@ export default function DashboardScreen() {
                     activeOpacity={0.75}
                     style={{
                       width: '48.4%',
-                      backgroundColor: isDark ? colors.surface : '#FFFFFF',
-                      borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
                       borderWidth: 1,
-                      borderRadius: 20,
+                      borderRadius: 24,
                       padding: 16,
-                      shadowColor: '#000',
-                      shadowOffset: { width: 0, height: 3 },
-                      shadowOpacity: isDark ? 0.2 : 0.04,
-                      shadowRadius: 8,
-                      elevation: 2,
                     }}
                   >
                     <View
@@ -867,17 +887,15 @@ export default function DashboardScreen() {
                         alignItems: 'center',
                         justifyContent: 'center',
                         marginBottom: 12,
-                        borderWidth: 1,
-                        borderColor: item.color + '30',
                       }}
                     >
-                      <Ionicons name={item.icon as any} size={22} color={item.color} />
+                      <Ionicons name={item.icon as any} size={20} color={item.color} />
                     </View>
                     <Text
                       style={{
                         color: colors.textPrimary,
                         fontSize: 14,
-                        fontWeight: '700',
+                        fontWeight: '800',
                         marginBottom: 3,
                         includeFontPadding: false,
                       }}

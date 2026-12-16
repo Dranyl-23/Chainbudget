@@ -192,12 +192,33 @@ export default function MembersScreen() {
   };
 
   const getRoleBadge = (roleLevel: number, customLabel?: string) => {
-    if (customLabel) return { label: customLabel, bg: colors.primaryMuted, text: colors.primary, border: colors.primary + '40' };
+    if (customLabel) {
+      return {
+        label: customLabel,
+        bg: colors.anchorDark,
+        text: colors.accentLime,
+        border: 'rgba(158, 252, 101, 0.30)',
+      };
+    }
     switch (roleLevel) {
-      case 1: return { label: 'Founder (L1)', bg: colors.primaryMuted, text: colors.primary, border: colors.primary + '40' };
-      case 2: return { label: 'Manager (L2)', bg: colors.infoBg, text: colors.accentBlue, border: colors.infoBorder };
-      case 3: return { label: 'Core (L3)', bg: colors.successBg, text: colors.success, border: colors.successBorder };
-      default: return { label: 'Member', bg: colors.cardGlass, text: colors.textMuted, border: colors.borderSubtle };
+      case 1:
+        return { label: 'Founder (L1)', bg: colors.anchorDark, text: colors.accentLime, border: 'rgba(158, 252, 101, 0.30)' };
+      case 2:
+        return {
+          label: 'Manager (L2)',
+          bg: isDark ? 'rgba(253, 229, 137, 0.16)' : colors.accentYellow,
+          text: isDark ? colors.accentYellow : '#0b0b0c',
+          border: isDark ? 'rgba(253, 229, 137, 0.35)' : 'rgba(18, 32, 32, 0.15)',
+        };
+      case 3:
+        return {
+          label: 'Core (L3)',
+          bg: isDark ? 'rgba(255, 188, 252, 0.16)' : colors.accentPink,
+          text: isDark ? colors.accentPink : '#0b0b0c',
+          border: isDark ? 'rgba(255, 188, 252, 0.35)' : 'rgba(18, 32, 32, 0.15)',
+        };
+      default:
+        return { label: 'Member', bg: colors.cardGlass, text: colors.textSecondary, border: colors.borderSubtle };
     }
   };
 
@@ -390,16 +411,17 @@ export default function MembersScreen() {
       {canManage && (
         <TouchableOpacity
           onPress={() => setInviteVisible(true)}
+          activeOpacity={0.85}
           style={{
             position: 'absolute', bottom: 24, right: 24,
             width: 56, height: 56, borderRadius: 28,
-            backgroundColor: colors.primary,
+            backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
             justifyContent: 'center', alignItems: 'center',
             shadowColor: '#000', shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.3, shadowRadius: 4, elevation: 5,
+            shadowOpacity: 0.25, shadowRadius: 6, elevation: 5,
           }}
         >
-          <Ionicons name="person-add" size={24} color="#fff" />
+          <Ionicons name="person-add" size={23} color={isDark ? '#0b0b0c' : colors.accentLime} />
         </TouchableOpacity>
       )}
 
@@ -411,7 +433,7 @@ export default function MembersScreen() {
         onRequestClose={() => setInviteVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior="padding"
           style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}
         >
           <TouchableOpacity
@@ -556,23 +578,18 @@ export default function MembersScreen() {
               <TouchableOpacity
                 onPress={handleInvite}
                 disabled={inviting || !identifier.trim()}
-                activeOpacity={0.8}
+                activeOpacity={0.85}
                 style={{
-                  backgroundColor: colors.primary,
+                  backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
                   padding: 16,
-                  borderRadius: 16,
+                  borderRadius: 999,
                   alignItems: 'center',
-                  opacity: (!identifier.trim() || inviting) ? 0.6 : 1,
-                  shadowColor: colors.primary,
-                  shadowOffset: { width: 0, height: 4 },
-                  shadowOpacity: 0.3,
-                  shadowRadius: 8,
-                  elevation: 4,
+                  opacity: (!identifier.trim() || inviting) ? 0.55 : 1,
                 }}
               >
                 {inviting
-                  ? <ActivityIndicator color="#fff" />
-                  : <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>Invite Member</Text>
+                  ? <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
+                  : <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 16 }}>Invite Member</Text>
                 }
               </TouchableOpacity>
             </KeyboardAwareScrollView>

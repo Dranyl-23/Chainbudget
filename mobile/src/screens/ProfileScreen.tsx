@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, Alert, Modal, ScrollView } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
@@ -26,7 +25,7 @@ const APP_VERSION = appConfig.expo.version;
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const { user, logout, refreshUser } = useAuth();
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, toggleTheme } = useTheme();
   const { showToast } = useToast();
   const navigation = useNavigation<any>();
 
@@ -103,6 +102,11 @@ export default function ProfileScreen() {
     setMintingOrgId(orgKey);
     try {
       const res = await api.post('/auth/mint-sbt');
+      if (res.data?.success === false) {
+        await triggerErrorHaptic();
+        showToast(res.data?.error || res.data?.message || 'Failed to mint Soulbound Token on-chain.', 'error');
+        return;
+      }
       await triggerSuccessHaptic();
       showToast('Soulbound Member ID (SBT) minted on Polygon!', 'success');
       if (refreshUser) await refreshUser();
@@ -117,9 +121,9 @@ export default function ProfileScreen() {
   const getRoleBadge = (level: number) => {
     switch (level) {
       case 1:
-        return { label: 'Level 1: Executive Approver', color: colors.primary, bg: colors.primaryMuted };
+        return { label: 'Level 1: Executive Approver', color: colors.textPrimary, bg: colors.primaryMuted };
       case 2:
-        return { label: 'Level 2: Finance Officer', color: colors.accentBlue, bg: colors.infoBg };
+        return { label: 'Level 2: Finance Officer', color: colors.warning, bg: colors.warningBg };
       case 3:
         return { label: 'Level 3: Member / Contributor', color: colors.success, bg: colors.successBg };
       default:
@@ -153,37 +157,37 @@ export default function ProfileScreen() {
           activeOpacity={0.85}
           style={{
             flexDirection: 'row', alignItems: 'center', gap: 12,
-            backgroundColor: 'rgba(251,191,36,0.08)',
-            borderWidth: 1.5, borderColor: 'rgba(251,191,36,0.35)',
-            borderRadius: 16, padding: 14, marginBottom: 16,
+            backgroundColor: colors.warningBg,
+            borderWidth: 1, borderColor: colors.warningBorder,
+            borderRadius: 20, padding: 14, marginBottom: 16,
           }}
         >
           <View style={{
-            width: 36, height: 36, borderRadius: 12,
-            backgroundColor: 'rgba(251,191,36,0.15)',
+            width: 38, height: 38, borderRadius: 12,
+            backgroundColor: colors.anchorDark,
             alignItems: 'center', justifyContent: 'center', flexShrink: 0,
           }}>
-            <Ionicons name="warning" size={18} color="#fbbf24" />
+            <Ionicons name="warning" size={18} color={colors.accentYellow} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: '#fbbf24', fontWeight: '700', fontSize: 13, marginBottom: 2 }}>
+            <Text style={{ color: colors.textPrimary, fontWeight: '800', fontSize: 13, marginBottom: 2 }}>
               Back up your recovery phrase
             </Text>
-            <Text style={{ color: 'rgba(251,191,36,0.7)', fontSize: 12, lineHeight: 18 }}>
+            <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 17 }}>
               If you lose this device, you'll lose access to your account without a backup. Tap to back up now.
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={16} color="rgba(251,191,36,0.5)" />
+          <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
         </TouchableOpacity>
       )}
 
-      {/* User Identity Card */}
+      {/* User Identity Card (Overtake Anchor Dark) */}
       <View 
-        style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-        className="border rounded-3xl p-6 items-center mb-6 relative overflow-hidden shadow-sm"
+        style={{ backgroundColor: colors.anchorDark, borderColor: 'rgba(158, 252, 101, 0.22)' }}
+        className="border rounded-3xl p-6 items-center mb-6 relative overflow-hidden"
       >
         <TouchableOpacity 
-          style={{ borderColor: colors.primary }}
+          style={{ borderColor: colors.accentLime }}
           className="w-24 h-24 rounded-full mb-3 border-2 relative overflow-hidden items-center justify-center"
           onPress={handlePickImage}
           disabled={isUploading}
@@ -193,44 +197,44 @@ export default function ProfileScreen() {
             displayName={user?.displayName || 'User'}
             size={92}
             shape="circle"
-            backgroundColor={isDark ? 'rgba(0,0,0,0.4)' : colors.backgroundSecondary}
-            textColor={colors.primary}
+            backgroundColor={colors.anchorDarkMuted}
+            textColor={colors.accentLime}
           />
           
-          <View className="absolute bottom-0 w-full bg-black/60 items-center justify-center py-1">
+          <View className="absolute bottom-0 w-full bg-black/65 items-center justify-center py-1">
             {isUploading ? (
-              <ActivityIndicator size="small" color="#e879f9" />
+              <ActivityIndicator size="small" color={colors.accentLime} />
             ) : (
-              <Ionicons name="camera" size={14} color="#fff" />
+              <Ionicons name="camera" size={14} color="#ffffff" />
             )}
           </View>
         </TouchableOpacity>
 
         <Text 
-          style={{ color: colors.textPrimary }}
-          className="font-bold text-xl mb-1 text-center"
+          style={{ color: '#ffffff' }}
+          className="font-black text-xl mb-1 text-center"
           numberOfLines={1}
           adjustsFontSizeToFit
         >
           {user?.displayName?.replace(/\n/g, ' ')}
         </Text>
-        <Text style={{ color: colors.textSecondary }} className="text-sm mb-4">{user?.email || 'No email provided'}</Text>
+        <Text style={{ color: '#b7bcbc' }} className="text-sm mb-4">{user?.email || 'No email provided'}</Text>
         
         {/* Wallet Address Pill */}
         <TouchableOpacity 
           onPress={() => copyToClipboard(user?.walletAddress || '', 'Wallet address')}
-          activeOpacity={0.7}
+          activeOpacity={0.75}
           style={{ 
-            backgroundColor: isDark ? 'rgba(0,0,0,0.6)' : colors.backgroundSecondary,
-            borderColor: colors.accentCyan + '60',
+            backgroundColor: colors.anchorDarkMuted,
+            borderColor: 'rgba(158, 252, 101, 0.30)',
           }}
           className="px-4 py-2.5 rounded-full border w-full flex-row items-center justify-center"
         >
-          <Ionicons name="wallet-outline" size={16} color={colors.accentCyan} />
-          <Text style={{ color: colors.accentCyan }} className="font-mono text-xs ml-2 mr-2 font-bold">
+          <Ionicons name="wallet-outline" size={16} color={colors.accentLime} />
+          <Text style={{ color: colors.accentLime }} className="font-mono text-xs ml-2 mr-2 font-bold">
             {user?.walletAddress ? `${user.walletAddress.slice(0, 10)}...${user.walletAddress.slice(-8)}` : 'No Auto-Wallet'}
           </Text>
-          <Ionicons name="copy-outline" size={14} color={colors.accentCyan} />
+          <Ionicons name="copy-outline" size={14} color={colors.accentLime} />
         </TouchableOpacity>
       </View>
 
@@ -372,8 +376,37 @@ export default function ProfileScreen() {
         </Text>
         <View 
           style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          className="border rounded-2xl p-1 shadow-sm overflow-hidden"
+          className="border rounded-3xl p-1 overflow-hidden"
         >
+          {/* Quick Appearance Toggle */}
+          <TouchableOpacity 
+            onPress={() => {
+              triggerLightHaptic();
+              toggleTheme();
+            }}
+            activeOpacity={0.75}
+            style={{ borderBottomColor: colors.borderSubtle }}
+            className="flex-row items-center justify-between p-3.5 border-b"
+          >
+            <View className="flex-row items-center gap-3">
+              <View 
+                style={{ backgroundColor: colors.anchorDark }}
+                className="w-9 h-9 rounded-xl items-center justify-center"
+              >
+                <Ionicons name={isDark ? 'sunny-outline' : 'moon-outline'} size={18} color={colors.accentLime} />
+              </View>
+              <View>
+                <Text style={{ color: colors.textPrimary }} className="font-bold text-sm">Appearance</Text>
+                <Text style={{ color: colors.textSecondary }} className="text-xs">
+                  Current: {isDark ? 'Dark Mode' : 'Light Mode'} · Tap to switch
+                </Text>
+              </View>
+            </View>
+            <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
+              <Text style={{ color: colors.textPrimary, fontSize: 11, fontWeight: '800' }}>{isDark ? 'Dark' : 'Light'}</Text>
+            </View>
+          </TouchableOpacity>
+
           {/* Main Settings & PIN Security Hub Item */}
           <TouchableOpacity 
             onPress={() => {
@@ -386,10 +419,10 @@ export default function ProfileScreen() {
           >
             <View className="flex-row items-center gap-3">
               <View 
-                style={{ backgroundColor: 'rgba(99, 102, 241, 0.15)', borderColor: 'rgba(99, 102, 241, 0.35)' }}
-                className="w-9 h-9 rounded-xl items-center justify-center border"
+                style={{ backgroundColor: colors.accentYellow }}
+                className="w-9 h-9 rounded-xl items-center justify-center"
               >
-                <Ionicons name="settings-outline" size={20} color="#818cf8" />
+                <Ionicons name="settings-outline" size={19} color="#0b0b0c" />
               </View>
               <View>
                 <Text style={{ color: colors.textPrimary }} className="font-bold text-sm">Settings & Security</Text>
@@ -409,8 +442,11 @@ export default function ProfileScreen() {
             className="flex-row items-center justify-between p-3.5"
           >
             <View className="flex-row items-center gap-3">
-              <View className="w-9 h-9 rounded-xl bg-orange-500/20 items-center justify-center border border-orange-500/30">
-                <Ionicons name="shield-checkmark-outline" size={20} color="#f97316" />
+              <View
+                style={{ backgroundColor: colors.accentPink }}
+                className="w-9 h-9 rounded-xl items-center justify-center"
+              >
+                <Ionicons name="shield-checkmark-outline" size={19} color="#0b0b0c" />
               </View>
               <View>
                 <Text style={{ color: colors.textPrimary }} className="font-bold text-sm">Web3 Security & Keys</Text>
@@ -433,11 +469,12 @@ export default function ProfileScreen() {
         style={{
           backgroundColor: colors.errorBg,
           borderColor: colors.errorBorder,
+          borderRadius: 999,
         }}
-        className="border py-4 rounded-2xl items-center flex-row justify-center gap-2 mb-10"
+        className="border py-4 items-center flex-row justify-center gap-2 mb-10"
       >
         <Ionicons name="log-out-outline" size={20} color={colors.error} />
-        <Text style={{ color: colors.error }} className="font-bold text-base">Sign Out</Text>
+        <Text style={{ color: colors.error }} className="font-extrabold text-base">Sign Out</Text>
       </TouchableOpacity>
 
       {/* ── MODAL: Sign Out Confirmation Modal ── */}

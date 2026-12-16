@@ -16,12 +16,12 @@ import {
   View, Text, TextInput, TouchableOpacity, ActivityIndicator,
   Alert, ScrollView, StyleSheet, KeyboardAvoidingView, Platform,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { generateAndStoreWallet } from '../lib/wallet';
 import { registerWallet } from '../lib/auth';
-import { loginWithWallet } from '../lib/auth';
-import { useAuth } from '../context/AuthContext';
+import { clearAll, hasWallet } from '../lib/secureStorage';
+import { useTheme } from '../context/ThemeContext';
 import {
   getPendingInviteToken,
   clearPendingInviteToken,
@@ -31,7 +31,8 @@ import {
 type Step = 'form' | 'generating' | 'done';
 
 export default function RegisterScreen({ navigation }: any) {
-  const { login } = useAuth();
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [agreePrivacy, setAgreePrivacy] = useState(false);
@@ -61,10 +62,14 @@ export default function RegisterScreen({ navigation }: any) {
     setIsSubmitting(true);
     setStep('generating');
 
+    const hadExistingWallet = await hasWallet().catch(() => false);
+    let storedNewWallet = false;
+
     try {
       // 1. Generate wallet on-device (BIP-39/44) and persist to SecureStore
       const { address, publicKey, registrationTimestamp, registrationSignature } =
         await generateAndStoreWallet();
+      storedNewWallet = true;
 
       // 2. Register public key + address + proof signature with backend (private key NEVER sent)
       await registerWallet({
@@ -82,6 +87,10 @@ export default function RegisterScreen({ navigation }: any) {
       navigation.replace('RecoveryPhrase', { walletAddress: address, autoLogin: true });
 
     } catch (err: any) {
+      // Roll back newly generated unregistered wallet so the user isn't left with an orphan local wallet
+      if (storedNewWallet && !hadExistingWallet) {
+        await clearAll().catch(() => {});
+      }
       setIsSubmitting(false);
       setStep('form');
       Alert.alert('Registration Failed', err.response?.data?.error || err.message || 'Something went wrong.');
@@ -91,197 +100,249 @@ export default function RegisterScreen({ navigation }: any) {
 
   if (step === 'generating') {
     return (
-      <LinearGradient colors={['#09090b', '#0d0d12']} style={styles.center}>
-        <View style={styles.generatingCard}>
-          <ActivityIndicator size="large" color="#e879f9" />
-          <Text style={styles.generatingTitle}>Creating your secure wallet…</Text>
-          <Text style={styles.generatingSubtitle}>
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <View
+          style={[
+            styles.generatingCard,
+            { backgroundColor: colors.anchorDark, padding: 28, borderRadius: 28, width: '100%', maxWidth: 320 },
+          ]}
+        >
+          <ActivityIndicator size="large" color={colors.accentLime} />
+          <Text style={[styles.generatingTitle, { color: '#ffffff' }]}>Creating your secure wallet…</Text>
+          <Text style={[styles.generatingSubtitle, { color: 'rgba(255,255,255,0.7)' }]}>
             Generating encryption keys on your device.{'\n'}This only takes a moment.
           </Text>
         </View>
-      </LinearGradient>
+      </View>
     );
   }
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={{ flex: 1 }}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+      behavior="padding"
+      style={{ flex: 1, backgroundColor: colors.background }}
+      keyboardVerticalOffset={0}
     >
-      <LinearGradient colors={['#09090b', '#0d0d12']} style={{ flex: 1 }}>
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.iconWrap}>
-              <Ionicons name="person-add" size={32} color="#e879f9" />
-            </View>
-            <Text style={styles.title}>Create Account</Text>
-            <Text style={styles.subtitle}>
-              A secure crypto wallet will be automatically created for you.
-              No passwords, no seed phrases to memorize right now.
-            </Text>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingTop: Math.max(insets.top, 16) + 16, paddingBottom: Math.max(insets.bottom, 20) + 24 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <View style={[styles.iconWrap, { backgroundColor: colors.anchorDark }]}>
+            <Ionicons name="person-add" size={28} color={colors.accentLime} />
           </View>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Create Account</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+            A secure non-custodial wallet will be created locally on your device.
+          </Text>
+        </View>
 
-          {inviteToken && (
-            <View style={styles.infoBanner}>
-              <Ionicons name="mail-open" size={16} color="#e879f9" />
-              <Text style={styles.infoText}>
-                You were invited to ChainBudget. Use the same email address the invitation was sent to.
-              </Text>
-            </View>
-          )}
-
-          {/* Info Banner */}
-          <View style={styles.infoBanner}>
-            <Ionicons name="shield-checkmark" size={16} color="#34d399" />
-            <Text style={styles.infoText}>
-              Your private key is generated locally and stored securely on this device.
-              It is never shared with anyone.
-            </Text>
-          </View>
-
-          {/* Form */}
-          <View style={styles.form}>
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Full Name *</Text>
-              <TextInput
-                value={displayName}
-                onChangeText={setDisplayName}
-                placeholder="Juan dela Cruz"
-                placeholderTextColor="#555"
-                style={styles.input}
-                autoCapitalize="words"
-                returnKeyType="next"
-              />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Email Address *</Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                placeholder="juan@example.com"
-                placeholderTextColor="#555"
-                style={styles.input}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                returnKeyType="done"
-              />
-              <Text style={styles.hint}>
-                Used to link your account if your organization invited you by email.
-              </Text>
-            </View>
-
-            {/* RA 10173 Data Privacy Act Consent Checkbox */}
-            <TouchableOpacity
-              style={styles.consentRow}
-              onPress={() => setAgreePrivacy(!agreePrivacy)}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.checkbox, agreePrivacy && styles.checkboxChecked]}>
-                {agreePrivacy && <Ionicons name="checkmark" size={14} color="#fff" />}
-              </View>
-              <Text style={styles.consentText}>
-                I acknowledge the{' '}
-                <Text
-                  style={styles.consentLink}
-                  onPress={() => navigation.navigate('DataPrivacy')}
-                >
-                  Data Privacy Notice
-                </Text>{' '}
-                and understand my private keys are stored non-custodially on this device.
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Create button */}
-          <TouchableOpacity
+        {inviteToken && (
+          <View
             style={[
-              (isSubmitting || !displayName.trim() || !email.trim() || !agreePrivacy) && styles.createBtnDisabled,
+              styles.infoBanner,
+              { backgroundColor: colors.infoBg, borderColor: colors.infoBorder },
             ]}
-            onPress={handleRegister}
-            disabled={isSubmitting || !displayName.trim() || !email.trim() || !agreePrivacy}
-            activeOpacity={0.85}
           >
-            <LinearGradient
-              colors={['#4F46E5', '#7C3AED']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.createBtn}
-            >
-              <Ionicons name="cube" size={20} color="#fff" />
-              <Text style={styles.createBtnText}>{isSubmitting ? 'Creating Account...' : 'Create My Account'}</Text>
-            </LinearGradient>
-          </TouchableOpacity>
+            <Ionicons name="mail-open" size={16} color={colors.info} />
+            <Text style={[styles.infoText, { color: colors.textPrimary }]}>
+              You were invited to ChainBudget. Use the same email address the invitation was sent to.
+            </Text>
+          </View>
+        )}
 
+        {/* Security Anchor Banner */}
+        <View
+          style={[
+            styles.infoBanner,
+            { backgroundColor: colors.anchorDark, borderColor: 'rgba(158, 252, 101, 0.2)' },
+          ]}
+        >
+          <Ionicons name="shield-checkmark" size={16} color={colors.accentLime} />
+          <Text style={[styles.infoText, { color: 'rgba(255,255,255,0.85)' }]}>
+            Your private key is generated locally and stored securely on this device. It is never shared with anyone.
+          </Text>
+        </View>
+
+        {/* Form Card */}
+        <View
+          style={[
+            styles.form,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: 1,
+              borderRadius: 24,
+              padding: 18,
+            },
+          ]}
+        >
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>Full Name *</Text>
+            <TextInput
+              value={displayName}
+              onChangeText={setDisplayName}
+              placeholder="Juan dela Cruz"
+              placeholderTextColor={colors.inputPlaceholder}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBackground,
+                  borderColor: colors.inputBorder,
+                  color: colors.textPrimary,
+                },
+              ]}
+              autoCapitalize="words"
+              returnKeyType="next"
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={[styles.label, { color: colors.textSecondary }]}>Email Address *</Text>
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              placeholder="juan@example.com"
+              placeholderTextColor={colors.inputPlaceholder}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBackground,
+                  borderColor: colors.inputBorder,
+                  color: colors.textPrimary,
+                },
+              ]}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              returnKeyType="done"
+            />
+            <Text style={[styles.hint, { color: colors.textMuted }]}>
+              Used to link your account if your organization invited you by email.
+            </Text>
+          </View>
+
+          {/* RA 10173 Data Privacy Act Consent Checkbox */}
           <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={styles.backBtn}
+            style={styles.consentRow}
+            onPress={() => setAgreePrivacy(!agreePrivacy)}
+            activeOpacity={0.8}
           >
-            <Text style={styles.backBtnText}>← Back to login</Text>
+            <View
+              style={[
+                styles.checkbox,
+                {
+                  borderColor: agreePrivacy ? colors.primary : colors.borderStrong,
+                  backgroundColor: agreePrivacy ? colors.primary : 'transparent',
+                },
+              ]}
+            >
+              {agreePrivacy && <Ionicons name="checkmark" size={14} color={colors.textInverse} />}
+            </View>
+            <Text style={[styles.consentText, { color: colors.textSecondary }]}>
+              I acknowledge the{' '}
+              <Text
+                style={[styles.consentLink, { color: colors.textPrimary }]}
+                onPress={() => navigation.navigate('DataPrivacy')}
+              >
+                Data Privacy Notice
+              </Text>{' '}
+              and understand my private keys are stored non-custodially on this device.
+            </Text>
           </TouchableOpacity>
-        </ScrollView>
-      </LinearGradient>
+        </View>
+
+        {/* Create button */}
+        <TouchableOpacity
+          style={[
+            styles.createBtn,
+            { backgroundColor: isDark ? colors.accentLime : colors.anchorDark },
+            (isSubmitting || !displayName.trim() || !email.trim() || !agreePrivacy) && styles.createBtnDisabled,
+          ]}
+          onPress={handleRegister}
+          disabled={isSubmitting || !displayName.trim() || !email.trim() || !agreePrivacy}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="cube" size={20} color={isDark ? '#0b0b0c' : colors.accentLime} />
+          <Text style={[styles.createBtnText, { color: isDark ? '#0b0b0c' : colors.accentLime }]}>
+            {isSubmitting ? 'Creating Account...' : 'Create My Account'}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+          <Text style={[styles.backBtnText, { color: colors.textSecondary }]}>← Back to login</Text>
+        </TouchableOpacity>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
-
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, paddingHorizontal: 28, paddingTop: 60, paddingBottom: 40 },
+  scroll: { flexGrow: 1, paddingHorizontal: 24 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
-  header: { alignItems: 'center', marginBottom: 28 },
+  header: { alignItems: 'center', marginBottom: 24 },
   iconWrap: {
-    width: 68, height: 68, borderRadius: 20,
-    backgroundColor: 'rgba(232,121,249,0.1)',
-    borderWidth: 1, borderColor: 'rgba(232,121,249,0.25)',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 16,
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
   },
-  title: { fontSize: 26, fontWeight: '800', color: '#fff', marginBottom: 10, textAlign: 'center' },
-  subtitle: { fontSize: 14, color: 'rgba(255,255,255,0.5)', textAlign: 'center', lineHeight: 22 },
+  title: { fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginBottom: 8, textAlign: 'center' },
+  subtitle: { fontSize: 14, textAlign: 'center', lineHeight: 21 },
   infoBanner: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: 10,
-    backgroundColor: 'rgba(52,211,153,0.07)',
-    borderWidth: 1, borderColor: 'rgba(52,211,153,0.2)',
-    borderRadius: 14, padding: 14, marginBottom: 28,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 14,
+    marginBottom: 18,
   },
-  infoText: { flex: 1, fontSize: 13, color: 'rgba(52,211,153,0.9)', lineHeight: 20 },
-  form: { gap: 20, marginBottom: 28 },
+  infoText: { flex: 1, fontSize: 12.5, lineHeight: 19 },
+  form: { gap: 18, marginBottom: 24 },
   fieldGroup: { gap: 6 },
-  label: { color: 'rgba(255,255,255,0.6)', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1 },
+  label: { fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.8 },
   input: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14,
-    color: '#fff', fontSize: 16,
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    fontSize: 15,
   },
-  hint: { fontSize: 12, color: 'rgba(255,255,255,0.35)', marginTop: 4 },
+  hint: { fontSize: 11.5, marginTop: 2 },
   createBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 10, backgroundColor: '#a855f7', paddingVertical: 16,
-    borderRadius: 16, marginBottom: 16,
-    shadowColor: '#a855f7', shadowOpacity: 0.35, shadowRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingVertical: 16,
+    borderRadius: 999,
+    marginBottom: 14,
   },
   createBtnDisabled: { opacity: 0.4 },
-  createBtnText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  createBtnText: { fontWeight: '800', fontSize: 16 },
   backBtn: { alignItems: 'center', paddingVertical: 8 },
-  backBtnText: { color: 'rgba(255,255,255,0.4)', fontSize: 14 },
-  generatingCard: { alignItems: 'center', gap: 16 },
-  generatingTitle: { fontSize: 18, fontWeight: '700', color: '#fff', textAlign: 'center' },
-  generatingSubtitle: { fontSize: 14, color: 'rgba(255,255,255,0.5)', textAlign: 'center', lineHeight: 22 },
+  backBtnText: { fontSize: 14, fontWeight: '600' },
+  generatingCard: { alignItems: 'center', gap: 14 },
+  generatingTitle: { fontSize: 18, fontWeight: '800', textAlign: 'center' },
+  generatingSubtitle: { fontSize: 13.5, textAlign: 'center', lineHeight: 21 },
   consentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 4 },
   checkbox: {
-    width: 20, height: 20, borderRadius: 6,
-    borderWidth: 2, borderColor: 'rgba(255,255,255,0.3)',
-    alignItems: 'center', justifyContent: 'center', marginTop: 2,
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
   },
-  checkboxChecked: { backgroundColor: '#a855f7', borderColor: '#a855f7' },
-  consentText: { flex: 1, color: 'rgba(255,255,255,0.7)', fontSize: 12, lineHeight: 18 },
-  consentLink: { color: '#e879f9', fontWeight: '700', textDecorationLine: 'underline' },
+  consentText: { flex: 1, fontSize: 12, lineHeight: 18 },
+  consentLink: { fontWeight: '800', textDecorationLine: 'underline' },
 });
 

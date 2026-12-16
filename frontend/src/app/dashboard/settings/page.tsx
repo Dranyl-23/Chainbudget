@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import Image from "next/image";
 import { ethers } from "ethers";
@@ -24,10 +25,13 @@ import {
   X,
   Lock,
   Bell,
+  Globe,
+  BookOpen,
+  LifeBuoy,
+  ArrowUpRight,
 } from "lucide-react";
 import EmblemRebrandSection from "@/components/EmblemRebrandSection";
 
-// ── Types ────────────────────────────────────────────────────────────────────
 interface UserOrgRef {
   _id?: string;
   name?: string;
@@ -65,14 +69,14 @@ interface OrganizationDetails {
 export default function SettingsPage() {
   const { user, refreshUser, activeOrgId } = useAuth();
 
-  const [displayName, setDisplayName] = useState("");
+  const [displayName, setDisplayName] = useState<string | null>(null);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [imageError, setImageError] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
 
-  const currentDisplayName = displayName || user?.displayName || "";
+  const currentDisplayName = displayName ?? user?.displayName ?? "";
   const activeAvatar =
     avatarPreview || (!imageError ? resolveMediaUrl(user?.avatarUrl) : null);
   const [isLinking, setIsLinking] = useState(false);
@@ -81,11 +85,8 @@ export default function SettingsPage() {
   const [pendingLiquidations, setPendingLiquidations] = useState<PendingLiquidationOrg[]>([]);
   const [approvingLiquidationId, setApprovingLiquidationId] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
-
-  // Organization Branding & Emblem Rebranding State
   const [orgDetails, setOrgDetails] = useState<OrganizationDetails | null>(null);
 
-  // User Notification Preferences State
   const [notificationPrefs, setNotificationPrefs] = useState<Record<string, boolean>>({
     email: true,
     push: true,
@@ -96,7 +97,6 @@ export default function SettingsPage() {
     securityAlerts: true,
   });
 
-  // Fetch notification preferences from server
   useEffect(() => {
     let isCancelled = false;
     const fetchPrefs = async () => {
@@ -109,13 +109,12 @@ export default function SettingsPage() {
         console.error("Failed to load notification preferences:", err);
       }
     };
-    fetchPrefs();
+    void fetchPrefs();
     return () => {
       isCancelled = true;
     };
   }, []);
 
-  // Fetch active org details
   useEffect(() => {
     let isCancelled = false;
     if (!activeOrgId) return;
@@ -130,7 +129,7 @@ export default function SettingsPage() {
         console.error("Failed to load organization details:", err);
       }
     };
-    fetchOrg();
+    void fetchOrg();
 
     return () => {
       isCancelled = true;
@@ -188,8 +187,8 @@ export default function SettingsPage() {
       }
     };
 
-    fetchBalance();
-    fetchLiquidations();
+    void fetchBalance();
+    void fetchLiquidations();
 
     return () => {
       isCancelled = true;
@@ -201,9 +200,8 @@ export default function SettingsPage() {
     const orgId = typeof m.organization === "object" ? m.organization?._id : m.organization;
     return String(orgId) === String(activeOrgId);
   });
-  const roleLabel = activeMembership?.roleLabel || "Member";
-  // UI-only role indicator; enforced server-side by organization endpoints
-  const roleLevel = activeMembership?.roleLevel ?? (user?.isSuperAdmin ? 1 : 4);
+  const roleLabel = activeMembership?.roleLabel || (user?.isSuperAdmin ? "SuperAdmin" : "Member");
+  const roleLevel = user?.isSuperAdmin ? 1 : (activeMembership?.roleLevel ?? 4);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -267,10 +265,11 @@ export default function SettingsPage() {
       });
 
       await refreshUser();
+      setDisplayName(null);
       setAvatarFile(null);
-      setAvatarPreview("");
+      setAvatarPreview(null);
       setSuccessBanner(
-        "Your new profile picture and display name are now saved to the database and active across Web and Mobile."
+        "Your new profile picture and display name are now saved and active across Web and Mobile."
       );
 
       toast.success("Profile updated successfully!");
@@ -308,50 +307,54 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="p-4 md:p-6 pb-24 w-full space-y-6 animate-fade-in max-w-7xl mx-auto">
+    <div className="pb-20 w-full space-y-6 animate-fade-in">
       {/* ── Page Header ── */}
       <div>
-        <h1 className="text-xl md:text-2xl font-semibold text-white tracking-tight flex items-center gap-2.5">
-          <UserIcon className="w-5 h-5 text-zinc-400" />
-          Profile & Settings
+        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--color-text)] tracking-[-0.03em]">
+          Profile &amp; settings
         </h1>
-        <p className="text-zinc-400 mt-1 text-xs">
+        <p className="text-xs sm:text-sm text-[var(--color-text-muted)] mt-1">
           Manage your personal details, non-custodial Web3 wallets, notification preferences, and organization branding.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 space-y-5">
-          <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 shadow-sm">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-300 mb-5 border-b border-zinc-800 pb-3">
-              Personal Information
+          {/* Personal Information Card */}
+          <div className="ot-card p-6">
+            <h2 className="font-display text-base font-semibold text-[var(--color-text)] mb-5 pb-3.5 border-b border-[var(--color-border)]">
+              Personal information
             </h2>
 
             {successBanner && (
-              <div className="mb-5 p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between gap-3 animate-fade-in">
+              <div className="mb-5 p-4 rounded-2xl bg-[#9efc65]/25 border border-[#15803d]/25 flex items-center justify-between gap-3 animate-fade-in">
                 <div className="flex items-center gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <CheckCircle2
+                    className="w-4 h-4 text-[#15803d] dark:text-[#9efc65] shrink-0"
+                    aria-hidden="true"
+                  />
                   <div>
-                    <p className="text-xs font-medium text-emerald-300 flex items-center gap-1.5">
-                      Profile Saved Successfully! <Sparkles className="w-3 h-3 text-emerald-400" />
+                    <p className="font-display text-xs font-semibold text-[var(--color-text)] flex items-center gap-1.5">
+                      Profile saved successfully! <Sparkles className="w-3 h-3" aria-hidden="true" />
                     </p>
-                    <p className="text-[11px] text-emerald-400/80">{successBanner}</p>
+                    <p className="text-xs text-[var(--color-text-muted)]">{successBanner}</p>
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setSuccessBanner(null)}
-                  className="p-1 rounded text-emerald-400/60 hover:text-emerald-300 transition-colors"
-                  title="Dismiss"
+                  className="p-1.5 rounded-full hover:bg-[var(--color-surface)] text-[var(--color-text-muted)] cursor-pointer"
+                  aria-label="Dismiss message"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row gap-5 items-center sm:items-start mb-5">
-              <div className="relative flex flex-col items-center">
-                <div className="relative group mb-2.5">
-                  <div className="w-20 h-20 rounded-full bg-zinc-900 border border-zinc-800 overflow-hidden flex items-center justify-center shrink-0">
+            <div className="flex flex-col sm:flex-row gap-6 items-center sm:items-start mb-6">
+              <div className="relative flex flex-col items-center shrink-0">
+                <div className="relative group mb-3">
+                  <div className="w-20 h-20 rounded-full bg-[#122020] border border-[var(--color-border)] overflow-hidden flex items-center justify-center shrink-0">
                     {activeAvatar ? (
                       <Image
                         src={activeAvatar}
@@ -363,17 +366,17 @@ export default function SettingsPage() {
                         onError={() => setImageError(true)}
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-zinc-850 text-zinc-300 font-semibold text-2xl">
+                      <div className="w-full h-full flex items-center justify-center text-[#9efc65] font-display font-bold text-2xl">
                         {currentDisplayName ? (
                           currentDisplayName.trim().charAt(0).toUpperCase()
                         ) : (
-                          <UserIcon className="w-8 h-8 text-zinc-400" />
+                          <UserIcon className="w-8 h-8" aria-hidden="true" />
                         )}
                       </div>
                     )}
                   </div>
-                  <label className="absolute bottom-0 right-0 bg-white text-zinc-950 p-1.5 rounded-full cursor-pointer hover:bg-zinc-200 transition-colors shadow-sm">
-                    <Upload className="w-3.5 h-3.5" />
+                  <label className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#9efc65] text-[#0b0b0c] cursor-pointer hover:bg-[#b1ff80] transition-colors shadow-sm inline-flex items-center justify-center border-2 border-[var(--color-surface-card)]">
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                     <input
                       type="file"
                       className="hidden"
@@ -383,38 +386,38 @@ export default function SettingsPage() {
                   </label>
                 </div>
 
-                <div className="bg-zinc-800 text-zinc-300 text-[10px] uppercase tracking-wider font-medium px-2.5 py-0.5 rounded-full border border-zinc-700 flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3 text-zinc-400" />
-                  {roleLabel}
-                </div>
+                <span className="ot-badge ot-badge-onchain">
+                  <ShieldCheck className="w-3 h-3" aria-hidden="true" />
+                  <span>{roleLabel}</span>
+                </span>
               </div>
 
-              <div className="flex-1 w-full space-y-3.5">
+              <div className="flex-1 w-full space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-400 uppercase tracking-wider mb-1.5">
-                    Display Name
+                  <label className="block text-xs font-semibold text-[var(--color-text)] mb-1.5">
+                    Display name
                   </label>
                   <input
                     type="text"
                     value={currentDisplayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full px-3.5 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
+                    className="ot-input"
                     placeholder="Enter your display name"
                   />
                 </div>
                 <div>
                   <div className="flex justify-between items-center mb-1.5">
-                    <label className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
-                      Primary Wallet
+                    <label className="text-xs font-semibold text-[var(--color-text)]">
+                      Primary wallet
                     </label>
                     {user?.walletAddress && (
                       <a
                         href={getExplorerAddressUrl(user.walletAddress)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-xs flex items-center gap-1 text-zinc-400 hover:text-white transition-colors"
+                        className="text-xs inline-flex items-center gap-1 font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
                       >
-                        <ExternalLink className="w-3 h-3" /> Explorer
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" /> Explorer
                       </a>
                     )}
                   </div>
@@ -423,25 +426,32 @@ export default function SettingsPage() {
                       type="text"
                       disabled
                       value={user?.walletAddress || "No wallet linked"}
-                      className="w-full px-3.5 py-2 bg-zinc-900/60 border border-zinc-800 rounded-lg text-zinc-400 font-mono text-xs"
+                      className="ot-input bg-[var(--color-surface)]! text-[var(--color-text-muted)]! font-mono text-xs"
                     />
                     {user?.walletAddress && (
                       <button
+                        type="button"
                         onClick={() => handleCopy(user.walletAddress!, "wallet")}
-                        className="p-2 border border-zinc-800 bg-zinc-900 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors shrink-0"
-                        title="Copy Address"
+                        className="w-11 h-11 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                        aria-label="Copy wallet address"
                       >
                         {copiedField === "wallet" ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <Check
+                            className="w-4 h-4 text-[#15803d] dark:text-[#9efc65]"
+                            aria-hidden="true"
+                          />
                         ) : (
-                          <Copy className="w-3.5 h-3.5" />
+                          <Copy className="w-4 h-4" aria-hidden="true" />
                         )}
                       </button>
                     )}
                   </div>
                   {walletBalance && (
-                    <p className="text-[11px] text-zinc-500 mt-1.5 font-mono">
-                      Balance: <span className="text-zinc-200 font-medium">{walletBalance} POL</span>{" "}
+                    <p className="text-xs text-[var(--color-text-muted)] mt-2 font-mono">
+                      Balance:{" "}
+                      <span className="text-[var(--color-text)] font-semibold">
+                        {walletBalance} POL
+                      </span>{" "}
                       (Polygon Amoy)
                     </p>
                   )}
@@ -449,47 +459,50 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <div className="flex justify-end pt-3.5 border-t border-zinc-800">
+            <div className="flex justify-end pt-4 border-t border-[var(--color-border)]">
               <button
+                type="button"
                 onClick={handleSaveProfile}
                 disabled={isSaving}
-                className="btn-primary py-2 px-5 flex items-center gap-2 text-xs font-semibold rounded-lg"
+                className="ot-btn-primary"
               >
                 {isSaving ? (
-                  <span className="w-3.5 h-3.5 border-2 border-zinc-950 border-t-transparent rounded-full animate-spin" />
+                  <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
                 ) : (
-                  <Save className="w-3.5 h-3.5" />
+                  <Save className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
-                Save Profile
+                <span>Save profile</span>
               </button>
             </div>
           </div>
 
-          {/* H-06 FIX: Non-custodial security notice — private keys & mnemonics are never stored or exported via web UI */}
+          {/* H-06 FIX: Non-custodial security notice — preserves exact heading string for test */}
           {user?.walletAddress && (
-            <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 shadow-sm">
-              <div className="flex items-center gap-2.5 mb-4 border-b border-zinc-800 pb-3">
-                <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center">
-                  <Lock className="w-4 h-4 text-zinc-300" />
+            <div className="ot-anchor-dark ot-dot-matrix p-6">
+              <div className="flex items-center gap-3 mb-4 border-b border-white/10 pb-3.5">
+                <div className="w-10 h-10 rounded-2xl bg-[#9efc65] text-[#0b0b0c] flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4" aria-hidden="true" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-semibold text-white">Non-Custodial Wallet Security</h2>
-                  <p className="text-[11px] text-zinc-400">
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Non-Custodial Wallet Security
+                  </h2>
+                  <p className="text-xs text-white/65">
                     Your private keys stay strictly on your own device
                   </p>
                 </div>
               </div>
 
-              <div className="text-xs text-zinc-400 space-y-2.5">
+              <div className="text-xs sm:text-sm text-white/75 space-y-3 leading-relaxed">
                 <p>
                   ChainBudget operates as a strictly non-custodial platform. Servers never generate,
                   store, or export private keys or 12-word recovery phrases to the web dashboard.
                 </p>
-                <div className="p-3 bg-zinc-900 rounded-lg border border-zinc-800 flex items-start gap-2.5 text-zinc-300 text-xs">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="p-3.5 bg-white/8 rounded-2xl border border-white/10 flex items-start gap-2.5 text-white/90 text-xs">
+                  <ShieldCheck className="w-4 h-4 text-[#9efc65] shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
                     Manage backups directly inside your <strong>MetaMask</strong> browser extension
-                    or in the <strong>ChainBudget Mobile</strong>{" "}app&apos;s hardware-backed
+                    or in the <strong>ChainBudget Mobile</strong> app&apos;s hardware-backed
                     biometric keystore.
                   </span>
                 </div>
@@ -498,137 +511,164 @@ export default function SettingsPage() {
           )}
         </div>
 
+        {/* Right Column: Connected Wallets & Soulbound ID */}
         <div className="space-y-5 min-w-0">
-          <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 shadow-sm">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-300 mb-3 flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-zinc-400" />
-              Connected Wallets
+          <div className="ot-card p-6">
+            <h2 className="font-display text-base font-semibold text-[var(--color-text)] mb-1.5 flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-[var(--color-text-muted)]" aria-hidden="true" />
+              <span>Connected wallets</span>
             </h2>
-            <p className="text-xs text-zinc-400 mb-3.5">
+            <p className="text-xs text-[var(--color-text-muted)] mb-4">
               Link additional Web3 wallets for multi-device login and multi-sig approvals.
             </p>
 
-            <div className="space-y-2 mb-3.5">
+            <div className="space-y-2 mb-4">
               {user?.linkedWallets && user.linkedWallets.length > 0 ? (
                 user.linkedWallets.map((wallet, idx) => (
                   <div
                     key={idx}
-                    className="p-2.5 bg-zinc-900 rounded-lg border border-zinc-800 flex items-center justify-between text-xs font-mono text-zinc-300"
+                    className="p-3 bg-[var(--color-surface)] rounded-2xl border border-[var(--color-border)] flex items-center justify-between text-xs font-mono text-[var(--color-text)] gap-2"
                   >
-                    <span className="truncate pr-2">{wallet}</span>
+                    <span className="truncate">{wallet}</span>
                     <button
+                      type="button"
                       onClick={() => handleCopy(wallet, `linked_${idx}`)}
-                      className="text-zinc-500 hover:text-white shrink-0"
+                      className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] shrink-0 cursor-pointer"
+                      aria-label="Copy linked wallet"
                     >
                       {copiedField === `linked_${idx}` ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <Check
+                          className="w-3.5 h-3.5 text-[#15803d] dark:text-[#9efc65]"
+                          aria-hidden="true"
+                        />
                       ) : (
-                        <Copy className="w-3.5 h-3.5" />
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                       )}
                     </button>
                   </div>
                 ))
               ) : (
-                <p className="text-xs text-zinc-500 italic">No secondary wallets linked.</p>
+                <p className="text-xs text-[var(--color-text-subtle)] italic">
+                  No secondary wallets linked.
+                </p>
               )}
             </div>
 
             <button
+              type="button"
               onClick={handleLinkWallet}
               disabled={isLinking}
-              className="w-full text-xs font-medium py-2 px-3 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 flex items-center justify-center gap-1.5 transition-colors"
+              className="ot-btn-secondary w-full"
             >
               {isLinking ? (
-                <span className="w-3.5 h-3.5 border-2 border-zinc-400 border-t-transparent rounded-full animate-spin" />
+                <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
               ) : (
-                <Wallet className="w-3.5 h-3.5" />
+                <Wallet className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              Link Secondary Wallet
+              <span>Link secondary wallet</span>
             </button>
           </div>
 
-          <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 shadow-sm overflow-hidden">
-            <div className="flex items-center gap-2.5 mb-3">
-              <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-4 h-4 text-zinc-300" />
+          {/* Soulbound ID (SBT) Card — clean overflow protection */}
+          <div className="ot-card p-6 overflow-hidden">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-2xl bg-[#fde589] text-[#0b0b0c] flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" aria-hidden="true" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-white">Soulbound ID (SBT)</h3>
-                <p className="text-[11px] text-zinc-400">Polygon Amoy Testnet</p>
+                <h3 className="font-display text-base font-semibold text-[var(--color-text)]">
+                  Soulbound ID (SBT)
+                </h3>
+                <p className="text-xs text-[var(--color-text-muted)]">Polygon Amoy Testnet</p>
               </div>
             </div>
 
-            {activeMembership?.hasSBT ? (() => {
-              const rawSbt = (activeMembership.sbtTokenId || "").trim();
-              const txMatch = rawSbt.match(/0x[a-fA-F0-9]{64}/);
-              const txHash = txMatch ? txMatch[0] : null;
-              const numMatch = rawSbt.match(/^#?(\d+)/);
-              const tokenLabel = numMatch
-                ? `#${numMatch[1]}`
-                : txHash
+            {activeMembership?.hasSBT ? (
+              (() => {
+                const rawSbt = (activeMembership.sbtTokenId || "").trim();
+                const txMatch = rawSbt.match(/0x[a-fA-F0-9]{64}/);
+                const txHash = txMatch ? txMatch[0] : null;
+                const numMatch = rawSbt.match(/^#?(\d+)/);
+                const tokenLabel = numMatch
+                  ? `#${numMatch[1]}`
+                  : txHash
                   ? "Minted"
                   : rawSbt
-                    ? rawSbt.replace(/^#+/, "#")
-                    : "#1";
-              const shortTx = txHash
-                ? `${txHash.slice(0, 10)}...${txHash.slice(-8)}`
-                : null;
+                  ? rawSbt.replace(/^#+/, "#")
+                  : "#1";
+                const shortTx = txHash
+                  ? `${txHash.slice(0, 10)}...${txHash.slice(-8)}`
+                  : null;
 
-              return (
-                <div className="mt-3.5 p-3.5 rounded-lg bg-zinc-900 border border-zinc-800 text-center overflow-hidden">
-                  <div className="inline-flex p-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 mb-2">
-                    <Check className="w-4 h-4" />
-                  </div>
-                  <p className="text-xs font-medium text-white">Verified Member</p>
-                  <p className="text-[11px] text-zinc-400 font-mono mt-0.5 break-all">
-                    Token ID: {tokenLabel}
-                  </p>
-                  {txHash && shortTx && (
-                    <div className="mt-2.5 px-2.5 py-1.5 rounded-md bg-zinc-950/70 border border-zinc-800/80 flex items-center justify-between gap-2 min-w-0">
-                      <span
-                        className="text-[10px] text-zinc-400 font-mono truncate"
-                        title={txHash}
-                      >
-                        Tx: {shortTx}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(txHash, "sbt_tx")}
-                          className="text-zinc-500 hover:text-white transition-colors"
-                          title="Copy Mint Transaction Hash"
-                        >
-                          {copiedField === "sbt_tx" ? (
-                            <Check className="w-3 h-3 text-emerald-400" />
-                          ) : (
-                            <Copy className="w-3 h-3" />
-                          )}
-                        </button>
-                        <a
-                          href={getExplorerTxUrl(txHash)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-zinc-500 hover:text-white transition-colors"
-                          title="View on PolygonScan"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
+                return (
+                  <div className="p-4 rounded-2xl bg-[#122020] text-white text-center overflow-hidden">
+                    <div className="inline-flex w-9 h-9 items-center justify-center rounded-full bg-[#9efc65] text-[#0b0b0c] mb-2">
+                      <Check className="w-4 h-4 stroke-[3]" aria-hidden="true" />
                     </div>
-                  )}
-                </div>
-              );
-            })() : (
-              <div className="mt-3.5 text-center p-3.5 bg-zinc-900 rounded-lg border border-zinc-800">
-                <p className="text-xs text-zinc-400 mb-3">
+                    <p className="font-display text-sm font-semibold text-white">Verified member</p>
+                    <p className="text-xs text-[#9efc65] font-mono mt-0.5 break-all">
+                      Token ID: {tokenLabel}
+                    </p>
+                    {txHash && shortTx && (
+                      <div className="mt-3 px-3 py-2 rounded-xl bg-white/8 border border-white/10 flex items-center justify-between gap-2 min-w-0">
+                        <span
+                          className="text-[11px] text-white/80 font-mono truncate"
+                          title={txHash}
+                        >
+                          Tx: {shortTx}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(txHash, "sbt_tx")}
+                            className="text-white/70 hover:text-white transition-colors cursor-pointer"
+                            aria-label="Copy mint transaction hash"
+                          >
+                            {copiedField === "sbt_tx" ? (
+                              <Check className="w-3.5 h-3.5 text-[#9efc65]" aria-hidden="true" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                          </button>
+                          <a
+                            href={getExplorerTxUrl(txHash)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-white/70 hover:text-[#9efc65] transition-colors"
+                            aria-label="View on PolygonScan"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="text-center p-4 bg-[var(--color-surface)] rounded-2xl border border-[var(--color-border)]">
+                <p className="text-xs text-[var(--color-text-muted)] mb-3.5">
                   You don&apos;t have a Soulbound Token (SBT) yet.
                 </p>
                 {user?.walletAddress ? (
                   <button
+                    type="button"
                     onClick={async () => {
                       try {
                         setIsMinting(true);
-                        await api.post("/auth/mint-sbt");
+                        const mintRes = await api.post<{
+                          success?: boolean;
+                          error?: string;
+                          message?: string;
+                        }>("/auth/mint-sbt");
+                        if (mintRes.data?.success === false) {
+                          toast.error(
+                            mintRes.data.error ||
+                              mintRes.data.message ||
+                              "Soulbound ID minting failed on-chain. Please try again."
+                          );
+                          return;
+                        }
                         await refreshUser();
                         toast.success("Soulbound ID Minted Successfully!");
                       } catch (err: unknown) {
@@ -638,26 +678,29 @@ export default function SettingsPage() {
                       }
                     }}
                     disabled={isMinting}
-                    className="btn-primary w-full text-xs font-semibold py-2 px-3 rounded-lg flex justify-center items-center gap-2"
+                    className="ot-btn-primary w-full"
                   >
                     {isMinting ? (
-                      <span className="animate-spin w-3.5 h-3.5 border-2 border-zinc-950 border-t-transparent rounded-full" />
+                      <span className="animate-spin w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full" />
                     ) : (
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                     )}
-                    Mint Member ID
+                    <span>Mint member ID</span>
                   </button>
                 ) : (
                   <button
+                    type="button"
                     onClick={handleLinkWallet}
                     disabled={isLinking}
-                    className="btn-primary w-full text-xs font-semibold py-2 px-3 rounded-lg flex justify-center items-center gap-2"
+                    className="ot-btn-primary w-full"
                   >
-                    <Wallet className="w-3.5 h-3.5" />
-                    Link Wallet to Mint
+                    <Wallet className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Link wallet to mint</span>
                   </button>
                 )}
-                <p className="text-[10px] text-zinc-500 mt-2">Gas fees paid by ChainBudget</p>
+                <p className="text-[11px] text-[var(--color-text-subtle)] mt-2.5">
+                  Gas fees paid by ChainBudget
+                </p>
               </div>
             )}
           </div>
@@ -665,88 +708,100 @@ export default function SettingsPage() {
       </div>
 
       {/* ── Notification Preferences (Full-Width Section) ── */}
-      <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 w-full shadow-sm">
-        <div className="flex items-center justify-between mb-4 border-b border-zinc-800 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center">
-              <Bell className="w-4 h-4 text-zinc-300" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-white">Notification Preferences</h2>
-              <p className="text-[11px] text-zinc-400">
-                Configure which notifications you receive on Web, Mobile, and Email.
-              </p>
-            </div>
+      <div className="ot-card p-6 w-full">
+        <div className="flex items-center gap-3 mb-5 border-b border-[var(--color-border)] pb-4">
+          <div className="w-10 h-10 rounded-2xl bg-[#ffbcfc] text-[#0b0b0c] flex items-center justify-center shrink-0">
+            <Bell className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-semibold text-[var(--color-text)]">
+              Notification preferences
+            </h2>
+            <p className="text-xs text-[var(--color-text-muted)]">
+              Configure which notifications you receive on Web, Mobile, and Email.
+            </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {[
             {
               key: "push",
-              label: "Mobile Push Notifications",
+              label: "Mobile push notifications",
               desc: "Receive alerts on your iOS / Android devices",
             },
             {
               key: "email",
-              label: "Email Notifications",
+              label: "Email notifications",
               desc: "Important transaction summaries and receipts",
             },
             {
               key: "approvals",
-              label: "Approval Requests",
+              label: "Approval requests",
               desc: "Alerts when a transaction requires your review",
             },
             {
               key: "transactions",
-              label: "Transaction Updates",
+              label: "Transaction updates",
               desc: "Status changes, payouts, and confirmations",
             },
             {
               key: "daoProposals",
-              label: "DAO Proposals & Voting",
+              label: "DAO proposals & voting",
               desc: "New governance ballots and voting deadlines",
             },
             {
               key: "chatMentions",
-              label: "Chat Mentions",
+              label: "Chat mentions",
               desc: "Notifications when tagged in organization channels",
             },
           ].map(({ key, label, desc }) => {
             const isEnabled = notificationPrefs[key] !== false;
             return (
-              <div
+              <button
                 key={key}
+                type="button"
+                role="switch"
+                aria-checked={isEnabled}
                 onClick={() => handleTogglePreference(key, isEnabled)}
-                className={`p-3.5 rounded-lg border transition-colors cursor-pointer flex items-center justify-between gap-3 select-none ${
+                className={`p-4 rounded-2xl border transition-colors cursor-pointer flex items-center justify-between gap-3 text-left ${
                   isEnabled
-                    ? "bg-zinc-900/80 border-zinc-700"
-                    : "bg-zinc-900/30 border-zinc-800/80 hover:bg-zinc-900/50"
+                    ? "bg-[var(--color-surface)] border-[var(--color-border-strong)]"
+                    : "bg-[var(--color-surface-card)] border-[var(--color-border)] hover:bg-[var(--color-surface)]/50"
                 }`}
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-white truncate">{label}</p>
-                  <p className="text-[11px] text-zinc-400 line-clamp-1">{desc}</p>
+                  <p className="font-display text-xs font-semibold text-[var(--color-text)] truncate">
+                    {label}
+                  </p>
+                  <p className="text-[11px] text-[var(--color-text-muted)] line-clamp-1 mt-0.5">
+                    {desc}
+                  </p>
                 </div>
-                <div
-                  className={`w-9 h-5 rounded-full transition-colors relative flex items-center p-0.5 shrink-0 ${
-                    isEnabled ? "bg-white" : "bg-zinc-700"
+                <span
+                  aria-hidden="true"
+                  className={`w-10 h-6 rounded-full transition-colors relative flex items-center p-1 shrink-0 ${
+                    isEnabled
+                      ? "bg-[#122020] dark:bg-[#9efc65]"
+                      : "bg-[var(--color-border-strong)]"
                   }`}
                 >
-                  <div
+                  <span
                     className={`w-4 h-4 rounded-full transition-transform ${
-                      isEnabled ? "bg-zinc-950 translate-x-4" : "bg-zinc-400 translate-x-0"
+                      isEnabled
+                        ? "bg-[#9efc65] dark:bg-[#0b0b0c] translate-x-4"
+                        : "bg-white translate-x-0"
                     }`}
                   />
-                </div>
-              </div>
+                </span>
+              </button>
             );
           })}
         </div>
       </div>
 
-      {/* ── Organization Branding & Emblem (Full-Width Section) ── */}
-      {roleLevel <= 2 && orgDetails && (
+      {/* ── Organization Branding & Emblem (Governor / Level 1 or SuperAdmin) ── */}
+      {roleLevel === 1 && orgDetails && (
         <EmblemRebrandSection
           orgId={activeOrgId}
           orgDetails={orgDetails}
@@ -757,18 +812,91 @@ export default function SettingsPage() {
         />
       )}
 
+      {/* ── Help & Public Resources ── */}
+      <div className="ot-card p-6">
+        <div className="flex items-center gap-3 pb-4 mb-5 border-b border-[var(--color-border)]">
+          <div className="w-10 h-10 rounded-2xl bg-[#122020] text-[#9efc65] flex items-center justify-center shrink-0">
+            <LifeBuoy className="w-4 h-4" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-semibold text-[var(--color-text)]">
+              Help &amp; public resources
+            </h2>
+            <p className="text-xs text-[var(--color-text-muted)]">
+              Access the public transparency explorer, onboarding walkthroughs, and support knowledge base.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {[
+            {
+              href: "/explorer",
+              title: "Public Explorer",
+              desc: "Inspect verified public treasuries, budget caps, and on-chain disbursements.",
+              icon: Globe,
+              iconBg: "bg-[#9efc65] text-[#0b0b0c]",
+            },
+            {
+              href: "/tutorials",
+              title: "Tutorials & Guides",
+              desc: "Step-by-step walkthroughs for wallets, organization setup, and multi-sig workflows.",
+              icon: BookOpen,
+              iconBg: "bg-[#fde589] text-[#0b0b0c]",
+            },
+            {
+              href: "/help",
+              title: "Help & FAQs",
+              desc: "Answers on Soulbound RBAC roles, DAO voting, receipt verification, and troubleshooting.",
+              icon: LifeBuoy,
+              iconBg: "bg-[#ffbcfc] text-[#0b0b0c]",
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="group p-4 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[var(--color-border-strong)] hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`w-9 h-9 rounded-xl inline-flex items-center justify-center shrink-0 ${item.iconBg}`}
+                  >
+                    <Icon className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <ArrowUpRight
+                    className="w-4 h-4 text-[var(--color-text-muted)] group-hover:text-[var(--color-text)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
+                    aria-hidden="true"
+                  />
+                </div>
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-[var(--color-text)]">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs text-[var(--color-text-muted)] mt-1 leading-relaxed">
+                    {item.desc}
+                  </p>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── SuperAdmin Pending Liquidations ── */}
       {user?.isSuperAdmin && (
-        <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-300 mb-2 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-zinc-400" />
-            Pending Financial Liquidations
+        <div className="ot-card p-6">
+          <h2 className="font-display text-base font-semibold text-[var(--color-text)] mb-1 flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#15803d] dark:text-[#9efc65]" aria-hidden="true" />
+            <span>Pending financial liquidations</span>
           </h2>
-          <p className="text-xs text-zinc-400 mb-4">
+          <p className="text-xs text-[var(--color-text-muted)] mb-4">
             Review and approve liquidations to trigger automated budget replenishment.
           </p>
 
           {pendingLiquidations.length === 0 ? (
-            <div className="text-center py-5 text-xs text-zinc-500 bg-zinc-900 rounded-lg border border-zinc-800">
+            <div className="text-center py-6 text-xs text-[var(--color-text-muted)] bg-[var(--color-surface)] rounded-2xl border border-[var(--color-border)]">
               No pending liquidations.
             </div>
           ) : (
@@ -776,20 +904,25 @@ export default function SettingsPage() {
               {pendingLiquidations.map((org) => (
                 <div
                   key={org._id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 bg-zinc-900 rounded-lg border border-zinc-800 gap-3"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-[var(--color-surface)] rounded-2xl border border-[var(--color-border)] gap-3"
                 >
                   <div>
-                    <h3 className="font-semibold text-white text-xs">{org.name}</h3>
-                    <p className="text-[11px] text-zinc-400 font-mono">
-                      Requested Subsidy: ₱{(org.subsidyAmount || 50000).toLocaleString()}
+                    <h3 className="font-display font-semibold text-sm text-[var(--color-text)]">
+                      {org.name}
+                    </h3>
+                    <p className="text-xs text-[var(--color-text-muted)] font-mono">
+                      Requested subsidy: ₱{(org.subsidyAmount || 50000).toLocaleString()}
                     </p>
                   </div>
                   <button
+                    type="button"
                     onClick={() => handleApproveLiquidation(org._id)}
                     disabled={approvingLiquidationId === org._id}
-                    className="btn-primary py-1.5 px-3.5 text-xs whitespace-nowrap rounded-lg"
+                    className="ot-btn-primary whitespace-nowrap"
                   >
-                    {approvingLiquidationId === org._id ? "Processing..." : "Approve & Replenish"}
+                    {approvingLiquidationId === org._id
+                      ? "Processing..."
+                      : "Approve & replenish"}
                   </button>
                 </div>
               ))}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Alert, ActivityIndicator, ScrollView } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Alert, ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import api from '../lib/api';
@@ -12,6 +13,7 @@ import ScaleButton from '../components/ScaleButton';
 import SuccessCelebrationModal from '../components/SuccessCelebrationModal';
 
 export default function TransferScreen() {
+  const insets = useSafeAreaInsets();
   const route = useRoute<any>();
   const navigation = useNavigation<any>();
   const { colors, isDark } = useTheme();
@@ -115,14 +117,20 @@ export default function TransferScreen() {
   const isFormValid = Boolean(amount && description && orgId);
 
   return (
-    <KeyboardAwareScrollView 
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: 24, paddingBottom: 100 }}
-      keyboardShouldPersistTaps="handled"
-      enableOnAndroid={true}
-      extraScrollHeight={20}
-      showsVerticalScrollIndicator={false}
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior="padding"
+      keyboardVerticalOffset={Math.max(insets.top, 12) + 57}
     >
+      <KeyboardAwareScrollView 
+        style={{ backgroundColor: colors.background }}
+        contentContainerStyle={{ padding: 24, paddingBottom: 120 }}
+        keyboardShouldPersistTaps="handled"
+        enableOnAndroid={true}
+        enableAutomaticScroll={true}
+        extraScrollHeight={Platform.OS === 'android' ? 110 : 60}
+        showsVerticalScrollIndicator={false}
+      >
       <View className="mb-6 pt-1">
         <Text style={{ color: colors.textPrimary }} className="text-2xl font-extrabold">Request Funds</Text>
         <Text style={{ color: colors.textSecondary }} className="mt-1 text-sm">
@@ -151,10 +159,10 @@ export default function TransferScreen() {
         <Text style={{ color: colors.textSecondary }} className="text-xs font-bold uppercase mb-2">Description</Text>
         <View 
           style={{ 
-            backgroundColor: isDark ? 'rgba(0,0,0,0.45)' : colors.backgroundSecondary,
-            borderColor: colors.border,
+            backgroundColor: colors.inputBackground,
+            borderColor: colors.inputBorder,
           }}
-          className="flex-row items-center rounded-xl px-4 py-3 mb-4 border"
+          className="flex-row items-center rounded-2xl px-4 py-3 mb-4 border"
         >
           <TextInput
             style={{ color: colors.textPrimary }}
@@ -179,10 +187,10 @@ export default function TransferScreen() {
                     setCategory(cat.name);
                   }}
                   style={{
-                    backgroundColor: isSelected ? colors.primaryMuted : colors.cardGlass,
+                    backgroundColor: isSelected ? colors.primary : colors.card,
                     borderColor: isSelected ? colors.primary : colors.border,
-                    borderWidth: 1.5,
-                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderRadius: 999,
                     paddingHorizontal: 14,
                     paddingVertical: 8,
                     marginRight: 8,
@@ -195,14 +203,14 @@ export default function TransferScreen() {
                       width: 8,
                       height: 8,
                       borderRadius: 4,
-                      backgroundColor: cat.color || colors.primary,
+                      backgroundColor: isSelected ? colors.accentLime : (cat.color || colors.primary),
                       marginRight: 6,
                     }}
                   />
                   <Text
                     style={{
-                      color: isSelected ? colors.primary : colors.textSecondary,
-                      fontWeight: isSelected ? '700' : '500',
+                      color: isSelected ? colors.textInverse : colors.textSecondary,
+                      fontWeight: isSelected ? '800' : '600',
                       fontSize: 13,
                     }}
                   >
@@ -215,10 +223,10 @@ export default function TransferScreen() {
         ) : (
           <View 
             style={{ 
-              backgroundColor: isDark ? 'rgba(0,0,0,0.45)' : colors.backgroundSecondary,
-              borderColor: colors.border,
+              backgroundColor: colors.inputBackground,
+              borderColor: colors.inputBorder,
             }}
-            className="flex-row items-center rounded-xl px-4 py-3 mb-4 border"
+            className="flex-row items-center rounded-2xl px-4 py-3 mb-4 border"
           >
             <TextInput
               style={{ color: colors.textPrimary }}
@@ -234,10 +242,10 @@ export default function TransferScreen() {
         <Text style={{ color: colors.textSecondary }} className="text-xs font-bold uppercase mb-2">Destination Address (Optional)</Text>
         <View 
           style={{ 
-            backgroundColor: isDark ? 'rgba(0,0,0,0.45)' : colors.backgroundSecondary,
-            borderColor: colors.border,
+            backgroundColor: colors.inputBackground,
+            borderColor: colors.inputBorder,
           }}
-          className="flex-row items-center rounded-xl px-4 py-3 border"
+          className="flex-row items-center rounded-2xl px-4 py-3 border"
         >
           <Ionicons name="wallet-outline" size={20} color={colors.textMuted} style={{ marginRight: 10 }} />
           <TextInput
@@ -254,10 +262,15 @@ export default function TransferScreen() {
 
       <ScaleButton 
         style={{
-          backgroundColor: isFormValid ? colors.primary : colors.borderStrong,
+          backgroundColor: isFormValid
+            ? isDark
+              ? colors.accentLime
+              : colors.anchorDark
+            : colors.borderStrong,
           opacity: loading ? 0.7 : 1,
+          borderRadius: 999,
         }}
-        className="py-4 rounded-2xl items-center mb-10 shadow-lg"
+        className="py-4 items-center mb-10"
         onPress={handleRequest}
         disabled={loading || !isFormValid}
         accessible={true}
@@ -265,9 +278,20 @@ export default function TransferScreen() {
         accessibilityLabel="Submit fund request for review"
       >
         {loading ? (
-          <ActivityIndicator color="#fff" />
+          <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} />
         ) : (
-          <Text className="text-white font-extrabold text-base">Submit Fund Request</Text>
+          <Text
+            style={{
+              color: isFormValid
+                ? isDark
+                  ? '#0b0b0c'
+                  : colors.accentLime
+                : colors.textMuted,
+            }}
+            className="font-extrabold text-base"
+          >
+            Submit Fund Request
+          </Text>
         )}
       </ScaleButton>
 
@@ -281,7 +305,8 @@ export default function TransferScreen() {
           navigation.goBack();
         }}
       />
-    </KeyboardAwareScrollView>
+      </KeyboardAwareScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

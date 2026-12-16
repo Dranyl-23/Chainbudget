@@ -341,8 +341,9 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
         }
         await txn.save({ session });
 
-        // M-12: Gather signatures inside the DB transaction, but DO NOT broadcast until AFTER commit
-        if (isValidNonZeroAddress(org.contractAddress) && !txn.executed) {
+        // M-12 & C-03: Gather signatures inside the DB transaction, but DO NOT broadcast until AFTER commit.
+        // Strictly disburse via ChainBudgetTreasury ONLY for non-escrow expense payouts (never income deposits).
+        if (txn.type === "expense" && !txn.isEscrow && isValidNonZeroAddress(org.contractAddress) && !txn.executed) {
           const approvalsList = await Approval.find({
             transaction: txn._id,
             action: "approved",
@@ -529,13 +530,20 @@ router.get("/:txId", authenticate, async (req, res) => {
       return res.status(404).json({ error: "Transaction not found" });
     }
 
-    // B-7 FIX: User must be an active member of the transaction's organization or SuperAdmin
+    // B-7 & P1-12 FIX: User must be an active member of the transaction's organization or SuperAdmin
+    // and respect role visibility rules (Level 3/4 cannot inspect pending/rejected drafts of others).
     const roleLevel = req.user.getRoleInOrg(txn.organization);
     if (!req.user.isSuperAdmin && roleLevel === null) {
       return res.status(403).json({ error: "Access denied. You are not a member of this organization." });
     }
+    const isSubmitter = txn.submittedBy && txn.submittedBy.toString() === req.user._id.toString();
+    if (!req.user.isSuperAdmin && roleLevel >= 3 && txn.status !== "approved" && !(roleLevel === 3 && isSubmitter)) {
+      return res.status(403).json({ error: "Access denied. Only officers can inspect pending or rejected approval records." });
+    }
 
+    const selectFields = (!req.user.isSuperAdmin && roleLevel >= 3) ? "-digitalSignature" : "";
     const approvals = await Approval.find({ transaction: req.params.txId })
+      .select(selectFields)
       .populate("approver", "walletAddress displayName");
     res.json(approvals);
   } catch (err) {

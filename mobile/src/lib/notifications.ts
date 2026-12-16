@@ -67,21 +67,21 @@ export async function setupAndroidNotificationChannel() {
         name: 'General Alerts',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#a21caf',
+        lightColor: '#9efc65',
       });
 
       await Notifications.setNotificationChannelAsync('chainbudget-default', {
         name: 'ChainBudget Alerts',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#a21caf', // ChainBudget fuchsia accent
+        lightColor: '#9efc65', // Overtake electric lime accent
       });
 
       await Notifications.setNotificationChannelAsync('chainbudget-approvals', {
         name: 'Approval Requests',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 500, 200, 500],
-        lightColor: '#22c55e',
+        lightColor: '#9efc65',
         description: 'High-priority notifications for pending transaction approvals',
       });
 
@@ -89,7 +89,7 @@ export async function setupAndroidNotificationChannel() {
         name: 'DAO Governance & Voting',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 400, 200, 400],
-        lightColor: '#8b5cf6',
+        lightColor: '#ffbcfc', // Overtake candy pink accent
         description: 'Alerts for new DAO proposals and voting rounds',
       });
 
@@ -97,7 +97,7 @@ export async function setupAndroidNotificationChannel() {
         name: 'Organization Chat Messages',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 150, 250],
-        lightColor: '#38bdf8', // Sky/Cyan accent
+        lightColor: '#fde589', // Overtake butter yellow accent
         description: 'Real-time organization chat messages and mentions',
       });
     } catch (err) {

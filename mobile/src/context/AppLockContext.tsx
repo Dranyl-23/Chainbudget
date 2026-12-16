@@ -94,11 +94,15 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
 
   const backgroundTimeRef = useRef<number | null>(null);
   const appStateRef = useRef<AppStateStatus>((AppState.currentState as AppStateStatus) || 'active');
+  const hasLockedForSessionRef = useRef<string | null>(null);
+  const userId = user?.id ?? null;
 
-  // Load user preferences on mount and when user session changes
+  // Load user preferences only when the signed-in user ID changes (C-13: prevents lock on every profile refresh)
   useEffect(() => {
+    let cancelled = false;
     async function loadSettings() {
-      if (!user) {
+      if (!userId) {
+        hasLockedForSessionRef.current = null;
         setIsLocked(false);
         setIsAppLockEnabledState(false);
         setHasPinSet(false);
@@ -145,6 +149,8 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
           await AsyncStorage.removeItem(LOCK_TIMEOUT_KEY).catch(() => {});
         }
 
+        if (cancelled) return;
+
         const hasPin = Boolean(savedPin);
         // Fail closed: if a PIN is set in SecureStore, App Lock stays enabled unless explicitly disabled in SecureStore
         const lockEnabled = hasPin && resolvedEnabled !== 'false';
@@ -158,8 +164,9 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
         setLockTimeoutState(timeout);
         setMaskBalanceState(mask);
 
-        // If lock is enabled, lock on initial app launch
-        if (lockEnabled) {
+        // Lock ONCE on initial session load, never on subsequent profile/org refreshes
+        if (lockEnabled && hasLockedForSessionRef.current !== userId) {
+          hasLockedForSessionRef.current = userId;
           setIsLocked(true);
         }
       } catch (err) {
@@ -168,7 +175,10 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
     }
 
     loadSettings();
-  }, [user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   // Monitor AppState to trigger lock on background -> active transition
   useEffect(() => {

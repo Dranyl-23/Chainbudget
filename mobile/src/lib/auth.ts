@@ -94,7 +94,9 @@ export async function loginWithWallet(walletAddress: string): Promise<AuthUser> 
  * fetchCurrentUser
  *
  * Validates the stored JWT by fetching /api/auth/me through `api`.
- * On 401 expiry, clears ONLY the session token — NEVER deletes the non-custodial wallet keys.
+ * On 401/403 expiry, clears ONLY the session token and returns `null` — NEVER deletes
+ * the non-custodial wallet keys. On transient network/5xx errors, rethrows so callers
+ * (e.g. AppState foreground resume) do NOT falsely log users out while offline (C-14).
  */
 export async function fetchCurrentUser(): Promise<AuthUser | null> {
   const token = await getSessionToken();
@@ -104,10 +106,12 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
     const res = await api.get('/auth/me');
     return res.data.user;
   } catch (err: any) {
-    if (err.response?.status === 401) {
+    const status = err?.response?.status;
+    if (status === 401 || status === 403) {
       await clearSessionToken().catch(() => {});
+      return null;
     }
-    return null;
+    throw err;
   }
 }
 

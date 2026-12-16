@@ -4,15 +4,28 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter, usePathname } from "next/navigation";
 import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import {
-  LayoutDashboard, ArrowLeftRight, PiggyBank,
-  ClipboardCheck, FileText, BookOpen, Settings,
-  LogOut, Users, Menu, X, Copy, Vote,
-  ChevronLeft, ChevronRight, UserCircle, ShieldCheck,
-  Box, Crown, CheckCircle2, User as UserIcon, Eye,
-  LifeBuoy, Shield, MessageSquare, Search, Plus,
-  ChevronDown, Bell, Download, RefreshCw, PanelLeft
+  LayoutDashboard,
+  ArrowLeftRight,
+  PiggyBank,
+  ClipboardCheck,
+  FileText,
+  BookOpen,
+  Settings,
+  LogOut,
+  Users,
+  Menu,
+  X,
+  Vote,
+  UserCircle,
+  Box,
+  MessageSquare,
+  Search,
+  Plus,
+  Bell,
+  Download,
+  PanelLeft,
+  ShieldAlert,
 } from "lucide-react";
 
 import toast from "react-hot-toast";
@@ -24,6 +37,8 @@ import { resolveMediaUrl } from "@/lib/config";
 import OnboardingTour from "@/components/OnboardingTour";
 import SessionExpiredModal from "@/components/SessionExpiredModal";
 import NotificationsCenter from "@/components/NotificationsCenter";
+import { ThemeToggle, WaveText } from "@/components/ui/OvertakePrimitives";
+import { GsapPageEntrance } from "@/components/ui/GsapMotion";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 interface UserOrgRef {
@@ -63,15 +78,6 @@ function getOrgId(org?: string | UserOrgRef): string | undefined {
   return typeof org === "string" ? org : org._id;
 }
 
-function getNetworkName(chainId?: string): string {
-  if (!chainId) return "Polygon Amoy";
-  if (chainId === "0x7a69" || chainId === "0x7A69") return "Hardhat Localhost";
-  if (chainId === "0x13882") return "Polygon Amoy";
-  if (chainId === "0x89") return "Polygon Mainnet";
-  if (chainId === "0x1") return "Ethereum Mainnet";
-  return "Polygon Amoy";
-}
-
 function getShortNetworkName(chainId?: string): string {
   if (!chainId) return "Amoy";
   if (chainId === "0x7a69" || chainId === "0x7A69") return "Localhost";
@@ -81,18 +87,32 @@ function getShortNetworkName(chainId?: string): string {
   return "Amoy";
 }
 
-function UserAvatar({ src, name, size = 32, className = "" }: { src?: string; name?: string; size?: number; className?: string }) {
+function UserAvatar({
+  src,
+  name,
+  size = 32,
+  className = "",
+}: {
+  src?: string;
+  name?: string;
+  size?: number;
+  className?: string;
+}) {
   const [hasError, setHasError] = useState(false);
 
   const formattedSrc = useMemo(() => resolveMediaUrl(src), [src]);
 
   if (!formattedSrc || hasError) {
     return (
-      <div 
+      <div
         style={{ width: size, height: size }}
-        className={`flex items-center justify-center bg-zinc-800 text-zinc-300 font-bold text-xs rounded-full border border-zinc-700 ${className}`}
+        className={`flex items-center justify-center bg-[#122020] text-[#9efc65] font-display font-bold text-xs rounded-full border border-[var(--color-border)] shrink-0 ${className}`}
       >
-        {name ? name.trim().charAt(0).toUpperCase() : <UserCircle className="w-full h-full text-zinc-400" />}
+        {name ? (
+          name.trim().charAt(0).toUpperCase()
+        ) : (
+          <UserCircle className="w-full h-full text-white/70" aria-hidden="true" />
+        )}
       </div>
     );
   }
@@ -103,7 +123,7 @@ function UserAvatar({ src, name, size = 32, className = "" }: { src?: string; na
       src={formattedSrc}
       alt={name || "Avatar"}
       style={{ width: size, height: size }}
-      className={`rounded-full object-cover border border-zinc-700 ${className}`}
+      className={`rounded-full object-cover border border-[var(--color-border)] shrink-0 ${className}`}
       onError={() => setHasError(true)}
     />
   );
@@ -124,68 +144,134 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const currentMembership = memberships.find(
     (m) => getOrgId(m.organization) === activeOrgId
   );
-  const roleLevel = user?.isSuperAdmin ? 1 : (currentMembership?.roleLevel || 4);
+  const roleLevel = user?.isSuperAdmin ? 1 : currentMembership?.roleLevel || 4;
 
-  // Grouped Navigation Structure (Studio Admin Monochrome)
-  const navGroups: NavGroup[] = useMemo(() => [
-    {
-      groupTitle: "Dashboards",
-      items: [
-        { href: "/dashboard", icon: <LayoutDashboard className="w-4 h-4 shrink-0" />, label: "Overview", minRole: 4 },
-        { href: "/chat", icon: <MessageSquare className="w-4 h-4 shrink-0" />, label: "Organization Chat", minRole: 4 },
-      ]
-    },
-    {
-      groupTitle: "Financials",
-      items: [
-        { href: "/dashboard/transactions", icon: <ArrowLeftRight className="w-4 h-4 shrink-0" />, label: "Transactions", minRole: 4 },
-        { href: "/dashboard/budget", icon: <PiggyBank className="w-4 h-4 shrink-0" />, label: "Budgets & Envelopes", minRole: 3 },
-        { href: "/dashboard/treasury", icon: <Box className="w-4 h-4 shrink-0" />, label: "Treasury Safe", minRole: 1 },
-      ]
-    },
-    {
-      groupTitle: "Governance",
-      items: [
-        { 
-          href: "/dashboard/approvals", 
-          icon: <ClipboardCheck className="w-4 h-4 shrink-0" />, 
-          label: "Multi-Sig Approvals", 
-          minRole: 2,
-          badge: pendingCount 
-        },
-        { href: "/dashboard/dao", icon: <Vote className="w-4 h-4 shrink-0" />, label: "DAO Proposals", minRole: 4 },
-      ]
-    },
-    {
-      groupTitle: "Accountability",
-      items: [
-        { href: "/dashboard/reports", icon: <FileText className="w-4 h-4 shrink-0" />, label: "Reports & Statements", minRole: 4 },
-        { href: "/dashboard/audit", icon: <BookOpen className="w-4 h-4 shrink-0" />, label: "Cryptographic Audit", minRole: 2 },
-      ]
-    },
-    {
-      groupTitle: "Workspace",
-      items: [
-        { href: "/dashboard/notifications", icon: <Bell className="w-4 h-4 shrink-0" />, label: "Notifications", minRole: 4 },
-        { href: "/dashboard/team", icon: <Users className="w-4 h-4 shrink-0" />, label: "Team & Permissions", minRole: 4 },
-        { href: "/dashboard/settings", icon: <Settings className="w-4 h-4 shrink-0" />, label: "Settings", minRole: 4 },
-      ]
-    }
-  ], [pendingCount]);
+  const navGroups: NavGroup[] = useMemo(
+    () => [
+      {
+        groupTitle: "Dashboards",
+        items: [
+          {
+            href: "/dashboard",
+            icon: <LayoutDashboard className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Overview",
+            minRole: 4,
+          },
+          {
+            href: "/chat",
+            icon: <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Organization Chat",
+            minRole: 4,
+          },
+        ],
+      },
+      {
+        groupTitle: "Financials",
+        items: [
+          {
+            href: "/dashboard/transactions",
+            icon: <ArrowLeftRight className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Transactions",
+            minRole: 4,
+          },
+          {
+            href: "/dashboard/budget",
+            icon: <PiggyBank className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Budgets & Envelopes",
+            minRole: 3,
+          },
+          {
+            href: "/dashboard/treasury",
+            icon: <Box className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Treasury Safe",
+            minRole: 1,
+          },
+        ],
+      },
+      {
+        groupTitle: "Governance",
+        items: [
+          {
+            href: "/dashboard/approvals",
+            icon: <ClipboardCheck className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Multi-Sig Approvals",
+            minRole: 2,
+            badge: pendingCount,
+          },
+          {
+            href: "/dashboard/dao",
+            icon: <Vote className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "DAO Proposals",
+            minRole: 4,
+          },
+        ],
+      },
+      {
+        groupTitle: "Accountability",
+        items: [
+          {
+            href: "/dashboard/reports",
+            icon: <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Reports & Statements",
+            minRole: 4,
+          },
+          {
+            href: "/dashboard/audit",
+            icon: <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Cryptographic Audit",
+            minRole: 2,
+          },
+        ],
+      },
+      {
+        groupTitle: "Workspace",
+        items: [
+          {
+            href: "/dashboard/notifications",
+            icon: <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Notifications",
+            minRole: 4,
+          },
+          {
+            href: "/dashboard/team",
+            icon: <Users className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Team & Permissions",
+            minRole: 4,
+          },
+          {
+            href: "/dashboard/settings",
+            icon: <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />,
+            label: "Settings",
+            minRole: 4,
+          },
+        ],
+      },
+    ],
+    [pendingCount]
+  );
 
-  // Dynamic Contextual Breadcrumbs
   const breadcrumb = useMemo(() => {
     if (pathname === "/dashboard") return { group: "Workspace", page: "Overview" };
-    if (pathname.startsWith("/dashboard/transactions")) return { group: "Financials", page: "Transactions" };
-    if (pathname.startsWith("/dashboard/budget")) return { group: "Financials", page: "Budgets & Envelopes" };
-    if (pathname.startsWith("/dashboard/treasury")) return { group: "Financials", page: "Treasury Safe" };
-    if (pathname.startsWith("/dashboard/approvals")) return { group: "Governance", page: "Multi-Sig Approvals" };
-    if (pathname.startsWith("/dashboard/dao")) return { group: "Governance", page: "DAO Proposals" };
-    if (pathname.startsWith("/dashboard/reports")) return { group: "Accountability", page: "Reports & Statements" };
-    if (pathname.startsWith("/dashboard/audit")) return { group: "Accountability", page: "Cryptographic Audit" };
-    if (pathname.startsWith("/dashboard/notifications")) return { group: "Workspace", page: "Notifications" };
-    if (pathname.startsWith("/dashboard/team")) return { group: "Workspace", page: "Team & Permissions" };
-    if (pathname.startsWith("/dashboard/settings")) return { group: "Workspace", page: "Settings" };
+    if (pathname.startsWith("/dashboard/transactions"))
+      return { group: "Financials", page: "Transactions" };
+    if (pathname.startsWith("/dashboard/budget"))
+      return { group: "Financials", page: "Budgets & Envelopes" };
+    if (pathname.startsWith("/dashboard/treasury"))
+      return { group: "Financials", page: "Treasury Safe" };
+    if (pathname.startsWith("/dashboard/approvals"))
+      return { group: "Governance", page: "Multi-Sig Approvals" };
+    if (pathname.startsWith("/dashboard/dao"))
+      return { group: "Governance", page: "DAO Proposals" };
+    if (pathname.startsWith("/dashboard/reports"))
+      return { group: "Accountability", page: "Reports & Statements" };
+    if (pathname.startsWith("/dashboard/audit"))
+      return { group: "Accountability", page: "Cryptographic Audit" };
+    if (pathname.startsWith("/dashboard/notifications"))
+      return { group: "Workspace", page: "Notifications" };
+    if (pathname.startsWith("/dashboard/team"))
+      return { group: "Workspace", page: "Team & Permissions" };
+    if (pathname.startsWith("/dashboard/settings"))
+      return { group: "Workspace", page: "Settings" };
     return { group: "Dashboard", page: "Overview" };
   }, [pathname]);
 
@@ -194,11 +280,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       router.push("/");
     }
   }, [isLoading, isConnected, router]);
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", "dark");
-    localStorage.setItem("chainbudget-theme", "dark");
-  }, []);
 
   useEffect(() => {
     let isCancelled = false;
@@ -210,7 +291,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const fetchPendingCount = async () => {
       try {
         const res = await api.get<PendingCountResponse>("/transactions/pending-count", {
-          params: { orgId: activeOrgId }
+          params: { orgId: activeOrgId },
         });
         if (!isCancelled) {
           setPendingCount(res.data.count || 0);
@@ -235,10 +316,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   if (isLoading || !isConnected) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#09090b]">
+      <div className="min-h-screen flex items-center justify-center bg-[var(--color-bg)]">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-7 h-7 rounded-full border-2 border-white border-t-transparent animate-spin" />
-          <span className="text-zinc-500 text-xs font-medium">Loading ChainBudget...</span>
+          <div className="w-8 h-8 rounded-full border-2 border-[var(--color-primary)] border-t-transparent animate-spin" />
+          <span className="text-[var(--color-text-muted)] text-xs font-medium">
+            Loading ChainBudget workspace...
+          </span>
         </div>
       </div>
     );
@@ -269,117 +352,190 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   };
 
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = topSearch.trim().toLowerCase();
+    if (!q) return;
+    const routes: Array<{ match: string[]; href: string }> = [
+      { match: ["tx", "trans", "expense", "income", "receipt"], href: "/dashboard/transactions" },
+      { match: ["approv", "sign", "multi"], href: "/dashboard/approvals" },
+      { match: ["budget", "envelop", "alloc"], href: "/dashboard/budget" },
+      { match: ["treasur", "safe", "vault", "pol"], href: "/dashboard/treasury" },
+      { match: ["dao", "vote", "propos"], href: "/dashboard/dao" },
+      { match: ["report", "pdf", "csv", "stat"], href: "/dashboard/reports" },
+      { match: ["audit", "log", "hash"], href: "/dashboard/audit" },
+      { match: ["team", "member", "role", "sbt"], href: "/dashboard/team" },
+      { match: ["notif", "alert"], href: "/dashboard/notifications" },
+      { match: ["set", "prof", "wallet"], href: "/dashboard/settings" },
+      { match: ["chat", "msg"], href: "/chat" },
+      { match: ["explor", "public", "ledger"], href: "/explorer" },
+      { match: ["tutor", "guide", "walkthrough"], href: "/tutorials" },
+      { match: ["help", "faq", "support"], href: "/help" },
+    ];
+    const hit = routes.find((r) => r.match.some((k) => q.includes(k)));
+    if (hit) {
+      router.push(hit.href);
+      setTopSearch("");
+    } else {
+      router.push("/dashboard/transactions");
+    }
+  };
+
+  const roleBadgeLabel =
+    roleLevel === 1
+      ? "Executive"
+      : roleLevel === 2
+      ? "Approver"
+      : roleLevel === 3
+      ? "Member"
+      : "Public";
+
+  const roleBadgeClass =
+    roleLevel === 1
+      ? "bg-[#122020] text-[#9efc65] border border-[#9efc65]/25"
+      : roleLevel === 2
+      ? "bg-[#fde589] text-[#0b0b0c] border border-[#0b0b0c]/10"
+      : roleLevel === 3
+      ? "bg-[#ffbcfc] text-[#0b0b0c] border border-[#0b0b0c]/10"
+      : "bg-[var(--color-surface)] text-[var(--color-text-muted)] border border-[var(--color-border)]";
+
   return (
-    <div className="h-screen flex flex-col md:flex-row overflow-hidden bg-[#09090b] text-zinc-100 font-sans">
+    <div className="h-dvh flex flex-col md:flex-row overflow-hidden bg-[var(--color-surface-soft)] dark:bg-[var(--color-bg)] text-[var(--color-text)] font-sans">
       <OnboardingTour />
       <SessionExpiredModal />
 
       {/* ── Mobile Top Bar ── */}
-      <header className="md:hidden flex items-center justify-between px-4 py-2.5 bg-[#09090b] border-b border-zinc-800 z-30 shrink-0">
-        <div className="flex items-center gap-2">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img 
-            src="/3D-Chainbudget.png" 
-            alt="ChainBudget Logo" 
-            className="w-7 h-7 object-contain drop-shadow" 
-          />
-          <span className="font-bold text-base tracking-tight text-white">
+      <header className="md:hidden flex items-center justify-between px-4 py-3 bg-[var(--color-surface-card)] border-b border-[var(--color-border)] z-30 shrink-0">
+        <Link href="/dashboard" className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-full bg-[#122020] flex items-center justify-center p-1.5 shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/3D-Chainbudget.png"
+              alt="ChainBudget Logo"
+              className="w-5 h-5 object-contain"
+            />
+          </div>
+          <span className="font-display font-bold text-base tracking-[-0.03em] text-[var(--color-text)]">
             ChainBudget
           </span>
-        </div>
+        </Link>
 
         <div className="flex items-center gap-2">
+          <ThemeToggle className="w-9 h-9" />
           <NotificationsCenter />
-          <button 
-            onClick={() => setIsMobileOpen(!isMobileOpen)} 
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg bg-zinc-900 border border-zinc-800" 
-            aria-label="Toggle navigation"
+          <button
+            type="button"
+            onClick={() => setIsMobileOpen(!isMobileOpen)}
+            className="w-9 h-9 rounded-full inline-flex items-center justify-center bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text)] cursor-pointer"
+            aria-label={isMobileOpen ? "Close navigation" : "Open navigation"}
+            aria-expanded={isMobileOpen}
           >
-            {isMobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {isMobileOpen ? (
+              <X className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <Menu className="w-4 h-4" aria-hidden="true" />
+            )}
           </button>
         </div>
       </header>
 
       {/* ── Mobile Backdrop ── */}
       {isMobileOpen && (
-        <div 
-          className="fixed inset-0 bg-black/70 backdrop-blur-xs z-40 md:hidden animate-fade-in"
-          onClick={() => setIsMobileOpen(false)} 
+        <div
+          className="fixed inset-0 bg-black/55 backdrop-blur-xs z-40 md:hidden animate-fade-in"
+          onClick={() => setIsMobileOpen(false)}
+          aria-hidden="true"
         />
       )}
 
-      {/* ── Studio Minimalist Sidebar ── */}
-      <aside 
+      {/* ── Overtake Workspace Sidebar ── */}
+      <aside
         className={`
-          fixed md:static inset-y-0 left-0 z-50 flex flex-col border-r h-full max-h-screen 
-          bg-[#09090b] border-zinc-800 transition-all duration-150 ease-out shrink-0 select-none
-          ${isCollapsed ? "w-[68px]" : "w-60"}
+          fixed md:static inset-y-0 left-0 z-50 flex flex-col border-r h-full max-h-dvh
+          bg-[var(--color-surface-card)] border-[var(--color-border)] transition-all duration-150 ease-out shrink-0 select-none
+          ${isCollapsed ? "w-[74px]" : "w-64"}
           ${isMobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"} md:translate-x-0
         `}
       >
         {/* Sidebar Brand Header */}
-        <div className={`h-14 shrink-0 flex items-center border-b border-zinc-800 ${isCollapsed ? "justify-center px-2" : "justify-between px-4"}`}>
+        <div
+          className={`h-16 shrink-0 flex items-center border-b border-[var(--color-border)] ${
+            isCollapsed ? "justify-center px-2" : "justify-between px-4"
+          }`}
+        >
           <div className="flex items-center gap-2.5 overflow-hidden">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img 
-              src="/3D-Chainbudget.png" 
-              alt="Logo" 
-              className="w-7 h-7 object-contain shrink-0 cursor-pointer"
+            <button
+              type="button"
               onClick={() => isCollapsed && setIsCollapsed(false)}
-            />
+              aria-label={isCollapsed ? "Expand sidebar" : "ChainBudget workspace"}
+              className="w-9 h-9 rounded-full bg-[#122020] flex items-center justify-center p-1.5 shrink-0 cursor-pointer border border-white/10"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/3D-Chainbudget.png"
+                alt="ChainBudget"
+                className="w-5 h-5 object-contain"
+              />
+            </button>
             {!isCollapsed && (
-              <span className="font-bold text-sm tracking-tight text-white">
-                Chainbudget
+              <span className="font-display font-bold text-base tracking-[-0.03em] text-[var(--color-text)] truncate">
+                ChainBudget
               </span>
             )}
           </div>
 
           {!isCollapsed && (
-            <span className="text-[10px] font-semibold text-zinc-500 bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 rounded">
-              v1.1
+            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#9efc65] text-[#0b0b0c] shrink-0">
+              {shortNetworkName}
             </span>
           )}
         </div>
 
-        {/* Quick Create Action Button (Studio Admin signature) */}
-        <div className={`p-3 shrink-0 ${isCollapsed ? "px-2" : "px-3"}`}>
+        {/* Quick Create Action Button */}
+        <div className={`pt-3 pb-2 shrink-0 ${isCollapsed ? "px-2" : "px-3.5"}`}>
           {!isCollapsed ? (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <Link
                 href="/dashboard/transactions"
-                className="btn-primary w-full py-2 text-xs font-semibold flex items-center justify-center gap-1.5 rounded-lg shadow-sm"
+                onClick={handleNavClick}
+                className="ot-btn-primary group flex-1 py-2.5 text-xs shadow-xs"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Quick Create</span>
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <WaveText>Quick create</WaveText>
               </Link>
               <Link
                 href="/chat"
-                title="Organization Chat (Fullscreen)"
-                className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors shrink-0"
+                title="Organization Chat"
+                aria-label="Open Organization Chat"
+                className="w-9 h-9 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[var(--color-border-strong)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] inline-flex items-center justify-center transition-colors shrink-0"
               >
-                <MessageSquare className="w-3.5 h-3.5" />
+                <MessageSquare className="w-4 h-4" aria-hidden="true" />
               </Link>
             </div>
           ) : (
             <Link
               href="/dashboard/transactions"
-              title="Quick Create"
-              className="w-10 h-10 mx-auto flex items-center justify-center rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 transition-colors"
+              title="Quick create"
+              aria-label="Quick create transaction"
+              className="w-10 h-10 mx-auto flex items-center justify-center rounded-full bg-[var(--color-primary)] text-[var(--color-primary-fg)] hover:opacity-90 transition-opacity"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4" aria-hidden="true" />
             </Link>
           )}
         </div>
 
         {/* Active Organization Selector */}
         {!isCollapsed && (
-          <div className="px-3 pb-2 shrink-0">
+          <div className="px-3.5 pb-2.5 shrink-0">
             <OrgSelector />
           </div>
         )}
 
         {/* Navigation Groups List */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-1 space-y-3 no-scrollbar">
+        <nav
+          aria-label="Dashboard navigation"
+          className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-1 space-y-4 no-scrollbar"
+        >
           {navGroups.map((group) => {
             const filteredItems = group.items.filter((item) => {
               if (user?.isSuperAdmin) return true;
@@ -389,46 +545,55 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             if (filteredItems.length === 0) return null;
 
             return (
-              <div key={group.groupTitle} className="space-y-0.5">
+              <div key={group.groupTitle} className="space-y-1">
                 {!isCollapsed ? (
-                  <p className="px-2 py-1 text-[11px] font-semibold text-zinc-500 tracking-wide">
+                  <p className="px-3 py-0.5 text-[11px] font-semibold text-[var(--color-text-subtle)] tracking-wide">
                     {group.groupTitle}
                   </p>
                 ) : (
-                  <div className="h-px bg-zinc-800 my-1 mx-2" />
+                  <div className="h-px bg-[var(--color-border)] my-1.5 mx-2" />
                 )}
 
                 {filteredItems.map((item) => {
-                  const isActive = item.href === "/dashboard" 
-                    ? pathname === "/dashboard" 
-                    : pathname.startsWith(item.href);
+                  const isActive =
+                    item.href === "/dashboard"
+                      ? pathname === "/dashboard"
+                      : pathname.startsWith(item.href);
 
                   return (
                     <Link
                       key={item.href}
                       href={item.href}
                       id={
-                        item.href === "/dashboard/transactions" ? "nav-transactions" :
-                        item.href === "/dashboard/budget" ? "nav-budget" :
-                        item.href === "/dashboard/approvals" ? "nav-approvals" :
-                        item.href === "/dashboard/dao" ? "nav-dao-governance" : undefined
+                        item.href === "/dashboard/transactions"
+                          ? "nav-transactions"
+                          : item.href === "/dashboard/budget"
+                          ? "nav-budget"
+                          : item.href === "/dashboard/approvals"
+                          ? "nav-approvals"
+                          : item.href === "/dashboard/dao"
+                          ? "nav-dao-governance"
+                          : undefined
                       }
                       onClick={handleNavClick}
-                      title={isCollapsed ? item.label : ""}
-                      className={`
-                        studio-nav-item group
-                        ${isActive ? "active" : ""}
-                        ${isCollapsed ? "justify-center px-0 py-2" : ""}
-                      `}
+                      title={isCollapsed ? item.label : undefined}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`ot-nav-item group ${isActive ? "active" : ""} ${
+                        isCollapsed ? "justify-center px-0 py-2.5" : ""
+                      }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={`transition-colors ${isActive ? "text-white" : "text-zinc-400 group-hover:text-white"}`}>
+                        <span
+                          className={`transition-colors ${
+                            isActive
+                              ? "text-[var(--color-primary-fg)]"
+                              : "text-[var(--color-text-muted)] group-hover:text-[var(--color-text)]"
+                          }`}
+                        >
                           {item.icon}
-                        </div>
+                        </span>
                         {!isCollapsed && (
-                          <span className="truncate text-xs">
-                            {item.label}
-                          </span>
+                          <span className="truncate text-[13px]">{item.label}</span>
                         )}
                       </div>
 
@@ -436,11 +601,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       {item.badge !== undefined && item.badge > 0 && (
                         <>
                           {!isCollapsed ? (
-                            <span className="ml-auto bg-amber-500/10 text-amber-400 border border-amber-500/20 text-[10px] font-semibold px-1.5 py-0.2 rounded-full font-mono">
+                            <span
+                              className={`ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full font-mono ${
+                                isActive
+                                  ? "bg-[#9efc65] text-[#0b0b0c] dark:bg-[#0b0b0c] dark:text-[#9efc65]"
+                                  : "bg-[#fde589] text-[#0b0b0c]"
+                              }`}
+                            >
                               {item.badge}
                             </span>
                           ) : (
-                            <span className="absolute top-1.5 right-2 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                            <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-[#fde589] ring-2 ring-[var(--color-surface-card)]" />
                           )}
                         </>
                       )}
@@ -453,259 +624,228 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
           {/* Super Admin Section */}
           {user?.isSuperAdmin && (
-            <div className="pt-2 border-t border-zinc-800 space-y-0.5">
+            <div className="pt-2.5 border-t border-[var(--color-border)] space-y-1">
               {!isCollapsed && (
-                <p className="px-2 py-1 text-[11px] font-semibold text-rose-400 tracking-wide">
+                <p className="px-3 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 tracking-wide">
                   SuperAdmin
                 </p>
               )}
-              <Link 
-                href="/admin" 
+              <Link
+                href="/admin"
                 onClick={handleNavClick}
-                title={isCollapsed ? "Platform Admin" : ""}
-                className={`studio-nav-item ${pathname.startsWith("/admin") ? "active" : ""} ${isCollapsed ? "justify-center px-0 py-2" : ""}`}
+                title={isCollapsed ? "Platform Admin" : undefined}
+                className={`ot-nav-item ${pathname.startsWith("/admin") ? "active" : ""} ${
+                  isCollapsed ? "justify-center px-0 py-2.5" : ""
+                }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Settings className="w-4 h-4 text-rose-400 shrink-0" />
-                  {!isCollapsed && <span className="truncate text-xs text-rose-300">Platform Admin</span>}
+                  <ShieldAlert
+                    className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                  {!isCollapsed && (
+                    <span className="truncate text-[13px] font-semibold text-rose-600 dark:text-rose-300">
+                      Platform Admin
+                    </span>
+                  )}
                 </div>
               </Link>
             </div>
           )}
-
-          {/* Support Links */}
-          <div className="pt-2 border-t border-zinc-800 space-y-0.5">
-            {!isCollapsed && (
-              <p className="px-2 py-1 text-[11px] font-semibold text-zinc-500 tracking-wide">
-                Help & Public
-              </p>
-            )}
-            <Link
-              href="/explorer"
-              onClick={handleNavClick}
-              title={isCollapsed ? "Public Explorer" : ""}
-              className={`studio-nav-item ${isCollapsed ? "justify-center px-0 py-2" : ""}`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Globe className="w-4 h-4 shrink-0 text-zinc-500 group-hover:text-white" />
-                {!isCollapsed && <span className="text-xs">Public Explorer</span>}
-              </div>
-            </Link>
-
-            <Link
-              href="/tutorials"
-              onClick={handleNavClick}
-              title={isCollapsed ? "Tutorials & Guides" : ""}
-              className={`studio-nav-item ${pathname.startsWith("/tutorials") ? "active" : ""} ${isCollapsed ? "justify-center px-0 py-2" : ""}`}
-            >
-              <div className="flex items-center gap-2.5">
-                <BookOpen className="w-4 h-4 shrink-0 text-zinc-500 group-hover:text-white" />
-                {!isCollapsed && <span className="text-xs">Tutorials & Guides</span>}
-              </div>
-            </Link>
-
-            <Link
-              href="/help"
-              onClick={handleNavClick}
-              title={isCollapsed ? "Help Center" : ""}
-              className={`studio-nav-item ${pathname.startsWith("/help") ? "active" : ""} ${isCollapsed ? "justify-center px-0 py-2" : ""}`}
-            >
-              <div className="flex items-center gap-2.5">
-                <LifeBuoy className="w-4 h-4 shrink-0 text-zinc-500 group-hover:text-white" />
-                {!isCollapsed && <span className="text-xs">Help & FAQs</span>}
-              </div>
-            </Link>
-          </div>
-        </div>
+        </nav>
 
         {/* Sidebar Footer User Card */}
-        <div className="shrink-0 p-2 border-t border-zinc-800 bg-[#09090b]">
+        <div className="shrink-0 p-3 border-t border-[var(--color-border)]">
           {!isCollapsed ? (
-            <div className="flex items-center justify-between p-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-colors">
-              <div 
-                className="flex items-center gap-2 min-w-0 cursor-pointer"
+            <div className="flex items-center justify-between p-2 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)]">
+              <button
+                type="button"
+                className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left"
                 onClick={copyAddress}
                 title="Click to copy wallet address"
               >
-                <UserAvatar src={user?.avatarUrl} name={user?.displayName} size={30} />
+                <UserAvatar src={user?.avatarUrl} name={user?.displayName} size={32} />
                 <div className="flex flex-col min-w-0">
-                  <span className="text-xs font-semibold text-white truncate max-w-28">
+                  <span className="text-xs font-display font-semibold text-[var(--color-text)] truncate max-w-32">
                     {user?.displayName || "User"}
                   </span>
-                  <span className="text-[10px] text-zinc-500 font-mono truncate max-w-28">
+                  <span className="text-[10px] text-[var(--color-text-muted)] font-mono truncate max-w-32">
                     {shortAddress}
                   </span>
                 </div>
-              </div>
+              </button>
 
               <button
                 id="logout-btn"
+                type="button"
                 onClick={() => setShowDisconnectModal(true)}
                 title="Sign Out"
-                className="p-1 text-zinc-400 hover:text-rose-400 rounded transition-colors ml-1 shrink-0"
+                aria-label="Sign out"
+                className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-[var(--color-surface-card)] transition-colors shrink-0 cursor-pointer"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-1.5 py-1">
-              <button 
+            <div className="flex flex-col items-center gap-2 py-1">
+              <button
+                type="button"
                 onClick={copyAddress}
                 title={`Copy ${shortAddress}`}
-                className="p-1 rounded-full hover:ring-1 hover:ring-zinc-600 transition-all cursor-pointer"
+                aria-label="Copy wallet address"
+                className="rounded-full cursor-pointer"
               >
-                <UserAvatar src={user?.avatarUrl} name={user?.displayName} size={28} />
+                <UserAvatar src={user?.avatarUrl} name={user?.displayName} size={30} />
               </button>
               <button
                 id="logout-btn"
+                type="button"
                 onClick={() => setShowDisconnectModal(true)}
-                title="Disconnect"
-                className="p-1 text-zinc-400 hover:text-rose-400 transition-colors"
+                title="Sign Out"
+                aria-label="Sign out"
+                className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
           )}
         </div>
       </aside>
 
-      {/* ── Main Content Area with Studio Top Bar ── */}
+      {/* ── Main Content Area with Overtake Top Bar ── */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
-        
-        {/* Desktop Sticky Header Bar (Exact match to Studio Admin benchmark) */}
-        <header className="hidden md:flex items-center justify-between h-14 px-5 bg-[#09090b] border-b border-zinc-800 z-30 shrink-0">
-          
-          {/* Left: Sidebar Toggle, Search, & Navigation Tabs */}
-          <div className="flex items-center gap-4 min-w-0">
-            {/* Sidebar Collapse Toggle */}
-            <button 
+        {/* Desktop Sticky Header Bar */}
+        <header className="hidden md:flex items-center justify-between h-16 px-6 bg-[var(--color-surface-card)] border-b border-[var(--color-border)] z-30 shrink-0 gap-4">
+          {/* Left: Sidebar Toggle, Search, Breadcrumbs */}
+          <div className="flex items-center gap-3.5 min-w-0">
+            <button
+              type="button"
               onClick={() => setIsCollapsed(!isCollapsed)}
-              className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors"
+              className="w-9 h-9 rounded-full inline-flex items-center justify-center border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] transition-colors cursor-pointer shrink-0"
               title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             >
-              <PanelLeft className="w-4 h-4" />
+              <PanelLeft className="w-4 h-4" aria-hidden="true" />
             </button>
 
-            {/* Studio Search Input */}
-            <div className="relative w-48 lg:w-56">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+            <form onSubmit={handleSearchSubmit} className="relative w-52 lg:w-64">
+              <Search
+                className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] pointer-events-none"
+                aria-hidden="true"
+              />
               <input
                 type="text"
-                placeholder="Search..."
+                aria-label="Jump to workspace section"
+                placeholder="Jump to page..."
                 value={topSearch}
                 onChange={(e) => setTopSearch(e.target.value)}
-                className="w-full bg-zinc-900 border border-zinc-800 focus:border-zinc-600 text-white rounded-lg pl-8 pr-8 py-1.5 text-xs placeholder:text-zinc-500 focus:outline-none transition-colors"
+                className="w-full bg-[var(--color-surface)] border border-[var(--color-border)] focus:border-[var(--color-border-strong)] text-[var(--color-text)] rounded-full pl-10 pr-4 py-1.5 text-xs placeholder:text-[var(--color-text-subtle)] focus:outline-none transition-colors"
               />
-              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-zinc-500 border border-zinc-800 bg-zinc-950 px-1 rounded font-mono">
-                ⌘K
-              </span>
-            </div>
+            </form>
 
             {/* Dynamic Breadcrumbs */}
-            <div className="hidden lg:flex items-center gap-2 border-l border-zinc-800 pl-4 text-xs">
-              <span className="text-zinc-500 font-medium">{breadcrumb.group}</span>
-              <span className="text-zinc-700">/</span>
-              <span className="text-white font-semibold">{breadcrumb.page}</span>
+            <div className="hidden lg:flex items-center gap-2 border-l border-[var(--color-border)] pl-4 text-xs min-w-0">
+              <span className="text-[var(--color-text-muted)] font-medium">
+                {breadcrumb.group}
+              </span>
+              <span className="text-[var(--color-text-subtle)]">/</span>
+              <span className="font-display font-semibold text-[var(--color-text)] truncate">
+                {breadcrumb.page}
+              </span>
             </div>
           </div>
 
-          {/* Right: Updated Info, Settings, Export, Notifications, User */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            
-            {/* Updated Indicator */}
-            <div className="hidden xl:flex items-center gap-1.5 text-[11px] text-zinc-500 pr-2">
-              <RefreshCw className="w-3 h-3 text-zinc-500" />
-              <span>Updated just now</span>
+          {/* Right: Network, Role, Export, ThemeToggle, Notifications, User */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-xs font-mono font-medium text-[var(--color-text)]">
+              <span
+                className="w-2 h-2 rounded-full bg-[#15803d] dark:bg-[#9efc65]"
+                aria-hidden="true"
+              />
+              <span>{shortNetworkName}</span>
             </div>
 
-            {/* Network Badge */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] font-medium text-zinc-300">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              <span className="font-mono">{shortNetworkName}</span>
-            </div>
-
-            {/* Role Badge */}
-            <div className="hidden sm:flex items-center">
-              <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-zinc-900 border border-zinc-800 text-zinc-300">
-                {roleLevel === 1 && "Executive"}
-                {roleLevel === 2 && "Approver"}
-                {roleLevel === 3 && "Member"}
-                {roleLevel > 3 && "Public"}
-              </span>
-            </div>
-
-            {/* Quick Settings Link */}
-            <Link
-              href="/dashboard/settings"
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white text-xs transition-colors"
+            <span
+              className={`hidden sm:inline-flex items-center px-3 py-1 rounded-full text-[11px] font-display font-semibold ${roleBadgeClass}`}
             >
-              <Settings className="w-3.5 h-3.5" />
-              <span>Settings</span>
-            </Link>
+              {roleBadgeLabel}
+            </span>
 
-            {/* Export Link */}
             <Link
               href="/dashboard/reports"
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white text-xs transition-colors"
+              className="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-hover)] text-[var(--color-text)] text-xs font-medium transition-colors"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Export</span>
             </Link>
 
-            {/* Notifications */}
+            <ThemeToggle className="w-9 h-9" />
+
             <NotificationsCenter />
 
-            {/* User Profile Thumbnail */}
-            <div 
+            <button
+              type="button"
               onClick={copyAddress}
-              className="cursor-pointer ml-1"
+              className="cursor-pointer ml-0.5 rounded-full"
               title="Click to copy wallet address"
+              aria-label="Copy connected wallet address"
             >
-              <UserAvatar src={user?.avatarUrl} name={user?.displayName} size={28} />
-            </div>
+              <UserAvatar src={user?.avatarUrl} name={user?.displayName} size={32} />
+            </button>
           </div>
         </header>
 
         {/* Page Content Container */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 bg-[#09090b] relative custom-scrollbar">
-          <div className="max-w-7xl mx-auto space-y-5">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 lg:px-8 relative custom-scrollbar">
+          <GsapPageEntrance routeKey={pathname || "/dashboard"} className="max-w-[1680px] mx-auto space-y-5">
             {children}
-          </div>
+          </GsapPageEntrance>
         </main>
       </div>
 
       {/* Disconnect Confirmation Modal */}
       {showDisconnectModal && (
         <Portal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-fade-in">
-            <div className="bg-[#121215] rounded-xl p-5 w-full max-w-sm border border-zinc-800 shadow-2xl">
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 ot-modal-backdrop animate-fade-in"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowDisconnectModal(false);
+            }}
+          >
+            <div className="ot-modal-card p-6 w-full max-w-sm">
               <div className="flex items-center justify-between mb-3">
-                <h2 className="text-sm font-bold text-white">Sign Out Session</h2>
-                <button 
-                  onClick={() => setShowDisconnectModal(false)} 
-                  className="text-zinc-500 hover:text-white p-1 rounded transition-colors"
+                <h2 className="font-display text-base font-semibold text-[var(--color-text)]">
+                  Sign out of session
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowDisconnectModal(false)}
+                  aria-label="Close dialog"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
-              <p className="text-zinc-400 mb-5 text-xs leading-relaxed">
+              <p className="text-[var(--color-text-muted)] mb-6 text-sm leading-relaxed">
                 Are you sure you want to sign out? You will need to re-authenticate with your wallet to access your organization dashboard.
               </p>
-              <div className="flex gap-2">
+              <div className="flex gap-2.5">
                 <button
+                  type="button"
                   onClick={() => setShowDisconnectModal(false)}
-                  className="flex-1 px-3 py-2 text-xs font-medium text-zinc-300 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors"
+                  className="ot-btn-secondary flex-1"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     setShowDisconnectModal(false);
                     logout();
                   }}
-                  className="flex-1 px-3 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-lg transition-all shadow-sm"
+                  className="ot-btn-danger flex-1"
                 >
-                  Sign Out
+                  Sign out
                 </button>
               </div>
             </div>
@@ -713,26 +853,5 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </Portal>
       )}
     </div>
-  );
-}
-
-function Globe(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      {...props}
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
-      <path d="M2 12h20" />
-    </svg>
   );
 }

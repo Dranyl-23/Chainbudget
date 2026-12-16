@@ -57,11 +57,17 @@ function getChainId() {
 }
 
 function getActiveRpcUrl() {
+  const candidates = [];
   const envUrl = process.env.AMOY_RPC_URL || process.env.POLYGON_RPC_URL;
   if (envUrl && !envUrl.includes("tenderly")) {
-    return envUrl;
+    candidates.push(envUrl);
   }
-  return RPC_ENDPOINTS[currentRpcIndex % RPC_ENDPOINTS.length];
+  for (const url of RPC_ENDPOINTS) {
+    if (!candidates.includes(url)) {
+      candidates.push(url);
+    }
+  }
+  return candidates[currentRpcIndex % candidates.length];
 }
 
 function getRelayerPrivateKey() {
@@ -251,7 +257,11 @@ async function sendManagedTransaction(sendFn, options = {}) {
         ? nextTrackedNonce
         : onChainPending;
 
-    txResponse = await sendFn({ wallet, provider, nonce: allocatedNonce });
+    txResponse = await withTimeout(
+      sendFn({ wallet, provider, nonce: allocatedNonce }),
+      Math.min(timeoutMs, 35000),
+      "Relayer broadcast timed out"
+    );
     if (!txResponse || !txResponse.hash) {
       throw new Error("Relayer broadcast returned an invalid transaction response");
     }
@@ -260,8 +270,13 @@ async function sendManagedTransaction(sendFn, options = {}) {
     nextTrackedNonce = allocatedNonce + 1;
 
     // Persist pending marker/hash BEFORE releasing lock or waiting for confirmation (H-17)
+    // Do NOT reset nextTrackedNonce if DB callback fails after broadcast already succeeded.
     if (typeof onBroadcast === "function") {
-      await onBroadcast(txResponse);
+      try {
+        await withTimeout(onBroadcast(txResponse), 15000, "onBroadcast persistence timed out");
+      } catch (broadcastHookErr) {
+        console.warn("[signer] onBroadcast hook failed after tx broadcast:", broadcastHookErr.message);
+      }
     }
   } catch (err) {
     // Re-sync nonce from chain on next broadcast after any submission error

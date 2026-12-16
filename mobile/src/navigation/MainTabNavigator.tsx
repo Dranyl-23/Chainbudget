@@ -122,12 +122,17 @@ function CircleCTAButton({
           style={[
             styles.ctaCircle,
             {
-              backgroundColor: isDark ? '#7C3AED' : '#0F172A',
-              borderColor: isDark ? '#1E1B4B' : '#FFFFFF',
+              backgroundColor: isDark ? '#9efc65' : '#122020',
+              borderColor: isDark ? '#0b0b0c' : '#ffffff',
+              shadowColor: isDark ? '#9efc65' : '#122020',
             },
           ]}
         >
-          <MaterialCommunityIcons name="qrcode-scan" size={24} color="#FFFFFF" />
+          <MaterialCommunityIcons
+            name="qrcode-scan"
+            size={24}
+            color={isDark ? '#0b0b0c' : '#9efc65'}
+          />
         </TouchableOpacity>
       </Animated.View>
     </View>
@@ -231,16 +236,16 @@ function SlidingNavbar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
 
-  const activeColor = isDark ? colors.primary : '#0F172A';
-  const inactiveColor = isDark ? 'rgba(255, 255, 255, 0.45)' : '#94A3B8';
+  const activeColor = colors.tabBarActive;
+  const inactiveColor = colors.tabBarInactive;
 
   return (
     <View
       style={[
         styles.dockContainer,
         {
-          backgroundColor: colors.tabBarBackground || (isDark ? colors.surface : '#FFFFFF'),
-          borderTopColor: colors.tabBarBorder || (isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0'),
+          backgroundColor: colors.tabBarBackground,
+          borderTopColor: colors.tabBarBorder,
           paddingBottom: Math.max(insets.bottom, 12),
           height: 68 + Math.max(insets.bottom, 0),
         },

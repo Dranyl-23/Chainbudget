@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  AppState,
+  AppStateStatus,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
@@ -21,11 +23,14 @@ export default function SecurityKeysScreen() {
   const [activeTab, setActiveTab] = useState<'menu' | 'phrase' | 'privateKey'>('menu');
   const [keys, setKeys] = useState<{ privateKey: string; mnemonic: string } | null>(null);
   const [loadingTarget, setLoadingTarget] = useState<'phrase' | 'privateKey' | null>(null);
+  const clipboardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (activeTab === 'phrase' || activeTab === 'privateKey') {
       ScreenCapture.preventScreenCaptureAsync();
     } else {
+      // P1-3: Zero sensitive keys from React state immediately when returning to menu
+      setKeys(null);
       ScreenCapture.allowScreenCaptureAsync();
     }
 
@@ -33,6 +38,25 @@ export default function SecurityKeysScreen() {
       ScreenCapture.allowScreenCaptureAsync();
     };
   }, [activeTab]);
+
+  // P1-3: Clear sensitive key material from memory when backgrounded or unmounted
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState !== 'active') {
+        setKeys(null);
+        setActiveTab('menu');
+      }
+    });
+    return () => {
+      sub.remove();
+      setKeys(null);
+      if (clipboardTimerRef.current) {
+        clearTimeout(clipboardTimerRef.current);
+        clipboardTimerRef.current = null;
+        Clipboard.setStringAsync('').catch(() => {});
+      }
+    };
+  }, []);
 
   const fetchKeys = async (target: 'phrase' | 'privateKey') => {
     await triggerLightHaptic();
@@ -108,8 +132,12 @@ export default function SecurityKeysScreen() {
     await Clipboard.setStringAsync(text);
     await triggerSuccessHaptic();
 
+    if (clipboardTimerRef.current) {
+      clearTimeout(clipboardTimerRef.current);
+    }
     // Auto-clear clipboard in 60 seconds
-    setTimeout(async () => {
+    clipboardTimerRef.current = setTimeout(async () => {
+      clipboardTimerRef.current = null;
       try {
         await Clipboard.setStringAsync('');
       } catch {}
@@ -127,20 +155,15 @@ export default function SecurityKeysScreen() {
       contentContainerStyle={{ padding: 20, paddingBottom: 50 }}
       showsVerticalScrollIndicator={false}
     >
-      {/* Top Banner */}
+      {/* Top Banner (Overtake Anchor Dark Vault Card) */}
       <View
         style={{
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
+          backgroundColor: colors.anchorDark,
+          borderColor: 'rgba(158, 252, 101, 0.22)',
           borderWidth: 1,
-          borderRadius: 24,
+          borderRadius: 28,
           padding: 20,
           marginBottom: 20,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: isDark ? 0.25 : 0.05,
-          shadowRadius: 10,
-          elevation: 3,
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 }}>
@@ -149,26 +172,26 @@ export default function SecurityKeysScreen() {
               width: 44,
               height: 44,
               borderRadius: 14,
-              backgroundColor: 'rgba(249, 115, 22, 0.15)',
-              borderColor: 'rgba(249, 115, 22, 0.3)',
+              backgroundColor: 'rgba(158, 252, 101, 0.14)',
+              borderColor: 'rgba(158, 252, 101, 0.30)',
               borderWidth: 1,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Ionicons name="shield-checkmark" size={24} color="#f97316" />
+            <Ionicons name="shield-checkmark" size={24} color={colors.accentLime} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.textPrimary, fontSize: 16, fontWeight: '800' }}>
+            <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '900' }}>
               Web3 Hardware Vault
             </Text>
-            <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
+            <Text style={{ color: colors.accentLime, fontSize: 12, fontWeight: '600' }}>
               Non-Custodial BIP-39 Cryptographic Storage
             </Text>
           </View>
         </View>
 
-        <Text style={{ color: colors.textSecondary, fontSize: 12.5, lineHeight: 18 }}>
+        <Text style={{ color: '#b7bcbc', fontSize: 12.5, lineHeight: 18 }}>
           Your cryptographic keys never touch external servers. They are generated and stored exclusively within the physical device's SecureStore keychain.
         </Text>
       </View>
@@ -369,12 +392,10 @@ export default function SecurityKeysScreen() {
 
             <TouchableOpacity
               onPress={() => copyToClipboard(keys.mnemonic, 'Recovery Seed Phrase')}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
               style={{
-                backgroundColor: 'rgba(249, 115, 22, 0.15)',
-                borderColor: 'rgba(249, 115, 22, 0.5)',
-                borderWidth: 1.5,
-                borderRadius: 16,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                borderRadius: 999,
                 paddingVertical: 14,
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -383,8 +404,8 @@ export default function SecurityKeysScreen() {
                 gap: 8,
               }}
             >
-              <Ionicons name="copy-outline" size={18} color="#F97316" />
-              <Text style={{ color: '#F97316', fontWeight: '800', fontSize: 14 }}>
+              <Ionicons name="copy-outline" size={18} color={isDark ? '#0b0b0c' : colors.accentLime} />
+              <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 14 }}>
                 Copy 12-Word Phrase
               </Text>
             </TouchableOpacity>
@@ -471,12 +492,12 @@ export default function SecurityKeysScreen() {
 
             <TouchableOpacity
               onPress={() => copyToClipboard(keys.privateKey, 'Private Key')}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
               style={{
-                backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                borderColor: 'rgba(239, 68, 68, 0.5)',
+                backgroundColor: colors.errorBg,
+                borderColor: colors.errorBorder,
                 borderWidth: 1.5,
-                borderRadius: 16,
+                borderRadius: 999,
                 paddingVertical: 14,
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -484,8 +505,8 @@ export default function SecurityKeysScreen() {
                 gap: 8,
               }}
             >
-              <Ionicons name="copy-outline" size={18} color="#EF4444" />
-              <Text style={{ color: '#EF4444', fontWeight: '800', fontSize: 14 }}>
+              <Ionicons name="copy-outline" size={18} color={colors.error} />
+              <Text style={{ color: colors.error, fontWeight: '800', fontSize: 14 }}>
                 Copy Private Key
               </Text>
             </TouchableOpacity>

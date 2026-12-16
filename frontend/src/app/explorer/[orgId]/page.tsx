@@ -3,11 +3,22 @@
 import React, { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ShieldCheck, Activity, Link as LinkIcon, AlertTriangle, ExternalLink, Lock } from "lucide-react";
+import {
+  ArrowLeft,
+  ShieldCheck,
+  Activity,
+  Link as LinkIcon,
+  AlertTriangle,
+  ExternalLink,
+  Lock,
+} from "lucide-react";
 import api from "@/lib/api";
 import { ethers } from "ethers";
 import { fetchAmoyBalance } from "@/lib/rpcProvider";
 import { BACKEND_URL, getExplorerAddressUrl, getExplorerTxUrl } from "@/lib/config";
+import PublicNavbar from "@/components/PublicNavbar";
+import PublicFooter from "@/components/PublicFooter";
+import { OvertakeLink } from "@/components/ui/OvertakePrimitives";
 
 interface Organization {
   _id: string;
@@ -30,10 +41,10 @@ interface Organization {
   };
 }
 
-function DetailOrgLogo({ logoUrl, name, size = "large" }: { logoUrl?: string; name?: string; size?: "small" | "large" }) {
+function DetailOrgLogo({ logoUrl, name }: { logoUrl?: string; name?: string }) {
   const [error, setError] = useState(false);
 
-  let src = "/images/logo.png";
+  let src = "/2D-Chainbudget.png";
   if (logoUrl && !error) {
     if (logoUrl.startsWith("http") || logoUrl.startsWith("data:")) {
       src = logoUrl;
@@ -48,7 +59,7 @@ function DetailOrgLogo({ logoUrl, name, size = "large" }: { logoUrl?: string; na
 
   if (error || !logoUrl) {
     return (
-      <div className={`w-full h-full bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300 font-bold ${size === "small" ? "text-sm rounded-lg" : "text-2xl rounded-xl"}`}>
+      <div className="w-full h-full bg-[#122020] text-[#9efc65] flex items-center justify-center font-display font-bold text-2xl rounded-2xl">
         <span>{initial}</span>
       </div>
     );
@@ -60,7 +71,7 @@ function DetailOrgLogo({ logoUrl, name, size = "large" }: { logoUrl?: string; na
       src={src}
       alt={name || "Organization"}
       onError={() => setError(true)}
-      className={`w-full h-full object-contain p-1 ${size === "small" ? "rounded-lg" : "rounded-xl"}`}
+      className="w-full h-full object-contain p-1.5 rounded-2xl"
     />
   );
 }
@@ -115,7 +126,7 @@ export default function PublicDashboardPage() {
         if (!orgData.isPrivate) {
           const [txsRes, budgetRes] = await Promise.all([
             api.get(`/public/organizations/${orgId}/transactions`),
-            api.get(`/public/organizations/${orgId}/budget`)
+            api.get(`/public/organizations/${orgId}/budget`),
           ]);
           setTransactions(txsRes.data || []);
           setBudgets(budgetRes.data || []);
@@ -136,280 +147,334 @@ export default function PublicDashboardPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-zinc-700 border-t-white rounded-full animate-spin" />
+      <div className="min-h-screen flex flex-col bg-[var(--color-bg)]">
+        <PublicNavbar />
+        <div className="flex-1 flex items-center justify-center">
+          <div className="w-9 h-9 border-2 border-[var(--color-border-strong)] border-t-[var(--color-text)] rounded-full animate-spin" />
+        </div>
       </div>
     );
   }
 
   if (error || !org) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex flex-col items-center justify-center text-center p-6 text-white">
-        <AlertTriangle className="w-10 h-10 text-rose-400 mb-3" />
-        <h1 className="text-lg font-semibold mb-1">Organization Not Found</h1>
-        <p className="text-zinc-400 text-xs mb-5 max-w-sm">{error}</p>
-        <Link href="/explorer" className="px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold rounded-lg inline-flex items-center gap-2 transition-colors">
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to Explorer
-        </Link>
+      <div className="min-h-screen flex flex-col bg-[var(--color-bg)] text-[var(--color-text)]">
+        <PublicNavbar />
+        <div className="flex-1 flex flex-col items-center justify-center text-center p-6">
+          <div className="w-14 h-14 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-4">
+            <AlertTriangle className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <h1 className="font-display text-2xl font-semibold mb-2">Organization not found</h1>
+          <p className="text-sm text-[var(--color-text-muted)] mb-6 max-w-sm">{error}</p>
+          <OvertakeLink href="/explorer" variant="primary" size="md">
+            Back to Explorer
+          </OvertakeLink>
+        </div>
       </div>
     );
   }
 
-  const getScoreDotColor = (score: number) => {
-    if (score >= 80) return "bg-emerald-400";
-    if (score >= 50) return "bg-zinc-400";
-    return "bg-rose-400";
-  };
-
   const totalAllocated = budgets.reduce((acc, b) => acc + b.allocated, 0);
   const totalSpent = budgets.reduce((acc, b) => acc + b.spent, 0);
-  const totalBudgetPercentage = totalAllocated > 0 ? Math.min(100, Math.round((totalSpent / totalAllocated) * 100)) : 0;
+  const totalBudgetPercentage =
+    totalAllocated > 0 ? Math.min(100, Math.round((totalSpent / totalAllocated) * 100)) : 0;
 
   return (
-    <main className="min-h-screen bg-[#09090b] text-white">
-      {/* ── Top Navigation Bar ── */}
-      <nav className="flex items-center justify-between px-6 py-3.5 border-b border-zinc-800 bg-[#09090b]/90 backdrop-blur-md sticky top-0 z-50">
-        <Link href="/explorer" className="flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors text-xs font-medium">
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Explorer</span>
-        </Link>
-        <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800 shrink-0">
-            <DetailOrgLogo logoUrl={org.logoUrl} name={org.name} size="small" />
-          </div>
-          <span className="font-semibold text-xs tracking-tight text-white">{org.name}</span>
-        </div>
-      </nav>
+    <div className="min-h-screen flex flex-col bg-[var(--color-bg)] text-[var(--color-text)] overflow-x-clip">
+      <PublicNavbar />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 md:py-8 space-y-5">
-        {/* ── Header Profile Card ── */}
-        <div className="bg-[#121215] border border-zinc-800 rounded-xl p-5 md:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-sm">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 md:w-20 md:h-20 rounded-xl bg-zinc-900 border border-zinc-800 p-2 shrink-0 overflow-hidden">
-              <DetailOrgLogo logoUrl={org.logoUrl} name={org.name} size="large" />
+      <main className="flex-1 max-w-[1920px] mx-auto w-full px-3 sm:px-5 lg:px-6 py-6 sm:py-8 space-y-6">
+        {/* Back Breadcrumb */}
+        <div>
+          <Link
+            href="/explorer"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-xs font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Back to Public Explorer</span>
+          </Link>
+        </div>
+
+        {/* Organization Header Shell */}
+        <section className="ot-section-shell p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="flex items-start sm:items-center gap-4 sm:gap-5">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[var(--color-surface-card)] border border-[var(--color-border)] shrink-0 overflow-hidden shadow-xs">
+              <DetailOrgLogo logoUrl={org.logoUrl} name={org.name} />
             </div>
             <div>
-              <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                <span className="px-2 py-0.5 rounded bg-zinc-900 text-[10px] font-medium text-zinc-400 uppercase tracking-wider border border-zinc-800">
-                  {org.type ? org.type.replace('_', ' ') : 'ORG'}
+              <div className="flex items-center gap-2 mb-2 flex-wrap">
+                <span className="px-3 py-1 rounded-full bg-[var(--color-surface-card)] border border-[var(--color-border)] text-xs font-medium capitalize text-[var(--color-text)]">
+                  {org.type ? org.type.replace("_", " ") : "Organization"}
                 </span>
                 {org.verification?.status === "verified" ? (
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-[10px] font-semibold text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3 text-emerald-400" />
-                    Verified Legitimacy ({org.verification.tier === "light" ? "Light Tier" : "Standard Tier"})
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#122020] text-[#9efc65] text-xs font-semibold">
+                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                    Verified ({org.verification.tier === "light" ? "Light" : "Standard"})
                   </span>
                 ) : org.verification?.status === "revoked" ? (
-                  <span className="px-2 py-0.5 rounded bg-rose-500/10 text-[10px] font-semibold text-rose-400 border border-rose-500/30">
-                    Verification Revoked
+                  <span className="px-3 py-1 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-semibold">
+                    Verification revoked
                   </span>
                 ) : null}
                 {org.contractAddress && (
-                  <a 
-                    href={getExplorerAddressUrl(org.contractAddress)} 
-                    target="_blank" 
-                    rel="noopener noreferrer" 
-                    className="px-2 py-0.5 rounded bg-zinc-900 text-[10px] font-medium text-zinc-300 uppercase tracking-wider border border-zinc-800 flex items-center gap-1 hover:text-white transition-colors"
+                  <a
+                    href={getExplorerAddressUrl(org.contractAddress)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[var(--color-surface-card)] border border-[var(--color-border)] text-xs font-mono text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors"
                   >
-                    <LinkIcon className="w-2.5 h-2.5 text-zinc-400" /> Polygon Amoy
+                    <LinkIcon className="w-3 h-3" aria-hidden="true" /> Polygon Amoy
                   </a>
                 )}
               </div>
-              <h1 className="text-lg md:text-2xl font-semibold tracking-tight text-white mb-1">{org.name || "Unknown Organization"}</h1>
-              <p className="text-xs text-zinc-400 max-w-xl leading-relaxed">{org.description || "Public verified organization ledger on Polygon."}</p>
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-[-0.025em] text-[var(--color-text)]">
+                {org.name || "Unknown Organization"}
+              </h1>
+              <p className="text-sm text-[var(--color-text-muted)] max-w-2xl mt-1 leading-relaxed">
+                {org.description || "Public verified organization ledger anchored on Polygon."}
+              </p>
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-zinc-900 border border-zinc-800 flex flex-col items-center justify-center min-w-32 text-center shadow-xs">
-            <span className="text-[10px] uppercase tracking-wider font-medium mb-1 text-zinc-400 flex items-center gap-1.5">
-              <span className={`w-1.5 h-1.5 rounded-full ${getScoreDotColor(org.transparencyScore || 0)}`} />
+          {/* Warm Butter-Yellow Overtake Score Bento Tile */}
+          <div className="rounded-[22px] bg-[#fde589] text-[#0b0b0c] px-6 py-4 flex flex-col items-center justify-center min-w-[160px] text-center border border-[#0b0b0c]/10 shrink-0">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#0b0b0c]/75">
               Transparency Score
             </span>
-            <div className="text-2xl font-bold font-mono text-white">{org.transparencyScore || 0}%</div>
+            <div className="font-display text-4xl font-bold tabular-nums mt-0.5">
+              {org.transparencyScore || 0}%
+            </div>
           </div>
-        </div>
+        </section>
 
-        {/* ── On-Chain Verification Attestation Banner ── */}
+        {/* On-Chain Attestation Banner */}
         {org.verification?.status === "verified" && (
-          <div className="p-4 rounded-xl bg-[#121215] border border-zinc-800 flex flex-wrap items-center justify-between gap-3 text-xs shadow-sm">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+          <div className="rounded-[22px] bg-[#122020] text-white border border-white/10 p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-[#9efc65]/15 border border-[#9efc65]/30 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5 text-[#9efc65]" aria-hidden="true" />
               </div>
-              <div>
-                <p className="font-semibold text-white text-xs">
-                  On-Chain Legitimacy Attestation ({org.verification.tier === "light" ? "Light Tier" : "Standard Tier"})
+              <div className="min-w-0">
+                <p className="font-display font-semibold text-sm text-white">
+                  On-chain legitimacy attestation ({org.verification.tier === "light" ? "Light Tier" : "Standard Tier"})
                 </p>
-                <p className="text-[11px] text-zinc-400 font-mono">
+                <p className="text-xs text-white/65 font-mono truncate">
                   Dossier Keccak-256: {org.verification.dossierHash || "Off-chain verified"}
                 </p>
               </div>
             </div>
-
             {org.verification.attestationTxHash && (
-              <a
+              <OvertakeLink
                 href={getExplorerTxUrl(org.verification.attestationTxHash)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 text-xs text-emerald-400 hover:text-emerald-300 font-mono transition-colors"
+                external
+                variant="light"
+                size="sm"
               >
-                <span>PolygonScan</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+                PolygonScan proof
+              </OvertakeLink>
             )}
           </div>
         )}
 
         {org.isPrivate ? (
-          <div className="bg-[#121215] rounded-xl p-10 text-center border border-zinc-800 flex flex-col items-center justify-center shadow-sm">
-            <div className="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-3 text-zinc-400">
-              <Lock className="w-5 h-5" />
+          <div className="ot-section-shell p-10 sm:p-14 text-center flex flex-col items-center">
+            <div className="w-14 h-14 rounded-full bg-[#122020] text-[#9efc65] flex items-center justify-center mb-4">
+              <Lock className="w-6 h-6" aria-hidden="true" />
             </div>
-            <h2 className="text-base font-semibold text-white mb-1">Private Institutional Ledger</h2>
-            <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
-              This organization has restricted public access. Only authenticated active members can inspect treasury balances, budget lines, and transactions.
+            <h2 className="font-display text-2xl font-semibold text-[var(--color-text)]">
+              Private institutional ledger
+            </h2>
+            <p className="text-sm text-[var(--color-text-muted)] max-w-md mt-2 leading-relaxed mb-6">
+              This organization restricts public visibility. Authenticated active members can inspect treasury balances and transactions inside the workspace.
             </p>
-            <Link href="/dashboard" className="mt-5 px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold rounded-lg transition-colors shadow-xs">
-              Go to Member Dashboard
-            </Link>
+            <OvertakeLink href="/dashboard" variant="primary" size="md">
+              Go to member dashboard
+            </OvertakeLink>
           </div>
         ) : (
           <>
-            {/* ── Overview Stats ── */}
+            {/* Overview Stats Bento */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              {/* Live Balance Card */}
-              <div className="bg-[#121215] rounded-xl p-5 flex flex-col justify-between border border-zinc-800 shadow-sm">
+              {/* Dark Forest Live Balance Card */}
+              <div className="ot-anchor-dark ot-dot-matrix p-6 flex flex-col justify-between min-h-[200px]">
                 <div>
-                  <div className="flex items-center gap-2 mb-3">
-                    <Activity className="w-4 h-4 text-zinc-400" />
-                    <h3 className="text-xs font-medium text-zinc-400 uppercase tracking-wider">Treasury Vault Balance</h3>
+                  <div className="flex items-center justify-between mb-4">
+                    <span className="px-3 py-1 rounded-full bg-white/10 text-xs font-medium text-white/85">
+                      Treasury vault balance
+                    </span>
+                    <Activity className="w-4 h-4 text-[#9efc65]" aria-hidden="true" />
                   </div>
-                  <div className="py-1">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-3xl font-bold text-white font-mono tracking-tight">
-                        {balance || "0.0000"}
-                      </span>
-                      <span className="text-sm font-semibold text-zinc-400 font-mono">POL</span>
-                    </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-display text-4xl font-semibold text-[#9efc65] tabular-nums">
+                      {balance || "0.0000"}
+                    </span>
+                    <span className="text-sm font-mono font-semibold text-white/75">POL</span>
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-zinc-800/80 mt-3">
+                <div className="pt-4 border-t border-white/10 mt-4 text-xs font-mono text-white/65 flex items-center justify-between gap-2">
                   {org.contractAddress ? (
-                    <div className="text-[11px] text-zinc-400 flex items-center justify-between font-mono">
-                      <span>{org.contractAddress.slice(0, 8)}...{org.contractAddress.slice(-6)}</span>
-                      <a href={getExplorerAddressUrl(org.contractAddress)} target="_blank" rel="noopener noreferrer" className="text-zinc-200 hover:text-white hover:underline flex items-center gap-1">
-                        PolygonScan <ExternalLink className="w-2.5 h-2.5" />
+                    <>
+                      <span>
+                        {org.contractAddress.slice(0, 8)}...{org.contractAddress.slice(-6)}
+                      </span>
+                      <a
+                        href={getExplorerAddressUrl(org.contractAddress)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-white hover:text-[#9efc65] inline-flex items-center gap-1 transition-colors"
+                      >
+                        PolygonScan <ExternalLink className="w-3 h-3" aria-hidden="true" />
                       </a>
-                    </div>
+                    </>
                   ) : (
-                    <p className="text-[11px] text-zinc-400">
-                      Master Vault (<a href={getExplorerAddressUrl()} target="_blank" rel="noopener noreferrer" className="text-zinc-200 underline">PolygonScan</a>)
-                    </p>
+                    <a
+                      href={getExplorerAddressUrl()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-white hover:text-[#9efc65] underline"
+                    >
+                      View Master Vault on PolygonScan
+                    </a>
                   )}
                 </div>
               </div>
 
-              {/* Budget Overview Card */}
-              <div className="lg:col-span-2 bg-[#121215] rounded-xl p-5 border border-zinc-800 shadow-sm flex flex-col justify-between">
+              {/* Budget Utilization Card */}
+              <div className="lg:col-span-2 ot-card p-6 flex flex-col justify-between">
                 <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-zinc-400" />
-                      <h3 className="text-xs font-medium text-zinc-400 uppercase tracking-wider">Budget Allocation Utilization</h3>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-xs text-zinc-500 mr-1.5">Total Cap:</span>
-                      <span className="text-xs font-semibold text-white font-mono">₱{(totalAllocated || 0).toLocaleString()}</span>
-                    </div>
+                  <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+                    <h2 className="font-display text-lg font-semibold text-[var(--color-text)]">
+                      Budget allocation utilization
+                    </h2>
+                    <span className="px-3 py-1 rounded-full bg-[var(--color-surface)] text-xs font-mono font-semibold text-[var(--color-text)]">
+                      Cap: ₱{(totalAllocated || 0).toLocaleString()}
+                    </span>
                   </div>
 
-                  <div className="mb-4 space-y-1.5">
+                  <div className="space-y-2 mb-5">
                     <div className="flex justify-between text-xs font-mono">
-                      <span className="text-zinc-400">Disbursed Funds: ₱{(totalSpent || 0).toLocaleString()}</span>
-                      <span className="text-zinc-200 font-medium">{totalBudgetPercentage || 0}%</span>
+                      <span className="text-[var(--color-text-muted)]">
+                        Disbursed: ₱{(totalSpent || 0).toLocaleString()}
+                      </span>
+                      <span className="font-bold text-[var(--color-text)]">
+                        {totalBudgetPercentage}%
+                      </span>
                     </div>
-                    <div className="w-full bg-zinc-800 rounded-full h-1.5 overflow-hidden">
-                      <div 
-                        className="bg-white h-full rounded-full transition-all duration-300"
-                        style={{ width: `${totalBudgetPercentage || 0}%` }}
+                    <div className="w-full bg-[var(--color-surface)] rounded-full h-2.5 overflow-hidden">
+                      <div
+                        className="bg-[#0b0b0c] dark:bg-[#9efc65] h-full rounded-full transition-all duration-300"
+                        style={{ width: `${totalBudgetPercentage}%` }}
                       />
                     </div>
                   </div>
                 </div>
 
-                {/* Top Categories Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-zinc-800/80">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-4 border-t border-[var(--color-border)]">
                   {(budgets || []).slice(0, 4).map((b) => (
-                    <div key={b._id} className="bg-zinc-900 rounded-lg p-2.5 border border-zinc-800">
-                      <p className="text-[10px] text-zinc-400 font-medium uppercase truncate mb-0.5" title={b.name || "Budget"}>{b.name || "Budget"}</p>
-                      <p className="text-xs font-semibold text-white font-mono">₱{(b.spent || 0).toLocaleString()}</p>
+                    <div
+                      key={b._id}
+                      className="rounded-2xl bg-[var(--color-surface)] p-3 border border-[var(--color-border)]"
+                    >
+                      <p
+                        className="text-[11px] font-medium text-[var(--color-text-muted)] truncate"
+                        title={b.name || "Budget"}
+                      >
+                        {b.name || "Budget"}
+                      </p>
+                      <p className="font-mono text-sm font-semibold text-[var(--color-text)] mt-0.5 tabular-nums">
+                        ₱{(b.spent || 0).toLocaleString()}
+                      </p>
                     </div>
                   ))}
                   {(!budgets || budgets.length === 0) && (
-                    <div className="col-span-full text-center text-xs text-zinc-500 py-2">No public budget line items registered.</div>
+                    <div className="col-span-full text-center text-xs text-[var(--color-text-muted)] py-2">
+                      No public budget line items registered.
+                    </div>
                   )}
                 </div>
               </div>
             </div>
 
-            {/* ── Public Verified Ledger Table ── */}
-            <div className="bg-[#121215] rounded-xl border border-zinc-800 shadow-sm overflow-hidden">
-              <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
+            {/* Verified Public Ledger Table */}
+            <div className="ot-card overflow-hidden">
+              <div className="px-6 py-4 border-b border-[var(--color-border)] flex items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">Verified Public Ledger</h2>
-                  <p className="text-[11px] text-zinc-500">Immutable cryptographic record of disbursements and receipts</p>
+                  <h2 className="font-display text-lg font-semibold text-[var(--color-text)]">
+                    Verified public ledger
+                  </h2>
+                  <p className="text-xs text-[var(--color-text-muted)]">
+                    Immutable cryptographic record of disbursements and inflows
+                  </p>
                 </div>
+                <span className="px-3 py-1 rounded-full bg-[var(--color-surface)] font-mono text-xs font-semibold text-[var(--color-text)]">
+                  {transactions.length} entries
+                </span>
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="border-b border-zinc-800 bg-[#0e0e11] text-zinc-400 text-[11px] font-medium uppercase tracking-wider">
-                      <th className="p-3 pl-4">Date</th>
-                      <th className="p-3">Description</th>
-                      <th className="p-3">Category</th>
-                      <th className="p-3 text-right">Amount</th>
-                      <th className="p-3 text-center pr-4">Proof</th>
+                    <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-muted)] text-xs font-medium">
+                      <th className="py-3 px-6">Date</th>
+                      <th className="py-3 px-4">Description</th>
+                      <th className="py-3 px-4">Category</th>
+                      <th className="py-3 px-4 text-right">Amount</th>
+                      <th className="py-3 px-6 text-center">Proof</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-800/80">
-                    {(!transactions || transactions.length === 0) ? (
+                  <tbody className="divide-y divide-[var(--color-border)]">
+                    {!transactions || transactions.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-8 text-center text-zinc-500 text-xs">
-                          No verified on-chain transactions yet.
+                        <td
+                          colSpan={5}
+                          className="py-12 text-center text-sm text-[var(--color-text-muted)]"
+                        >
+                          No verified on-chain transactions recorded yet.
                         </td>
                       </tr>
                     ) : (
                       transactions.map((tx) => (
-                        <tr key={tx._id} className="hover:bg-zinc-900/50 transition-colors">
-                          <td className="p-3 pl-4 text-zinc-500 font-mono whitespace-nowrap">
-                            {tx.createdAt ? new Date(tx.createdAt).toLocaleDateString() : "Unknown"}
+                        <tr
+                          key={tx._id}
+                          className="hover:bg-[var(--color-surface)]/60 transition-colors"
+                        >
+                          <td className="py-3.5 px-6 text-xs text-[var(--color-text-muted)] font-mono whitespace-nowrap">
+                            {tx.createdAt
+                              ? new Date(tx.createdAt).toLocaleDateString()
+                              : "Unknown"}
                           </td>
-                          <td className="p-3 text-zinc-200 font-medium">
+                          <td className="py-3.5 px-4 font-medium text-[var(--color-text)]">
                             {tx.description || "No description"}
                           </td>
-                          <td className="p-3">
-                            <span className="px-2 py-0.5 rounded bg-zinc-900 text-[10px] text-zinc-400 border border-zinc-800">
+                          <td className="py-3.5 px-4">
+                            <span className="px-2.5 py-1 rounded-full bg-[var(--color-surface)] text-xs font-medium text-[var(--color-text-muted)]">
                               {tx.category || "General"}
                             </span>
                           </td>
-                          <td className={`p-3 text-right font-semibold font-mono whitespace-nowrap ${tx.type === "income" ? "text-emerald-400" : "text-zinc-200"}`}>
+                          <td
+                            className={`py-3.5 px-4 text-right font-mono font-semibold whitespace-nowrap tabular-nums ${
+                              tx.type === "income"
+                                ? "text-[#15803d] dark:text-[#9efc65]"
+                                : "text-[var(--color-text)]"
+                            }`}
+                          >
                             {tx.type === "income" ? "+" : "-"}₱{(tx.amount || 0).toLocaleString()}
                           </td>
-                          <td className="p-3 text-center pr-4">
+                          <td className="py-3.5 px-6 text-center">
                             {tx.blockchainTxHash ? (
-                              <a 
-                                href={getExplorerTxUrl(tx.blockchainTxHash)} 
-                                target="_blank" 
+                              <a
+                                href={getExplorerTxUrl(tx.blockchainTxHash)}
+                                target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 text-zinc-300 hover:text-white transition-colors border border-zinc-800 text-[10px] font-mono"
-                                title="Verify on Polygonscan"
+                                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#122020] text-[#9efc65] hover:opacity-90 transition-opacity text-xs font-mono font-semibold"
+                                title="Verify on PolygonScan"
                               >
                                 <span>Verify</span>
-                                <ExternalLink className="w-2.5 h-2.5" />
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
                               </a>
                             ) : (
-                              <span className="text-zinc-600">-</span>
+                              <span className="text-[var(--color-text-subtle)]">—</span>
                             )}
                           </td>
                         </tr>
@@ -421,8 +486,9 @@ export default function PublicDashboardPage() {
             </div>
           </>
         )}
+      </main>
 
-      </div>
-    </main>
+      <PublicFooter showHeroCta={false} />
+    </div>
   );
 }

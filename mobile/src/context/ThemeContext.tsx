@@ -12,6 +12,7 @@ interface ThemeContextValue {
   isDark: boolean;
   colors: ThemeColors;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
+  toggleTheme: () => Promise<void>;
   navigationTheme: NavTheme;
 }
 
@@ -19,7 +20,7 @@ const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const deviceColorScheme = useColorScheme(); // 'light' | 'dark' | null
-  const [themeMode, setThemeModeState] = useState<ThemeMode>('system');
+  const [themeMode, setThemeModeState] = useState<ThemeMode>('light');
   const [isLoaded, setIsLoaded] = useState(false);
 
   // 1. Load saved theme preference on mount
@@ -39,11 +40,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     loadSavedTheme();
   }, []);
 
-  // 2. Resolve active theme (Light or Dark)
+  // 2. Resolve active theme (Overtake Light-first default with full Dark toggle)
   const activeTheme: ThemeType = useMemo(() => {
     if (themeMode === 'light') return 'light';
     if (themeMode === 'dark') return 'dark';
-    return deviceColorScheme === 'light' ? 'light' : 'dark';
+    return deviceColorScheme === 'dark' ? 'dark' : 'light';
   }, [themeMode, deviceColorScheme]);
 
   const isDark = activeTheme === 'dark';
@@ -57,6 +58,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.warn('Failed to persist theme preference:', err);
     }
+  };
+
+  const toggleTheme = async () => {
+    await setThemeMode(isDark ? 'light' : 'dark');
   };
 
   // 4. Construct matching React Navigation theme
@@ -83,6 +88,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     isDark,
     colors,
     setThemeMode,
+    toggleTheme,
     navigationTheme,
   }), [themeMode, activeTheme, isDark, colors, navigationTheme]);
 

@@ -120,7 +120,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         return {
           bg: colors.infoBg,
           border: colors.infoBorder,
-          text: colors.accentBlue,
+          text: colors.info,
           icon: 'information-circle' as const,
         };
     }
@@ -138,8 +138,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             {
               transform: [{ translateY }],
               opacity,
-              backgroundColor: isDark ? 'rgba(18, 18, 24, 0.95)' : 'rgba(255, 255, 255, 0.98)',
-              borderColor: styleConfig.border,
+              backgroundColor: isDark ? '#171718' : '#122020',
+              borderColor: isDark ? styleConfig.border : 'rgba(158, 252, 101, 0.25)',
             },
           ]}
         >
@@ -149,16 +149,28 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             style={styles.content}
           >
             <View style={[styles.iconWrap, { backgroundColor: styleConfig.bg }]}>
-              <Ionicons name={styleConfig.icon} size={20} color={styleConfig.text} />
+              <Ionicons
+                name={styleConfig.icon}
+                size={20}
+                color={
+                  toast.type === 'success'
+                    ? '#9efc65'
+                    : toast.type === 'error'
+                    ? '#f87171'
+                    : toast.type === 'warning'
+                    ? '#fde589'
+                    : '#ffbcfc'
+                }
+              />
             </View>
             <Text
-              style={[styles.message, { color: colors.textPrimary }]}
+              style={[styles.message, { color: '#ffffff' }]}
               numberOfLines={2}
             >
               {toast.message}
             </Text>
             <TouchableOpacity onPress={hideToast} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-              <Ionicons name="close" size={16} color={colors.textMuted} />
+              <Ionicons name="close" size={16} color="rgba(255, 255, 255, 0.7)" />
             </TouchableOpacity>
           </TouchableOpacity>
         </Animated.View>
@@ -176,7 +188,7 @@ const styles = StyleSheet.create({
     left: 16,
     right: 16,
     zIndex: 9999,
-    borderRadius: 18,
+    borderRadius: 999,
     borderWidth: 1.5,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 6 },

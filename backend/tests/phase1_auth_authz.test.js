@@ -352,13 +352,19 @@ describe("Phase 1: Auth & Authorization Integration Suite", () => {
       return makeQuery(null);
     };
     User.find = (query) => {
-      const targetOrg = query?.["memberships.organization"]?.toString();
+      const targetOrg = (
+        query?.memberships?.$elemMatch?.organization || query?.["memberships.organization"]
+      )?.toString();
+      const requireUserActive = query?.isActive;
       const matches = [...usersById.values()]
-        .filter((u) =>
-          (u.memberships || []).some(
+        .filter((u) => {
+          if (requireUserActive && typeof requireUserActive === "object" && requireUserActive.$ne === false) {
+            if (u.isActive === false) return false;
+          }
+          return (u.memberships || []).some(
             (m) => m.organization.toString() === targetOrg && m.isActive !== false
-          )
-        )
+          );
+        })
         .map((u) => ({
           _id: u._id,
           displayName: u.displayName,

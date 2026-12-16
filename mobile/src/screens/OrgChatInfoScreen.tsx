@@ -22,7 +22,6 @@ import {
   Modal,
   Animated,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation } from '@react-navigation/native';
@@ -278,13 +277,13 @@ export default function OrgChatInfoScreen() {
   const getRoleBadge = (level: number, label?: string) => {
     switch (level) {
       case 1:
-        return { label: label || 'President', bg: 'rgba(239, 68, 68, 0.15)', text: '#EF4444' };
+        return { label: label || 'President', bg: colors.anchorDark, text: colors.accentLime };
       case 2:
-        return { label: label || 'Auditor', bg: 'rgba(245, 158, 11, 0.15)', text: '#F59E0B' };
+        return { label: label || 'Auditor', bg: isDark ? 'rgba(253, 229, 137, 0.16)' : colors.accentYellow, text: isDark ? colors.accentYellow : '#0b0b0c' };
       case 3:
-        return { label: label || 'Treasurer', bg: 'rgba(59, 130, 246, 0.15)', text: '#3B82F6' };
+        return { label: label || 'Treasurer', bg: isDark ? 'rgba(255, 188, 252, 0.16)' : colors.accentPink, text: isDark ? colors.accentPink : '#0b0b0c' };
       default:
-        return { label: label || 'Member', bg: 'rgba(168, 85, 247, 0.15)', text: '#A855F7' };
+        return { label: label || 'Member', bg: colors.surface, text: colors.textSecondary };
     }
   };
 
@@ -292,7 +291,7 @@ export default function OrgChatInfoScreen() {
   const orgName = orgDetails?.name || currentOrg?.name || 'Organization';
 
   return (
-    <View style={{ flex: 1, backgroundColor: isDark ? '#0F172A' : '#F8FAFC' }}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
 
       {/* ── TOP HEADER BAR ── */}
@@ -340,25 +339,20 @@ export default function OrgChatInfoScreen() {
                 width: 86,
                 height: 86,
                 borderRadius: 43,
-                borderWidth: 3,
-                borderColor: colors.primary,
+                borderWidth: 2.5,
+                borderColor: colors.accentLime,
                 overflow: 'hidden',
-                backgroundColor: colors.primaryMuted,
+                backgroundColor: colors.anchorDark,
                 alignItems: 'center',
                 justifyContent: 'center',
-                shadowColor: colors.primary,
-                shadowOffset: { width: 0, height: 4 },
-                shadowOpacity: 0.3,
-                shadowRadius: 8,
-                elevation: 4,
               }}
             >
               {isUploadingLogo ? (
-                <ActivityIndicator size="large" color={colors.primary} />
+                <ActivityIndicator size="large" color={colors.accentLime} />
               ) : resolvedLogo ? (
                 <Image source={{ uri: resolvedLogo }} style={{ width: '100%', height: '100%' }} />
               ) : (
-                <Text style={{ color: '#FFFFFF', fontSize: 32, fontWeight: '800' }}>
+                <Text style={{ color: colors.accentLime, fontSize: 32, fontWeight: '900' }}>
                   {orgName.charAt(0).toUpperCase()}
                 </Text>
               )}
@@ -378,10 +372,10 @@ export default function OrgChatInfoScreen() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderWidth: 2,
-                  borderColor: isDark ? '#0F172A' : '#FFFFFF',
+                  borderColor: colors.background,
                 }}
               >
-                <Ionicons name="camera" size={14} color="#FFFFFF" />
+                <Ionicons name="camera" size={14} color={colors.textInverse} />
               </View>
             )}
           </TouchableOpacity>
@@ -490,16 +484,30 @@ export default function OrgChatInfoScreen() {
               ) : null}
 
               <View style={{ marginBottom: 12 }}>
-                <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Organization Wallet Address</Text>
-                <TouchableOpacity
-                  onPress={() => copyToClipboard(orgDetails?.treasuryWallet || orgDetails?.walletAddress || '0x...', 'Wallet Address')}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}
-                >
-                  <Text style={{ color: colors.primary, fontSize: 12, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' }}>
-                    {orgDetails?.treasuryWallet || orgDetails?.walletAddress || 'Not set'}
-                  </Text>
-                  <Ionicons name="copy-outline" size={14} color={colors.primary} />
-                </TouchableOpacity>
+                <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Treasury Contract Address</Text>
+                {(() => {
+                  const treasuryAddr =
+                    orgDetails?.contractAddress ||
+                    orgDetails?.treasuryWallet ||
+                    orgDetails?.walletAddress ||
+                    '';
+                  return (
+                    <TouchableOpacity
+                      disabled={!treasuryAddr}
+                      onPress={() => {
+                        if (treasuryAddr) {
+                          void copyToClipboard(treasuryAddr, 'Treasury Address');
+                        }
+                      }}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}
+                    >
+                      <Text style={{ color: treasuryAddr ? colors.primary : colors.textMuted, fontSize: 12, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' }}>
+                        {treasuryAddr || 'Not deployed yet'}
+                      </Text>
+                      {treasuryAddr ? <Ionicons name="copy-outline" size={14} color={colors.primary} /> : null}
+                    </TouchableOpacity>
+                  );
+                })()}
               </View>
 
               <View style={{ flexDirection: 'row', gap: 16 }}>
@@ -571,7 +579,7 @@ export default function OrgChatInfoScreen() {
                               width: 34,
                               height: 34,
                               borderRadius: 17,
-                              backgroundColor: colors.primary,
+                              backgroundColor: colors.anchorDark,
                               alignItems: 'center',
                               justifyContent: 'center',
                               overflow: 'hidden',
@@ -580,7 +588,7 @@ export default function OrgChatInfoScreen() {
                             {mAvatar ? (
                               <Image source={{ uri: mAvatar }} style={{ width: 34, height: 34 }} />
                             ) : (
-                              <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>
+                              <Text style={{ color: colors.accentLime, fontWeight: '800', fontSize: 13 }}>
                                 {mName.charAt(0).toUpperCase()}
                               </Text>
                             )}
@@ -742,19 +750,14 @@ export default function OrgChatInfoScreen() {
           <Animated.View
             style={{
               transform: [{ scale: emblemScaleAnim }],
-              backgroundColor: isDark ? '#13121d' : '#ffffff',
+              backgroundColor: colors.card,
               borderColor: colors.border,
-              borderWidth: 1.5,
+              borderWidth: 1,
               borderRadius: 28,
               padding: 24,
               width: '100%',
               maxWidth: 340,
               alignItems: 'center',
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 10 },
-              shadowOpacity: 0.35,
-              shadowRadius: 20,
-              elevation: 10,
             }}
           >
             {/* Glowing Pulse Ring + Emblem Avatar */}
@@ -765,9 +768,9 @@ export default function OrgChatInfoScreen() {
                   width: 96,
                   height: 96,
                   borderRadius: 48,
-                  backgroundColor: colors.successBg || 'rgba(34, 197, 94, 0.15)',
+                  backgroundColor: colors.successBg,
                   borderWidth: 1.5,
-                  borderColor: colors.successBorder || 'rgba(34, 197, 94, 0.3)',
+                  borderColor: colors.successBorder,
                   transform: [{ scale: emblemPulseAnim }],
                 }}
               />
@@ -776,18 +779,13 @@ export default function OrgChatInfoScreen() {
                   width: 76,
                   height: 76,
                   borderRadius: 26,
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
-                  borderColor: '#10B981',
-                  borderWidth: 2.5,
+                  backgroundColor: colors.anchorDark,
+                  borderColor: colors.accentLime,
+                  borderWidth: 2,
                   alignItems: 'center',
                   justifyContent: 'center',
                   overflow: 'hidden',
                   position: 'relative',
-                  shadowColor: '#10B981',
-                  shadowOffset: { width: 0, height: 4 },
-                  shadowOpacity: 0.3,
-                  shadowRadius: 10,
-                  elevation: 6,
                 }}
               >
                 {uploadedEmblemUrl || orgLogoUrl ? (
@@ -797,27 +795,27 @@ export default function OrgChatInfoScreen() {
                     resizeMode="cover"
                   />
                 ) : (
-                  <Ionicons name="business" size={36} color="#10B981" />
+                  <Ionicons name="business" size={34} color={colors.accentLime} />
                 )}
               </View>
 
-              {/* Success Green Check Badge */}
+              {/* Success Lime Check Badge */}
               <View
                 style={{
                   position: 'absolute',
                   bottom: -4,
                   right: -4,
-                  backgroundColor: '#10B981',
+                  backgroundColor: colors.anchorDark,
                   width: 26,
                   height: 26,
                   borderRadius: 13,
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderWidth: 2,
-                  borderColor: isDark ? '#13121d' : '#ffffff',
+                  borderColor: colors.card,
                 }}
               >
-                <Ionicons name="checkmark" size={16} color="#ffffff" />
+                <Ionicons name="checkmark" size={15} color={colors.accentLime} />
               </View>
             </View>
 
@@ -836,18 +834,16 @@ export default function OrgChatInfoScreen() {
 
             <View
               style={{
-                backgroundColor: colors.primaryMuted,
-                borderColor: colors.primary + '30',
-                borderWidth: 1,
+                backgroundColor: colors.anchorDark,
                 paddingHorizontal: 12,
-                paddingVertical: 3,
-                borderRadius: 12,
+                paddingVertical: 4,
+                borderRadius: 999,
                 marginBottom: 14,
               }}
             >
               <Text
                 style={{
-                  color: colors.primary,
+                  color: colors.accentLime,
                   fontSize: 12,
                   fontWeight: '800',
                 }}
@@ -877,26 +873,21 @@ export default function OrgChatInfoScreen() {
                 setShowEmblemSuccessModal(false);
               }}
               activeOpacity={0.85}
-              style={{ width: '100%' }}
+              style={{
+                width: '100%',
+                borderRadius: 999,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                paddingVertical: 15,
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexDirection: 'row',
+                gap: 8,
+              }}
             >
-              <LinearGradient
-                colors={['#10B981', '#059669']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{
-                  borderRadius: 16,
-                  paddingVertical: 14,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexDirection: 'row',
-                  gap: 8,
-                }}
-              >
-                <Ionicons name="checkmark-circle" size={18} color="#ffffff" />
-                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 15 }}>
-                  Done & Synchronized
-                </Text>
-              </LinearGradient>
+              <Ionicons name="checkmark-circle" size={18} color={isDark ? '#0b0b0c' : colors.accentLime} />
+              <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 15 }}>
+                Done & Synchronized
+              </Text>
             </TouchableOpacity>
           </Animated.View>
         </View>

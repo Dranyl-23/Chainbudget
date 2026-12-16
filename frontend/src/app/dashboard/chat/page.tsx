@@ -13,28 +13,24 @@ export default function DashboardChatRedirect() {
   }, [router]);
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] p-8 text-center bg-[#101014] border border-zinc-800 rounded-2xl select-none animate-fade-in">
-      <div className="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300 mb-4 shadow-sm">
-        <MessageSquare className="w-6 h-6 animate-pulse" />
+    <div className="ot-card flex flex-col items-center justify-center min-h-[60vh] p-8 text-center select-none animate-fade-in">
+      <div className="w-14 h-14 rounded-2xl bg-[#122020] text-[#9efc65] flex items-center justify-center mb-4">
+        <MessageSquare className="w-6 h-6 animate-pulse" aria-hidden="true" />
       </div>
-      <h2 className="text-base font-semibold text-white mb-1.5">Opening Fullscreen Studio Chat...</h2>
-      <p className="text-xs text-zinc-400 max-w-sm mb-6 leading-relaxed">
-        Redirecting you to the standalone 100% fullscreen chat workspace.
+      <h1 className="font-display text-lg font-semibold text-[var(--color-text)] mb-1.5">
+        Opening organization chat...
+      </h1>
+      <p className="text-xs sm:text-sm text-[var(--color-text-muted)] max-w-sm mb-6 leading-relaxed">
+        Redirecting you to the standalone fullscreen chat workspace.
       </p>
-      <div className="flex items-center gap-3">
-        <Link
-          href="/dashboard"
-          className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-zinc-400 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Dashboard</span>
+      <div className="flex items-center gap-3 flex-wrap justify-center">
+        <Link href="/dashboard" className="ot-btn-secondary">
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Back to dashboard</span>
         </Link>
-        <Link
-          href="/chat"
-          className="px-4 py-2 text-xs font-semibold text-zinc-950 bg-white hover:bg-zinc-200 flex items-center gap-1.5 rounded-lg transition shadow-sm"
-        >
-          <span>Open Fullscreen Now</span>
-          <ArrowUpRight className="w-3.5 h-3.5" />
+        <Link href="/chat" className="ot-btn-primary">
+          <span>Open chat now</span>
+          <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
         </Link>
       </div>
     </div>

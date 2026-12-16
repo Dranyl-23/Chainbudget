@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Alert, RefreshControl, FlatList, Animated, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -141,9 +140,33 @@ export default function ApprovalsScreen() {
     (m.organization?._id || m.organization) === activeOrgId
   );
   const roleLevel = activeMembership?.roleLevel || 4;
-  const isAdmin = roleLevel <= 2;
+  const isAdmin = roleLevel <= 2 || Boolean((user as any)?.isSuperAdmin);
+
+  const currentUserId = user?.id || (user as any)?._id;
+  const userWallet = user?.walletAddress?.toLowerCase();
+
+  const isSubmittedByMe = (tx: any) => {
+    const submitterId =
+      tx?.submittedBy?._id ||
+      tx?.submittedBy?.id ||
+      (typeof tx?.submittedBy === 'string' && !tx.submittedBy.startsWith('0x') ? tx.submittedBy : null);
+    const submitterWallet =
+      tx?.submittedBy?.walletAddress?.toLowerCase() ||
+      (typeof tx?.submittedBy === 'string' && tx.submittedBy.startsWith('0x') ? tx.submittedBy.toLowerCase() : null);
+
+    return Boolean(
+      (currentUserId && submitterId && submitterId.toString() === currentUserId.toString()) ||
+      (userWallet && submitterWallet && submitterWallet === userWallet)
+    );
+  };
 
   const promptConfirmation = async (tx: any, action: 'approved' | 'rejected') => {
+    // Maker-Checker guard: submitter may never approve their own transaction (prevents HTTP 403)
+    if (action === 'approved' && isSubmittedByMe(tx)) {
+      await triggerErrorHaptic();
+      showToast('You cannot approve a transaction you submitted. Another officer must sign it.', 'warning');
+      return;
+    }
     // Budget Overspend Check: Warn before approving expenses that exceed budget
     if (action === 'approved' && tx.type === 'expense' && activeOrgId) {
       try {
@@ -271,13 +294,6 @@ export default function ApprovalsScreen() {
       })
     );
 
-    setCelebration({
-      visible: true,
-      title: action === 'approved' ? 'Approval Signed! 🎉' : 'Request Rejected',
-      subtitle: `Cryptographic EIP-712 signature anchored for ₱${(tx.amount || 0).toLocaleString()}`,
-    });
-    await triggerSuccessHaptic();
-
     // ── Member Request (Level 3) Direct Officer Review ────────────────────────
     if (tx.status === 'requested') {
       try {
@@ -292,6 +308,12 @@ export default function ApprovalsScreen() {
             params: { orgId: activeOrgId },
           }
         );
+        setCelebration({
+          visible: true,
+          title: action === 'approved' ? 'Request Approved! 🎉' : 'Request Rejected',
+          subtitle: `Member fund request of ₱${(tx.amount || 0).toLocaleString()} has been processed`,
+        });
+        await triggerSuccessHaptic();
         showToast(
           action === 'approved'
             ? 'Member request approved & synced!'
@@ -300,11 +322,12 @@ export default function ApprovalsScreen() {
         );
         if (activeOrgId) fetchPending(activeOrgId);
       } catch (err: any) {
-        console.error("Process request error:", err);
+        const serverError = err?.response?.data?.error || err?.message || 'Failed to process request. Reverted.';
+        console.warn('Process request error:', err?.response?.status, serverError);
         setPendingTx(previousTxList);
         setCelebration({ visible: false, title: '', subtitle: '' });
         await triggerErrorHaptic();
-        showToast(err.response?.data?.error || err.message || "Failed to process request. Reverted.", 'error');
+        showToast(serverError, 'error');
       } finally {
         setSigningTxId(null);
       }
@@ -345,23 +368,38 @@ export default function ApprovalsScreen() {
         verifyingContract
       );
 
-      await api.post(`/approvals/${tx._id}`, {
-        action,
-        signature,
-        organizationId: activeOrgId,
-        comment: comment || `${action === 'approved' ? 'Approved' : 'Rejected'} via mobile`,
-        to: toAddress,
-        amountWei,
+      const idempotencyKey = `cb-mobile-approval-${tx._id}-${userId || 'anon'}-${action}`;
+      await api.post(
+        `/approvals/${tx._id}`,
+        {
+          action,
+          signature,
+          organizationId: activeOrgId,
+          comment: comment || `${action === 'approved' ? 'Approved' : 'Rejected'} via mobile`,
+          to: toAddress,
+          amountWei,
+        },
+        {
+          headers: { 'X-Idempotency-Key': idempotencyKey },
+        }
+      );
+
+      setCelebration({
+        visible: true,
+        title: action === 'approved' ? 'Approval Signed! 🎉' : 'Request Rejected',
+        subtitle: `Cryptographic EIP-712 signature anchored for ₱${(tx.amount || 0).toLocaleString()}`,
       });
+      await triggerSuccessHaptic();
 
       if (activeOrgId) fetchPending(activeOrgId);
     } catch (err: any) {
-      console.error("Sign / Approve Error (Rolling back optimistic state):", err);
+      const serverError = err?.response?.data?.error || err?.message || 'Failed to submit approval. Reverted.';
+      console.warn('Sign / Approve Error (Rolling back optimistic state):', err?.response?.status, serverError);
       // Rollback to previous state if network or signing fails
       setPendingTx(previousTxList);
       setCelebration({ visible: false, title: '', subtitle: '' });
       await triggerErrorHaptic();
-      showToast(err.response?.data?.error || err.message || "Failed to submit approval. Reverted.", 'error');
+      showToast(serverError, 'error');
     } finally {
       setSigningTxId(null);
     }
@@ -386,19 +424,18 @@ export default function ApprovalsScreen() {
 
     const hasVoted = Boolean(tx.hasVoted) || Boolean(userApprovedInApprovedBy) || Boolean(userVoteInApprovals);
     const voteAction = userVoteInApprovals?.action || (userApprovedInApprovedBy ? 'approved' : tx.hasVoted ? 'approved' : null);
+    const submittedByCurrentUser = isSubmittedByMe(tx);
 
     return (
       <SwipeableApprovalCard
         onSwipeApprove={() => promptConfirmation(tx, 'approved')}
         onSwipeReject={() => promptConfirmation(tx, 'rejected')}
-        disabled={hasVoted || signingTxId === tx._id}
+        disabled={hasVoted || submittedByCurrentUser || signingTxId === tx._id}
       >
-        <LinearGradient
-          colors={isDark ? ['#1a1a24', '#0d0d12'] : ['#ffffff', '#f1f5f9']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
+        <View
           style={{
-            borderRadius: 16,
+            backgroundColor: colors.card,
+            borderRadius: 22,
             padding: 16,
             borderWidth: 1,
             borderColor: colors.border,
@@ -414,12 +451,12 @@ export default function ApprovalsScreen() {
             accessibilityLabel={`Transaction: ${tx.description}, Amount: ${tx.amount} PHP`}
           >
             <View className="flex-1 mr-2">
-              <Text style={{ color: colors.textPrimary }} className="font-bold text-lg mb-1">{tx.description}</Text>
+              <Text style={{ color: colors.textPrimary }} className="font-extrabold text-base mb-1">{tx.description}</Text>
               <Text style={{ color: colors.textMuted }} className="text-xs">
                 Requested by: {tx.submittedBy?.displayName || 'Unknown'}
               </Text>
             </View>
-            <Text style={{ color: colors.primary }} className="font-extrabold text-xl">₱{tx.amount?.toLocaleString()}</Text>
+            <Text style={{ color: colors.textPrimary }} className="font-black text-xl">₱{tx.amount?.toLocaleString()}</Text>
           </TouchableOpacity>
 
           {/* Badges: Member Request, Category, Urgency */}
@@ -427,18 +464,18 @@ export default function ApprovalsScreen() {
             {tx.status === 'requested' && (
               <View
                 style={{
-                  backgroundColor: 'rgba(245, 158, 11, 0.15)',
-                  borderColor: 'rgba(245, 158, 11, 0.4)',
+                  backgroundColor: colors.warningBg,
+                  borderColor: colors.warningBorder,
                 }}
                 className="px-2.5 py-0.5 rounded-full border flex-row items-center"
               >
-                <Ionicons name="time" size={10} color="#F59E0B" style={{ marginRight: 3 }} />
-                <Text style={{ color: '#F59E0B' }} className="text-[10px] font-bold">Member Request (Level 3)</Text>
+                <Ionicons name="time" size={10} color={colors.warning} style={{ marginRight: 3 }} />
+                <Text style={{ color: colors.warning }} className="text-[10px] font-bold">Member Request (Level 3)</Text>
               </View>
             )}
             {tx.category && (
-              <View style={{ backgroundColor: colors.cardGlass, borderColor: colors.borderSubtle }} className="px-2.5 py-0.5 rounded-full border">
-                <Text style={{ color: colors.textSecondary }} className="text-[10px] font-semibold">{tx.category}</Text>
+              <View style={{ backgroundColor: colors.surface, borderColor: colors.border }} className="px-2.5 py-0.5 rounded-full border">
+                <Text style={{ color: colors.textSecondary }} className="text-[10px] font-bold">{tx.category}</Text>
               </View>
             )}
             {tx.urgency && tx.urgency !== 'low' && (
@@ -463,55 +500,91 @@ export default function ApprovalsScreen() {
 
           {/* Approval Threshold Progress Bar or Member Request Stage */}
           {tx.status === 'requested' ? (
-            <View style={{ backgroundColor: colors.cardGlass, borderColor: 'rgba(245, 158, 11, 0.3)' }} className="p-3 rounded-xl border mb-3">
+            <View style={{ backgroundColor: colors.warningBg, borderColor: colors.warningBorder }} className="p-3 rounded-2xl border mb-3">
               <View className="flex-row justify-between items-center">
                 <View className="flex-row items-center gap-1.5">
-                  <Ionicons name="shield-outline" size={14} color="#F59E0B" />
-                  <Text style={{ color: '#F59E0B' }} className="text-xs font-semibold">Stage 1: Officer Review</Text>
+                  <Ionicons name="shield-outline" size={14} color={colors.warning} />
+                  <Text style={{ color: colors.warning }} className="text-xs font-bold">Stage 1: Officer Review</Text>
                 </View>
-                <Text style={{ color: colors.textMuted }} className="text-xs">
+                <Text style={{ color: colors.textSecondary }} className="text-xs">
                   {tx.amount >= (tx.organization?.highValueThreshold || 10000) ? "Promotes to Multi-Sig" : "Direct Execution"}
                 </Text>
               </View>
             </View>
           ) : (
-            <View style={{ backgroundColor: colors.cardGlass, borderColor: colors.borderSubtle }} className="p-3 rounded-xl border mb-3">
+            <View style={{ backgroundColor: colors.surface, borderColor: colors.borderSubtle }} className="p-3 rounded-2xl border mb-3">
               <View className="flex-row justify-between items-center mb-1.5">
                 <View className="flex-row items-center gap-1.5">
-                  <Ionicons name="shield-checkmark-outline" size={14} color={colors.primary} />
+                  <Ionicons name="shield-checkmark-outline" size={14} color={colors.textPrimary} />
                   <Text style={{ color: colors.textSecondary }} className="text-xs font-semibold">Approval Progress</Text>
                 </View>
-                <Text style={{ color: colors.primary }} className="text-xs font-bold">
+                <Text style={{ color: colors.textPrimary }} className="text-xs font-extrabold">
                   {currentApprovals} of {requiredApprovals} Signed
                 </Text>
               </View>
-              <View style={{ height: 6, backgroundColor: isDark ? 'rgba(0,0,0,0.5)' : colors.backgroundSecondary, borderRadius: 3, overflow: 'hidden' }}>
-                <View style={{ width: `${pct}%`, height: '100%', backgroundColor: pct >= 100 ? colors.success : colors.primary, borderRadius: 3 }} />
+              <View style={{ height: 6, backgroundColor: colors.cardGlass, borderRadius: 999, overflow: 'hidden' }}>
+                <View style={{ width: `${pct}%`, height: '100%', backgroundColor: pct >= 100 ? colors.success : colors.primary, borderRadius: 999 }} />
               </View>
             </View>
           )}
 
-          {/* Already voted banner or Action Buttons */}
+          {/* Already voted banner, Maker-Checker notice, or Action Buttons */}
           {hasVoted ? (
             <View
               style={{
-                backgroundColor: voteAction === 'rejected' ? colors.errorBg : colors.successBg,
-                borderColor: voteAction === 'rejected' ? colors.errorBorder : colors.successBorder,
+                backgroundColor: voteAction === 'rejected' ? colors.errorBg : colors.anchorDark,
+                borderColor: voteAction === 'rejected' ? colors.errorBorder : 'rgba(158, 252, 101, 0.30)',
               }}
-              className="flex-row items-center justify-center p-2.5 rounded-xl border"
+              className="flex-row items-center justify-center p-2.5 rounded-full border"
             >
               <Ionicons
                 name={voteAction === 'rejected' ? 'close-circle' : 'checkmark-circle'}
                 size={16}
-                color={voteAction === 'rejected' ? colors.error : colors.success}
+                color={voteAction === 'rejected' ? colors.error : colors.accentLime}
                 style={{ marginRight: 6 }}
               />
               <Text
-                style={{ color: voteAction === 'rejected' ? colors.error : colors.success }}
+                style={{ color: voteAction === 'rejected' ? colors.error : colors.accentLime }}
                 className="font-bold text-xs"
               >
                 You already voted ({voteAction === 'rejected' ? 'Rejected' : 'Approved'})
               </Text>
+            </View>
+          ) : submittedByCurrentUser ? (
+            <View className="gap-2.5">
+              <View
+                style={{
+                  backgroundColor: colors.warningBg,
+                  borderColor: colors.warningBorder,
+                }}
+                className="flex-row items-center justify-center px-3 py-2.5 rounded-2xl border"
+              >
+                <Ionicons name="shield-half" size={15} color={colors.warning} style={{ marginRight: 6 }} />
+                <Text style={{ color: colors.warning }} className="font-bold text-xs flex-1">
+                  Submitted by you · Another officer must approve (Maker-Checker)
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={{
+                  backgroundColor: colors.errorBg,
+                  borderColor: colors.errorBorder,
+                  borderWidth: 1,
+                  paddingVertical: 11,
+                  borderRadius: 999,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexDirection: 'row',
+                }}
+                activeOpacity={0.75}
+                onPress={() => promptConfirmation(tx, 'rejected')}
+                disabled={signingTxId === tx._id}
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel="Reject own transaction"
+              >
+                <Ionicons name="close-circle" size={16} color={colors.error} style={{ marginRight: 6 }} />
+                <Text style={{ color: colors.error }} className="font-bold text-xs">Cancel / Reject Request</Text>
+              </TouchableOpacity>
             </View>
           ) : (
             <View className="flex-row gap-3">
@@ -522,35 +595,33 @@ export default function ApprovalsScreen() {
                   flex: 1,
                   borderWidth: 1,
                   paddingVertical: 12,
-                  borderRadius: 12,
+                  borderRadius: 999,
                   alignItems: 'center',
                   justifyContent: 'center',
                   flexDirection: 'row',
                 }}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
                 onPress={() => promptConfirmation(tx, 'rejected')}
                 disabled={signingTxId === tx._id}
                 accessible={true}
                 accessibilityRole="button"
                 accessibilityLabel="Reject transaction"
               >
-                <Ionicons name="close-circle" size={18} color={colors.error} style={{ marginRight: 6 }} />
+                <Ionicons name="close-circle" size={17} color={colors.error} style={{ marginRight: 6 }} />
                 <Text style={{ color: colors.error }} className="font-bold">Reject</Text>
               </TouchableOpacity>
 
               <TouchableOpacity 
                 style={{
-                  backgroundColor: colors.successBg,
-                  borderColor: colors.successBorder,
+                  backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
                   flex: 1,
-                  borderWidth: 1,
                   paddingVertical: 12,
-                  borderRadius: 12,
+                  borderRadius: 999,
                   alignItems: 'center',
                   justifyContent: 'center',
                   flexDirection: 'row',
                 }}
-                activeOpacity={0.7}
+                activeOpacity={0.8}
                 onPress={() => promptConfirmation(tx, 'approved')}
                 disabled={signingTxId === tx._id}
                 accessible={true}
@@ -558,11 +629,11 @@ export default function ApprovalsScreen() {
                 accessibilityLabel="Approve transaction"
               >
                 {signingTxId === tx._id ? (
-                  <ActivityIndicator size="small" color={colors.success} />
+                  <ActivityIndicator size="small" color={isDark ? '#0b0b0c' : colors.accentLime} />
                 ) : (
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Ionicons name="checkmark-circle" size={18} color={colors.success} style={{ marginRight: 6 }} />
-                    <Text style={{ color: colors.success }} className="font-bold">
+                    <Ionicons name="checkmark-circle" size={17} color={isDark ? '#0b0b0c' : colors.accentLime} style={{ marginRight: 6 }} />
+                    <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime }} className="font-extrabold">
                       {tx.status === 'requested' ? 'Approve Request' : 'Approve'}
                     </Text>
                   </View>
@@ -570,13 +641,10 @@ export default function ApprovalsScreen() {
               </TouchableOpacity>
             </View>
           )}
-        </LinearGradient>
+        </View>
       </SwipeableApprovalCard>
     );
   };
-
-  const currentUserId = user?.id || (user as any)?._id;
-  const userWallet = user?.walletAddress?.toLowerCase();
 
   const isSignedByMe = (tx: any) => {
     if (tx.hasVoted) return true;
@@ -599,19 +667,21 @@ export default function ApprovalsScreen() {
     return false;
   };
 
+  const isWaitingForOtherOfficers = (tx: any) => isSignedByMe(tx) || isSubmittedByMe(tx);
+
   const isUrgent = (tx: any) => {
     const u = (tx.urgency || '').toLowerCase();
     return u === 'high' || u === 'critical' || u === 'urgent';
   };
 
-  const needsMySignCount = pendingTx.filter((tx) => !isSignedByMe(tx)).length;
-  const awaitingOthersCount = pendingTx.filter((tx) => isSignedByMe(tx)).length;
+  const needsMySignCount = pendingTx.filter((tx) => !isWaitingForOtherOfficers(tx)).length;
+  const awaitingOthersCount = pendingTx.filter((tx) => isWaitingForOtherOfficers(tx)).length;
   const urgentCount = pendingTx.filter((tx) => isUrgent(tx)).length;
   const allCount = pendingTx.length;
 
   const filteredTx = pendingTx.filter((tx) => {
-    if (filterTab === 'needs_my_sign' && isSignedByMe(tx)) return false;
-    if (filterTab === 'awaiting_others' && !isSignedByMe(tx)) return false;
+    if (filterTab === 'needs_my_sign' && isWaitingForOtherOfficers(tx)) return false;
+    if (filterTab === 'awaiting_others' && !isWaitingForOtherOfficers(tx)) return false;
     if (filterTab === 'urgent' && !isUrgent(tx)) return false;
 
     if (searchQuery.trim()) {
@@ -746,6 +816,8 @@ export default function ApprovalsScreen() {
             keyExtractor={(item) => item._id}
             renderItem={renderTransactionCard}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
             refreshControl={
               <RefreshControl 
@@ -760,15 +832,16 @@ export default function ApprovalsScreen() {
                 {/* Search Bar */}
                 <View
                   style={{
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
+                    backgroundColor: colors.inputBackground,
+                    borderColor: colors.inputBorder,
+                    borderRadius: 999,
                   }}
-                  className="flex-row items-center px-3.5 py-2.5 rounded-2xl border mb-3"
+                  className="flex-row items-center px-4 py-2.5 border mb-3"
                 >
                   <Ionicons name="search" size={18} color={colors.textMuted} />
                   <TextInput
                     placeholder="Search requests, category, amount..."
-                    placeholderTextColor={colors.textMuted}
+                    placeholderTextColor={colors.inputPlaceholder}
                     value={searchQuery}
                     onChangeText={setSearchQuery}
                     style={{ color: colors.textPrimary }}
@@ -804,13 +877,13 @@ export default function ApprovalsScreen() {
                           triggerLightHaptic();
                           setFilterTab(tab.key as any);
                         }}
-                        activeOpacity={0.7}
+                        activeOpacity={0.75}
                         style={{
                           backgroundColor: isSelected ? colors.primary : colors.surface,
                           borderColor: isSelected ? colors.primary : colors.border,
                           borderWidth: 1,
-                          paddingVertical: 6,
-                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                          paddingHorizontal: 13,
                           borderRadius: 999,
                           flexDirection: 'row',
                           alignItems: 'center',
@@ -819,13 +892,13 @@ export default function ApprovalsScreen() {
                         <Ionicons
                           name={tab.icon as any}
                           size={13}
-                          color={isSelected ? '#fff' : colors.textSecondary}
+                          color={isSelected ? colors.textInverse : colors.textSecondary}
                           style={{ marginRight: 4 }}
                         />
                         <Text
                           style={{
-                            color: isSelected ? '#fff' : colors.textSecondary,
-                            fontWeight: isSelected ? '700' : '600',
+                            color: isSelected ? colors.textInverse : colors.textSecondary,
+                            fontWeight: isSelected ? '800' : '600',
                             fontSize: 12,
                           }}
                         >
@@ -834,9 +907,11 @@ export default function ApprovalsScreen() {
                         <View
                           style={{
                             backgroundColor: isSelected
-                              ? 'rgba(255,255,255,0.25)'
+                              ? isDark
+                                ? 'rgba(11, 11, 12, 0.22)'
+                                : 'rgba(255, 255, 255, 0.22)'
                               : colors.cardGlass,
-                            paddingHorizontal: 5,
+                            paddingHorizontal: 6,
                             paddingVertical: 1,
                             borderRadius: 999,
                             marginLeft: 5,
@@ -844,7 +919,7 @@ export default function ApprovalsScreen() {
                         >
                           <Text
                             style={{
-                              color: isSelected ? '#fff' : colors.textMuted,
+                              color: isSelected ? colors.textInverse : colors.textMuted,
                               fontSize: 10,
                               fontWeight: '800',
                             }}

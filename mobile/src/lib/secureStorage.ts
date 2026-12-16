@@ -14,6 +14,8 @@
  *     after verified interactive unlock, executed sequentially to respect Android BiometricPrompt.
  */
 
+import { Platform } from 'react-native';
+import { isRunningInExpoGo } from 'expo';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
 
@@ -40,11 +42,28 @@ const AUTH_GATED_OPTIONS: SecureStore.SecureStoreOptions = {
 
 async function isDeviceAuthEnrolled(): Promise<boolean> {
   try {
+    // On iOS inside Expo Go, `requireAuthentication: true` fails because Expo Go
+    // lacks NSFaceIDUsageDescription in Info.plist.
+    if (Platform.OS === 'ios' && isRunningInExpoGo()) {
+      return false;
+    }
+
+    // expo-secure-store's `requireAuthentication: true` strictly requires Class-3 strong
+    // biometrics (Android BiometricManager.BIOMETRIC_STRONG, i.e. Fingerprint / 3D Face —
+    // NOT PIN/Pattern/Password or weak 2D Face Unlock) and enrolled Face ID / Touch ID on iOS.
+    // `SecureStore.canUseBiometricAuthentication()` executes the exact native keystore check
+    // (`assertBiometricsSupport` / `LAContext`) that `setItemAsync` enforces.
+    if (typeof SecureStore.canUseBiometricAuthentication === 'function') {
+      if (!SecureStore.canUseBiometricAuthentication()) {
+        return false;
+      }
+    }
+
     const [bioEnrolled, level] = await Promise.all([
       LocalAuthentication.isEnrolledAsync().catch(() => false),
       LocalAuthentication.getEnrolledLevelAsync().catch(() => LocalAuthentication.SecurityLevel.NONE),
     ]);
-    return bioEnrolled || level !== LocalAuthentication.SecurityLevel.NONE;
+    return bioEnrolled && level === LocalAuthentication.SecurityLevel.BIOMETRIC_STRONG;
   } catch {
     return false;
   }

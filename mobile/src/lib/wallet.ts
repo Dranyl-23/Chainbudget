@@ -31,6 +31,7 @@ import {
   getMnemonic,
   getWalletAddress,
   hasWallet,
+  clearAll,
 } from './secureStorage';
 import { PINNED_CHAIN_ID, PROTOCOL_CONFIG } from '../config/contracts';
 
@@ -72,9 +73,16 @@ export async function generateAndStoreWallet(): Promise<GeneratedWallet> {
   //    IMPORTANT: Store sequentially, NOT with Promise.all — Android's BiometricPrompt
   //    only allows one authentication at a time. Concurrent prompts cause
   //    "Authentication is already in progress" rejection on physical devices.
-  await storeWalletAddress(hdWallet.address);       // no biometric gate
-  await storePrivateKey(hdWallet.privateKey);        // biometric prompt #1
-  await storeMnemonic(mnemonic);                     // biometric prompt #2
+  //    Persist privateKey & mnemonic first and commit walletAddress last so a
+  //    failed/canceled prompt never leaves an orphan address without keys.
+  try {
+    await storePrivateKey(hdWallet.privateKey);      // biometric prompt #1 (when strong biometrics enrolled)
+    await storeMnemonic(mnemonic);                   // biometric prompt #2 (when strong biometrics enrolled)
+    await storeWalletAddress(hdWallet.address);      // non-gated commit marker
+  } catch (err) {
+    await clearAll().catch(() => {});
+    throw err;
+  }
 
   // 5. Return only public values — private key + mnemonic NEVER leave this function
   return {
@@ -116,10 +124,11 @@ export async function restoreWalletFromPhrase(
     );
   }
 
-  // Store sequentially to prevent concurrent BiometricPrompt rejection on Android
-  await storeWalletAddress(hdWallet.address); // non-gated
-  await storePrivateKey(hdWallet.privateKey);  // auth-gated
-  await storeMnemonic(phrase.trim());         // auth-gated
+  // Store sequentially to prevent concurrent BiometricPrompt rejection on Android.
+  // Commit walletAddress last so a failed/canceled prompt doesn't corrupt the stored address.
+  await storePrivateKey(hdWallet.privateKey);  // auth-gated (when strong biometrics enrolled)
+  await storeMnemonic(phrase.trim());         // auth-gated (when strong biometrics enrolled)
+  await storeWalletAddress(hdWallet.address); // non-gated commit marker
 
   return {
     address: hdWallet.address,

@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Search, ShieldCheck, ArrowLeft, ExternalLink, Calendar, Building, Activity } from "lucide-react";
-import Link from "next/link";
-import Image from "next/image";
+import { Search, ShieldCheck, ExternalLink, Calendar, Building, Activity } from "lucide-react";
 import axios from "axios";
 import api from "@/lib/api";
-import { useAuth } from "@/context/AuthContext";
 import toast from "react-hot-toast";
 import { getExplorerTxUrl } from "@/lib/config";
+import PublicNavbar from "@/components/PublicNavbar";
+import PublicFooter from "@/components/PublicFooter";
+import { EyebrowPill, OvertakeButton, OvertakeLink } from "@/components/ui/OvertakePrimitives";
+import { GsapReveal } from "@/components/ui/GsapMotion";
 
 interface PublicTx {
   txHash: string;
@@ -33,11 +34,9 @@ interface OverviewData {
 }
 
 export default function VerifyPage() {
-  const { isConnected } = useAuth();
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<PublicTx | null>(null);
-  
   const [overviewData, setOverviewData] = useState<OverviewData | null>(null);
 
   useEffect(() => {
@@ -75,153 +74,156 @@ export default function VerifyPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col relative overflow-hidden bg-[#09090b] text-white">
-      {/* ── Nav ── */}
-      <nav className="relative z-20 flex items-center justify-between px-6 md:px-8 py-4 border-b border-zinc-800 bg-[#09090b]/90 backdrop-blur-md">
-        <Link href="/" className="flex items-center gap-2.5">
-          <Image 
-            src="/3D-Chainbudget.png" 
-            alt="ChainBudget logo" 
-            width={36} 
-            height={36} 
-            className="w-8 h-8 md:w-9 md:h-9 object-contain shrink-0" 
-            priority
-          />
-          <span className="font-semibold text-base tracking-tight text-white">
-            ChainBudget
-          </span>
-        </Link>
-        <div className="flex items-center gap-3">
-          <Link href="/explorer" className="text-xs font-medium text-zinc-400 hover:text-white transition-colors">
-            Public Explorer
-          </Link>
-          <Link 
-            href={isConnected ? "/dashboard" : "/"} 
-            className="text-xs font-medium text-zinc-400 hover:text-white flex items-center gap-1.5 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> 
-            <span>{isConnected ? "Back to Dashboard" : "Back to Home"}</span>
-          </Link>
-        </div>
-      </nav>
+    <div className="min-h-screen flex flex-col bg-[var(--color-bg)] text-[var(--color-text)] overflow-x-clip">
+      <PublicNavbar />
 
-      <main className="flex-1 flex flex-col items-center justify-center px-4 py-12 relative z-10">
-        <div className="max-w-xl w-full">
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 mb-4 shadow-sm">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-            <h1 className="text-2xl md:text-3xl font-semibold text-white mb-2 tracking-tight">Public Verification</h1>
-            <p className="text-zinc-400 text-xs md:text-sm leading-relaxed max-w-md mx-auto">
-              Enter a ChainBudget receipt number or Polygon blockchain hash to verify the authenticity of an organizational transaction.
-            </p>
-          </div>
-
-          <form onSubmit={handleSearch} className="relative mb-8">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 w-4 h-4" />
-            <input
-              type="text"
-              placeholder="e.g. 0xabc123... or CB-12345"
-              className="w-full pl-10 pr-24 py-3 rounded-lg border border-zinc-800 bg-[#121215] text-white placeholder-zinc-500 focus:border-zinc-500 outline-none transition-colors text-sm shadow-xs"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <button
-              type="submit"
-              disabled={loading || !query.trim()}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 bg-white hover:bg-zinc-200 text-zinc-950 px-4 py-1.5 rounded-md font-semibold text-xs transition-colors disabled:opacity-40"
-            >
-              {loading ? "Searching..." : "Verify"}
-            </button>
-          </form>
-
-          {overviewData && overviewData.recent.length > 0 && !result && (
+      <main className="flex-1 px-3 sm:px-5 lg:px-6 pt-3 sm:pt-4 pb-8 max-w-[1920px] mx-auto w-full flex flex-col justify-center">
+        <GsapReveal immediate y={20}>
+          <div className="ot-section-shell ot-grid-lines px-5 sm:px-10 py-12 sm:py-16">
+          <div className="max-w-2xl mx-auto">
             <div className="text-center mb-8">
-              <button
-                onClick={() => handleSearch(undefined, overviewData.recent[0].txHash)}
-                className="text-xs text-zinc-400 hover:text-white underline transition-colors"
+              <EyebrowPill variant="surface">Cryptographic verification</EyebrowPill>
+              <h1 className="mt-5 font-display text-3xl sm:text-5xl font-semibold tracking-[-0.03em] text-[var(--color-text)]">
+                Verify any transaction.
+              </h1>
+              <p className="mt-3 text-sm sm:text-base text-[var(--color-text-muted)] max-w-lg mx-auto leading-relaxed">
+                Enter a ChainBudget receipt reference or Polygon transaction hash to confirm its authenticity directly against the ledger.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleSearch}
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] p-2 rounded-[26px] sm:rounded-full shadow-xs"
+            >
+              <div className="relative flex-1 flex items-center">
+                <Search
+                  className="absolute left-4 text-[var(--color-text-muted)] w-4 h-4 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  aria-label="Receipt number or Polygon transaction hash"
+                  placeholder="e.g. 0xabc123... or CB-12345"
+                  className="w-full pl-11 pr-4 py-2.5 bg-transparent text-[var(--color-text)] placeholder:text-[var(--color-text-subtle)] focus:outline-none text-sm font-mono"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
+              <OvertakeButton
+                type="submit"
+                disabled={loading || !query.trim()}
+                variant="primary"
+                size="md"
               >
-                Try sample transaction: {overviewData.recent[0].txHash.slice(0, 10)}...
-              </button>
-            </div>
-          )}
+                {loading ? "Scanning..." : "Verify proof"}
+              </OvertakeButton>
+            </form>
 
-          {loading && (
-            <div className="bg-[#121215] rounded-xl p-8 text-center border border-zinc-800 shadow-sm">
-              <div className="w-8 h-8 border-2 border-zinc-700 border-t-white rounded-full animate-spin mx-auto mb-3" />
-              <p className="text-zinc-400 text-xs">Scanning Polygon Amoy and ChainBudget ledger...</p>
-            </div>
-          )}
+            {overviewData && overviewData.recent.length > 0 && !result && (
+              <div className="text-center mt-4">
+                <button
+                  type="button"
+                  onClick={() => handleSearch(undefined, overviewData.recent[0].txHash)}
+                  className="text-xs font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] underline underline-offset-4 transition-colors cursor-pointer"
+                >
+                  Try recent sample: {overviewData.recent[0].txHash.slice(0, 12)}...
+                </button>
+              </div>
+            )}
 
-          {result && (
-            <div className="bg-[#121215] rounded-xl p-5 md:p-6 border border-zinc-800 shadow-xl relative">
-              <div className="flex items-center justify-between border-b border-zinc-800 pb-4 mb-4">
-                <div>
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 block mb-1">Status</span>
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-medium">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      {result.status || "Verified"}
+            {loading && (
+              <div className="mt-8 rounded-[24px] bg-[var(--color-surface-card)] border border-[var(--color-border)] p-10 text-center">
+                <div className="w-8 h-8 border-2 border-[var(--color-border-strong)] border-t-[var(--color-text)] rounded-full animate-spin mx-auto mb-3" />
+                <p className="text-sm text-[var(--color-text-muted)]">
+                  Scanning Polygon Amoy and ChainBudget ledger...
+                </p>
+              </div>
+            )}
+
+            {result && (
+              <GsapReveal immediate y={16} scale={0.98}>
+                <div className="mt-8 rounded-[26px] bg-[#122020] text-white border border-white/10 p-6 sm:p-8 shadow-xl">
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5 mb-5">
+                  <div>
+                    <span className="text-xs text-white/60 block mb-1.5">Verification status</span>
+                    <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#9efc65] text-[#0b0b0c] text-xs font-display font-bold">
+                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                      {result.status || "Verified on-chain"}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs text-white/60 block mb-1">Disbursed amount</span>
+                    <span className="font-display text-3xl sm:text-4xl font-semibold text-[#9efc65] tabular-nums">
+                      ₱{result.amount.toLocaleString()}
                     </span>
                   </div>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 block mb-1">Amount</span>
-                  <span className="font-bold text-xl md:text-2xl font-mono text-white">
-                    ₱{result.amount.toLocaleString()}
-                  </span>
-                </div>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
-                <div className="bg-zinc-900 rounded-lg p-3 border border-zinc-800">
-                  <div className="flex items-center gap-1.5 text-zinc-400 mb-1">
-                    <Building className="w-3.5 h-3.5" />
-                    <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">Organization</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                  <div className="rounded-2xl bg-white/6 border border-white/10 p-4">
+                    <div className="flex items-center gap-1.5 text-white/60 text-xs mb-1">
+                      <Building className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Organization</span>
+                    </div>
+                    <p className="font-display font-semibold text-base text-white truncate">
+                      {result.organization}
+                    </p>
                   </div>
-                  <p className="font-semibold text-sm text-white truncate">{result.organization}</p>
-                </div>
 
-                <div className="bg-zinc-900 rounded-lg p-3 border border-zinc-800">
-                  <div className="flex items-center gap-1.5 text-zinc-400 mb-1">
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">Date</span>
+                  <div className="rounded-2xl bg-white/6 border border-white/10 p-4">
+                    <div className="flex items-center gap-1.5 text-white/60 text-xs mb-1">
+                      <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Anchored date</span>
+                    </div>
+                    <p className="font-display font-semibold text-base text-white">
+                      {result.date
+                        ? new Date(result.date).toLocaleDateString(undefined, {
+                            year: "numeric",
+                            month: "short",
+                            day: "numeric",
+                          })
+                        : "N/A"}
+                    </p>
                   </div>
-                  <p className="font-semibold text-sm text-white">
-                    {result.date ? new Date(result.date).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : "N/A"}
-                  </p>
-                </div>
 
-                <div className="bg-zinc-900 rounded-lg p-3 border border-zinc-800 md:col-span-2">
-                  <div className="flex items-center gap-1.5 text-zinc-400 mb-1">
-                    <Activity className="w-3.5 h-3.5" />
-                    <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">Description & Category</span>
+                  <div className="rounded-2xl bg-white/6 border border-white/10 p-4 sm:col-span-2">
+                    <div className="flex items-center gap-1.5 text-white/60 text-xs mb-1">
+                      <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Description &amp; category</span>
+                    </div>
+                    <p className="font-medium text-sm text-white">{result.description}</p>
+                    <span className="inline-block mt-2 px-2.5 py-0.5 rounded-full bg-[#ffbcfc] text-[#0b0b0c] text-xs font-semibold">
+                      {result.category}
+                    </span>
                   </div>
-                  <p className="font-medium text-sm text-white mb-0.5">{result.description}</p>
-                  <p className="text-xs text-zinc-400 font-medium">{result.category}</p>
                 </div>
-              </div>
 
-              {result.txHash && (
-                <div className="bg-zinc-900 rounded-lg p-3.5 border border-zinc-800">
-                  <p className="text-[10px] font-semibold text-zinc-400 mb-1.5 uppercase tracking-wider">Blockchain Hash</p>
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="font-mono text-xs text-zinc-300 truncate">{result.txHash}</p>
-                    <a
+                {result.txHash && (
+                  <div className="rounded-2xl bg-[#0b0b0c] border border-white/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-white/50 mb-1">Polygon transaction hash</p>
+                      <p className="font-mono text-xs text-white/85 truncate">{result.txHash}</p>
+                    </div>
+                    <OvertakeLink
                       href={getExplorerTxUrl(result.txHash)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-zinc-200 hover:text-white flex items-center gap-1 text-xs font-semibold shrink-0 transition-colors"
+                      external
+                      variant="light"
+                      size="sm"
+                      icon={<ExternalLink className="w-3.5 h-3.5" />}
                     >
-                      Explorer <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                      PolygonScan
+                    </OvertakeLink>
                   </div>
+                )}
                 </div>
-              )}
-            </div>
-          )}
-        </div>
+              </GsapReveal>
+            )}
+          </div>
+          </div>
+        </GsapReveal>
       </main>
+
+      <PublicFooter showHeroCta={false} />
     </div>
   );
 }

@@ -11,9 +11,8 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as Clipboard from 'expo-clipboard';
-import api from '../lib/api';
+import api, { resolveBackendAssetUrl } from '../lib/api';
 import { useRoute } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useOrg } from '../context/OrgContext';
@@ -170,10 +169,20 @@ export default function TransactionDetailScreen() {
   };
 
 
-  // Determine user roles in relation to this transaction
+  // Determine user roles in relation to this transaction (backend identifies payee via submittedBy or to)
   const userWallet = user?.walletAddress?.toLowerCase();
-  const supplierWallet = (tx?.supplier?.walletAddress || tx?.supplier || tx?.to)?.toLowerCase();
-  const isSupplier = Boolean(userWallet && supplierWallet && userWallet === supplierWallet);
+  const userId = user?.id;
+  const submittedById =
+    typeof tx?.submittedBy === 'object' ? tx?.submittedBy?._id || tx?.submittedBy?.id : tx?.submittedBy;
+  const supplierWallet = (
+    tx?.supplier?.walletAddress ||
+    (typeof tx?.submittedBy === 'object' ? tx?.submittedBy?.walletAddress : undefined) ||
+    tx?.to
+  )?.toLowerCase();
+  const isSupplier = Boolean(
+    (userId && submittedById && String(userId) === String(submittedById)) ||
+      (userWallet && supplierWallet && userWallet === supplierWallet)
+  );
 
   const orgMembership = user?.memberships?.find(
     (m: any) => (m.organization?._id || m.organization) === (tx?.organization?._id || tx?.organization)
@@ -279,10 +288,11 @@ export default function TransactionDetailScreen() {
       const res = await api.post(`/transactions/${tx._id}/release-escrow`, payload);
       await triggerSuccessHaptic();
 
+      const chainHash = res.data?.transaction?.blockchainTxHash || res.data?.txHash;
       showToast(
-        res.data?.txHash
-          ? `Escrow Released! TX: ${res.data.txHash.slice(0, 10)}...`
-          : 'Escrow released successfully on-chain!',
+        chainHash
+          ? `Escrow Released! TX: ${chainHash.slice(0, 10)}...`
+          : res.data?.message || 'Escrow release confirmation recorded!',
         'success'
       );
 
@@ -332,58 +342,58 @@ export default function TransactionDetailScreen() {
         />
       }
     >
-      {/* Top Banner */}
-
-      <LinearGradient
-        colors={
-          isExpense 
-            ? (isDark ? ['#7f1d1d', '#09090b'] : ['#fee2e2', '#f8fafc']) 
-            : (isDark ? ['#064e3b', '#09090b'] : ['#dcfce7', '#f8fafc'])
-        }
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0, y: 1 }}
-        style={{ padding: 24, paddingTop: 40, paddingBottom: 60, alignItems: 'center' }}
+      {/* Top Banner (Overtake Anchor Dark Hero) */}
+      <View
+        style={{
+          backgroundColor: colors.anchorDark,
+          padding: 24,
+          paddingTop: 34,
+          paddingBottom: 58,
+          alignItems: 'center',
+          borderBottomLeftRadius: 32,
+          borderBottomRightRadius: 32,
+        }}
       >
         <View
           style={{
-            backgroundColor: isExpense ? colors.errorBg : colors.successBg,
-            borderColor: isExpense ? colors.errorBorder : colors.successBorder,
+            backgroundColor: isExpense ? 'rgba(248, 113, 113, 0.16)' : 'rgba(158, 252, 101, 0.16)',
+            borderColor: isExpense ? 'rgba(248, 113, 113, 0.35)' : 'rgba(158, 252, 101, 0.35)',
           }}
           className="w-16 h-16 rounded-full items-center justify-center mb-4 border"
         >
           <Ionicons
             name={isExpense ? 'arrow-up' : 'arrow-down'}
-            size={32}
-            color={isExpense ? colors.error : colors.success}
+            size={30}
+            color={isExpense ? '#f87171' : colors.accentLime}
           />
         </View>
-        <Text style={{ color: colors.textMuted }} className="font-medium uppercase tracking-widest text-xs mb-1">
+        <Text style={{ color: '#b7bcbc' }} className="font-bold uppercase tracking-widest text-xs mb-1">
           {isExpense ? 'Sent / Requested' : 'Received'}
         </Text>
-        <Text style={{ color: colors.textPrimary }} className="font-extrabold text-4xl mb-2">
+        <Text style={{ color: '#ffffff' }} className="font-black text-4xl mb-3">
           {isExpense ? '-' : '+'}₱{tx.amount?.toLocaleString()}
         </Text>
-        <View className="flex-row gap-2">
+        <View className="flex-row gap-2 flex-wrap justify-center">
           <View 
-            style={{ backgroundColor: colors.cardGlass, borderColor: colors.border }}
+            style={{ backgroundColor: colors.anchorDarkMuted, borderColor: 'rgba(255, 255, 255, 0.14)' }}
             className="px-3.5 py-1 rounded-full border"
           >
-            <Text style={{ color: colors.textPrimary }} className="font-bold text-xs uppercase tracking-wider">
+            <Text style={{ color: '#ffffff' }} className="font-bold text-xs uppercase tracking-wider">
               {formatStatusLabel(tx.status)}
             </Text>
           </View>
           {isEscrowTx && (
             <View 
-              style={{ backgroundColor: colors.primaryMuted, borderColor: colors.primary + '40' }}
+              style={{ backgroundColor: 'rgba(158, 252, 101, 0.14)', borderColor: 'rgba(158, 252, 101, 0.35)' }}
               className="px-3.5 py-1 rounded-full border"
             >
-              <Text style={{ color: colors.primary }} className="font-bold text-xs uppercase tracking-wider">
+              <Text style={{ color: colors.accentLime }} className="font-bold text-xs uppercase tracking-wider">
                 Escrow: {formatStatusLabel(tx.escrowStatus || 'Locked')}
               </Text>
             </View>
           )}
         </View>
-      </LinearGradient>
+      </View>
 
       {/* Details Card (overlapping banner) */}
       <View className="px-4 -mt-10 mb-6">
@@ -445,10 +455,12 @@ export default function TransactionDetailScreen() {
             {tx.documentUrl ? (
               <TouchableOpacity
                 onPress={() => {
-                  const url = tx.documentUrl.startsWith('http')
-                    ? tx.documentUrl
-                    : `https://gateway.pinata.cloud/ipfs/${tx.documentUrl}`;
-                  Linking.openURL(url);
+                  const resolved =
+                    resolveBackendAssetUrl(tx.documentUrl) ||
+                    (tx.documentUrl.startsWith('http')
+                      ? tx.documentUrl
+                      : `https://gateway.pinata.cloud/ipfs/${tx.documentUrl}`);
+                  Linking.openURL(resolved);
                 }}
                 style={{ backgroundColor: colors.cardGlass, borderColor: colors.borderSubtle }}
                 className="rounded-2xl p-3 border flex-row items-center justify-between"
@@ -597,29 +609,26 @@ export default function TransactionDetailScreen() {
                   <TouchableOpacity
                     onPress={handleEscrowRelease}
                     disabled={releasing}
-                    activeOpacity={0.8}
+                    activeOpacity={0.85}
                     style={{
-                      backgroundColor: colors.success,
-                      paddingVertical: 14,
-                      borderRadius: 14,
+                      backgroundColor: colors.accentLime,
+                      borderWidth: isDark ? 0 : 1,
+                      borderColor: '#122020',
+                      paddingVertical: 15,
+                      borderRadius: 999,
                       flexDirection: 'row',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 8,
                       marginTop: 8,
-                      shadowColor: colors.success,
-                      shadowOffset: { width: 0, height: 3 },
-                      shadowOpacity: 0.3,
-                      shadowRadius: 6,
-                      elevation: 3,
                     }}
                   >
                     {releasing ? (
-                      <ActivityIndicator color="#ffffff" size="small" />
+                      <ActivityIndicator color="#0b0b0c" size="small" />
                     ) : (
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                        <Ionicons name="finger-print" size={18} color="#ffffff" />
-                        <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 14, includeFontPadding: false }}>
+                        <Ionicons name="finger-print" size={18} color="#0b0b0c" />
+                        <Text style={{ color: '#0b0b0c', fontWeight: '800', fontSize: 14, includeFontPadding: false }}>
                           Sign & Release Escrow (Gasless)
                         </Text>
                       </View>
@@ -631,29 +640,24 @@ export default function TransactionDetailScreen() {
                   <TouchableOpacity
                     onPress={handleEscrowRelease}
                     disabled={releasing}
-                    activeOpacity={0.8}
+                    activeOpacity={0.85}
                     style={{
-                      backgroundColor: colors.primary,
-                      paddingVertical: 14,
-                      borderRadius: 14,
+                      backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
+                      paddingVertical: 15,
+                      borderRadius: 999,
                       flexDirection: 'row',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 8,
                       marginTop: 8,
-                      shadowColor: colors.primary,
-                      shadowOffset: { width: 0, height: 3 },
-                      shadowOpacity: 0.3,
-                      shadowRadius: 6,
-                      elevation: 3,
                     }}
                   >
                     {releasing ? (
-                      <ActivityIndicator color="#ffffff" size="small" />
+                      <ActivityIndicator color={isDark ? '#0b0b0c' : colors.accentLime} size="small" />
                     ) : (
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                        <Ionicons name="checkmark-done" size={18} color="#ffffff" />
-                        <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 14, includeFontPadding: false }}>
+                        <Ionicons name="checkmark-done" size={18} color={isDark ? '#0b0b0c' : colors.accentLime} />
+                        <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 14, includeFontPadding: false }}>
                           Approve Release as Payer
                         </Text>
                       </View>

@@ -50,19 +50,25 @@ export default function DataPrivacyScreen() {
         {/* Executive Summary Card */}
         <View
           style={{
-            backgroundColor: colors.successBg,
-            borderColor: colors.successBorder,
+            backgroundColor: colors.anchorDark,
+            borderColor: colors.anchorDarkMuted,
+            borderRadius: 24,
           }}
-          className="border rounded-2xl p-4 mb-6"
+          className="border p-5 mb-6"
         >
-          <View className="flex-row items-center gap-2 mb-1.5">
-            <Ionicons name="lock-closed" size={18} color={colors.success} />
-            <Text style={{ color: colors.success }} className="font-extrabold text-sm">
+          <View className="flex-row items-center gap-2.5 mb-2">
+            <View
+              style={{ backgroundColor: 'rgba(158, 252, 101, 0.14)' }}
+              className="w-8 h-8 rounded-full items-center justify-center"
+            >
+              <Ionicons name="lock-closed" size={16} color={colors.accentLime} />
+            </View>
+            <Text style={{ color: colors.accentLime }} className="font-extrabold text-sm flex-1">
               Non-Custodial Zero-Knowledge Principle
             </Text>
           </View>
-          <Text style={{ color: colors.success }} className="text-xs leading-5">
-            ChainBudget adheres strictly to the principles of <Text className="font-bold">Transparency, Legitimate Purpose, and Proportionality</Text>. Your private keys, mnemonic seed phrases, and biometric templates <Text className="font-bold">never leave your hardware device</Text> and are never transmitted to our servers.
+          <Text style={{ color: '#e2e6e6' }} className="text-xs leading-5">
+            ChainBudget adheres strictly to the principles of <Text style={{ color: '#ffffff' }} className="font-bold">Transparency, Legitimate Purpose, and Proportionality</Text>. Your private keys, mnemonic seed phrases, and biometric templates <Text style={{ color: '#ffffff' }} className="font-bold">never leave your hardware device</Text> and are never transmitted to our servers.
           </Text>
         </View>
 
@@ -105,7 +111,7 @@ export default function DataPrivacyScreen() {
           className="border rounded-3xl p-5 mb-5 shadow-sm"
         >
           <View className="flex-row items-center gap-2.5 mb-3">
-            <Ionicons name="analytics" size={20} color={colors.accentBlue || '#38bdf8'} />
+            <Ionicons name="analytics" size={20} color={colors.primary} />
             <Text style={{ color: colors.textPrimary }} className="text-base font-extrabold">
               2. Purpose and Processing of Information
             </Text>
@@ -176,7 +182,7 @@ export default function DataPrivacyScreen() {
           className="border rounded-3xl p-5 mb-5 shadow-sm"
         >
           <View className="flex-row items-center gap-2.5 mb-3">
-            <Ionicons name="ribbon" size={20} color={colors.accentPurple || '#c084fc'} />
+            <Ionicons name="ribbon" size={20} color={colors.primary} />
             <Text style={{ color: colors.textPrimary }} className="text-base font-extrabold">
               4. Your Rights as a Data Subject
             </Text>
@@ -196,7 +202,7 @@ export default function DataPrivacyScreen() {
               { name: 'Right to Damages', desc: 'To be indemnified for damages incurred due to inaccurate or unlawful processing.' },
             ].map((r, idx) => (
               <View key={idx} className="flex-row items-start gap-2">
-                <Ionicons name="shield" size={14} color={colors.accentPurple || '#c084fc'} style={{ marginTop: 2 }} />
+                <Ionicons name="shield" size={14} color={colors.primary} style={{ marginTop: 2 }} />
                 <View className="flex-1">
                   <Text style={{ color: colors.textPrimary }} className="font-bold text-xs">{r.name}</Text>
                   <Text style={{ color: colors.textMuted }} className="text-xs leading-4">{r.desc}</Text>
@@ -239,17 +245,17 @@ export default function DataPrivacyScreen() {
             <ScaleButton
               onPress={handleOpenDpoEmail}
               style={{
-                backgroundColor: colors.primary,
+                backgroundColor: isDark ? colors.accentLime : colors.anchorDark,
                 paddingVertical: 14,
-                borderRadius: 14,
+                borderRadius: 999,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 8,
               }}
             >
-              <Ionicons name="mail" size={18} color="#ffffff" />
-              <Text style={{ color: '#ffffff', fontWeight: 'bold', fontSize: 13 }}>
+              <Ionicons name="mail" size={18} color={isDark ? '#0b0b0c' : colors.accentLime} />
+              <Text style={{ color: isDark ? '#0b0b0c' : colors.accentLime, fontWeight: '800', fontSize: 13 }}>
                 Contact DPO (dpo@chainbudget.ph)
               </Text>
             </ScaleButton>
@@ -261,7 +267,7 @@ export default function DataPrivacyScreen() {
                 borderColor: colors.border,
                 borderWidth: 1,
                 paddingVertical: 14,
-                borderRadius: 14,
+                borderRadius: 999,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',

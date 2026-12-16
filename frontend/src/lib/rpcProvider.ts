@@ -292,6 +292,6 @@ async function formatTxDetails(
     timestamp: timestampStr,
     from: receipt.from || tx?.from,
     to: receipt.to || tx?.to || "Contract Creation",
-    gasFee: `${gasFeeStr} POL`,
+    gasFee: gasFeeStr,
   };
 }

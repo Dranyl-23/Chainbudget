@@ -463,7 +463,8 @@ router.get("/", authenticate, async (req, res) => {
       if (status) filter.status = status;
     }
 
-    const skip = (Number(page) - 1) * safeLimit;
+    const safePage = Math.max(1, parseInt(page, 10) || 1);
+    const skip = (safePage - 1) * safeLimit;
 
     // Aggregate to include approvalCount and organization data in one query
     const [transactions, total] = await Promise.all([
@@ -887,6 +888,9 @@ router.post("/:id/release-escrow", authenticate, async (req, res) => {
     const txn = await Transaction.findById(req.params.id).populate("submittedBy", "walletAddress displayName email");
     if (!txn) return res.status(404).json({ error: "Transaction not found" });
     if (!txn.isEscrow) return res.status(400).json({ error: "Not an escrow transaction" });
+    if (txn.status !== "approved") {
+      return res.status(400).json({ error: "Escrow funds can only be released after transaction approval." });
+    }
     if (txn.escrowStatus === "released") return res.status(400).json({ error: "Escrow funds have already been released" });
 
     // Validate identity: map database user to wallet address
@@ -949,6 +953,7 @@ router.post("/:id/release-escrow", authenticate, async (req, res) => {
       {
         _id: req.params.id,
         isEscrow: true,
+        status: "approved",
         escrowStatus: { $ne: "released" },
         [approvalField]: { $ne: true },
       },
@@ -978,6 +983,16 @@ router.post("/:id/release-escrow", authenticate, async (req, res) => {
           blockchainTxHash = escrowResult.blockchainTxHash;
         }
       } catch (chainErr) {
+        // C-04: Do NOT silently mark payee_signature release as succeeded if cryptographic signature failed on-chain
+        if (isSupplier && payeeSig) {
+          await Transaction.updateOne(
+            { _id: claimedTxn._id },
+            { $set: { [approvalField]: false } }
+          ).catch(() => {});
+          return res.status(400).json({
+            error: "On-chain escrow payee signature verification failed. Please sign with the designated payee wallet.",
+          });
+        }
         console.error("Blockchain escrow release warning:", chainErr.message);
       }
     }

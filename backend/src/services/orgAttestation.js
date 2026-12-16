@@ -175,10 +175,9 @@ async function anchorApplicationAttestation(appDoc, orgDoc, options = {}) {
 
   const tier =
     (org.verification && org.verification.tier) ||
-    (app.basics && app.basics.type === "family") ||
-    (app.basics && app.basics.type === "fundraising")
+    (app.basics && (app.basics.type === "family" || app.basics.type === "fundraising")
       ? "light"
-      : "standard";
+      : "standard");
 
   try {
     const res = await attestOrgOnChain(
@@ -300,6 +299,35 @@ async function reconcilePendingOrgAttestations(options = {}) {
   };
 }
 
+/**
+ * Fire-and-forget asynchronous on-chain revocation triggered after SuperAdmin revokes an org.
+ */
+function triggerAsyncOrgRevocation(org, reason, io) {
+  setImmediate(async () => {
+    try {
+      if (!org || !org._id) return;
+      const res = await revokeOrgOnChain({
+        orgId: String(org._id),
+        reason: reason || "Revoked by SuperAdmin",
+      });
+      if (!res.skipped && res.txHash) {
+        await Organization.findByIdAndUpdate(org._id, {
+          $set: { "verification.revocationTxHash": res.txHash },
+        }).catch(() => {});
+        if (io) {
+          io.to(`org:${String(org._id)}`).emit("org_verification_updated", {
+            organizationId: String(org._id),
+            status: "revoked",
+            revocationTxHash: res.txHash,
+          });
+        }
+      }
+    } catch (err) {
+      console.error("[OrgAttestation] Async on-chain revocation failed:", err.message);
+    }
+  });
+}
+
 module.exports = {
   computeOrgKey,
   tierToUint8,
@@ -307,5 +335,6 @@ module.exports = {
   revokeOrgOnChain,
   anchorApplicationAttestation,
   triggerAsyncOrgAttestation,
+  triggerAsyncOrgRevocation,
   reconcilePendingOrgAttestations,
 };

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { linkWallet, isMetaMaskInstalled } from "@/lib/wallet";
 import { clearAllCbStorage, clearLegacyAuthTokens } from "@/lib/cache";
 import api from "@/lib/api";
@@ -147,10 +147,19 @@ export function ChainBudgetAuthProvider({
 
   const [user, setUser] = useState<User | null>(null);
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [cookieLoading, setCookieLoading] = useState(true);
+  const [asgardeoSyncing, setAsgardeoSyncing] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeOrgId, setActiveOrgIdState] = useState<string | null>(null);
+
+  const getAccessTokenRef = useRef(getAccessToken);
+  const lastSyncedTokenRef = useRef<string | null>(null);
+  const syncInFlightRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    getAccessTokenRef.current = getAccessToken;
+  }, [getAccessToken]);
 
   const applyAuthenticatedUser = useCallback((sessionUser: User) => {
     setUser(sessionUser);
@@ -192,7 +201,7 @@ export function ChainBudgetAuthProvider({
       } catch (err: unknown) {
         console.error("Session restoration error:", err);
       } finally {
-        if (!isCancelled) setIsLoading(false);
+        if (!isCancelled) setCookieLoading(false);
       }
     };
 
@@ -203,33 +212,44 @@ export function ChainBudgetAuthProvider({
   }, [applyAuthenticatedUser]);
 
   /**
-   * When Asgardeo authenticates, immediately exchange the access token at
-   * `/api/auth/session` to set the HttpOnly cookie and hydrate user state.
+   * When Asgardeo authenticates, exchange the access token at `/api/auth/session`
+   * ONCE per distinct access token (deduped across re-renders caused by Asgardeo's
+   * non-memoized `getAccessToken` reference).
    */
   useEffect(() => {
     let isCancelled = false;
 
     const handleAuth = async () => {
       if (asgardeoState?.isAuthenticated) {
+        if (syncInFlightRef.current) return;
+        syncInFlightRef.current = true;
+        if (!isCancelled) setAsgardeoSyncing(true);
         try {
-          const asgardeoToken = getAccessToken ? await getAccessToken() : null;
+          const fetchToken = getAccessTokenRef.current;
+          const asgardeoToken = fetchToken ? await fetchToken() : null;
           if (!asgardeoToken) {
-            if (!isCancelled) setIsLoading(false);
+            return;
+          }
+
+          if (lastSyncedTokenRef.current === asgardeoToken) {
             return;
           }
 
           const sessionResult = await establishCookieSession(asgardeoToken);
 
           if (!isCancelled && sessionResult && sessionResult.user) {
+            lastSyncedTokenRef.current = asgardeoToken;
             applyAuthenticatedUser(sessionResult.user);
           }
         } catch (err: unknown) {
           console.error("Backend sync failed:", err);
         } finally {
-          if (!isCancelled) setIsLoading(false);
+          syncInFlightRef.current = false;
+          if (!isCancelled) setAsgardeoSyncing(false);
         }
       } else if (!asgardeoState?.isLoading && !isCancelled) {
-        setIsLoading(false);
+        lastSyncedTokenRef.current = null;
+        setAsgardeoSyncing(false);
       }
     };
 
@@ -243,11 +263,11 @@ export function ChainBudgetAuthProvider({
   }, [
     asgardeoState?.isAuthenticated,
     asgardeoState?.isLoading,
-    getAccessToken,
     applyAuthenticatedUser,
   ]);
 
   const performLogout = useCallback(async () => {
+    lastSyncedTokenRef.current = null;
     await destroyCookieSession();
     // M-29 FIX: Clear every `cb_*` key (including dashboard/chat caches & outboxes)
     // and `session_expired_alert` from both localStorage and sessionStorage.
@@ -309,13 +329,12 @@ export function ChainBudgetAuthProvider({
       const data = res.data;
       const userData = "user" in data && data.user ? data.user : (data as User);
       if (userData) {
-        setUser(userData);
-        setWalletAddress(userData.walletAddress);
+        applyAuthenticatedUser(userData);
       }
     } catch (err: unknown) {
       console.error("Failed to refresh user:", err);
     }
-  }, []);
+  }, [applyAuthenticatedUser]);
 
   /**
    * M-30 & H-05 FIX: Re-authenticate with Asgardeo, verify the result of
@@ -341,25 +360,46 @@ export function ChainBudgetAuthProvider({
     }
   }, [getAccessToken, applyAuthenticatedUser]);
 
+  const isLoading = cookieLoading || asgardeoSyncing || (asgardeoState?.isLoading ?? true);
+  const isAsgardeoAuthenticated = asgardeoState?.isAuthenticated || false;
+
+  const contextValue = useMemo<AuthContextType>(
+    () => ({
+      user,
+      walletAddress,
+      isLoading,
+      isConnected,
+      login,
+      register,
+      logout,
+      error,
+      activeOrgId,
+      setActiveOrgId,
+      isAsgardeoAuthenticated,
+      linkMetaMask,
+      refreshUser,
+      refreshToken,
+    }),
+    [
+      user,
+      walletAddress,
+      isLoading,
+      isConnected,
+      login,
+      register,
+      logout,
+      error,
+      activeOrgId,
+      setActiveOrgId,
+      isAsgardeoAuthenticated,
+      linkMetaMask,
+      refreshUser,
+      refreshToken,
+    ]
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        walletAddress,
-        isLoading: isLoading || (asgardeoState?.isLoading ?? true),
-        isConnected,
-        login,
-        register,
-        logout,
-        error,
-        activeOrgId,
-        setActiveOrgId,
-        isAsgardeoAuthenticated: asgardeoState?.isAuthenticated || false,
-        linkMetaMask,
-        refreshUser,
-        refreshToken,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );
