@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import "@openzeppelin/contracts/access/Ownable2Step.sol";
-import "@openzeppelin/contracts/utils/Pausable.sol";
-import "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
-import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 /// @title ChainBudgetTreasury
 /// @notice Gasless EIP-712 multi-signature treasury for organizations.
@@ -121,6 +122,7 @@ contract ChainBudgetTreasury is Ownable2Step, Pausable, EIP712, ReentrancyGuard 
         executedTransactions[txId] = true;
         emit TransactionExecuted(txId, to, amountWei);
 
+        // solhint-disable-next-line avoid-low-level-calls
         (bool success, ) = to.call{value: amountWei}("");
         require(success, "Treasury: MATIC transfer failed");
     }

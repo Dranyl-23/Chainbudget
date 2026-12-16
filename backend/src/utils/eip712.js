@@ -10,7 +10,16 @@
  *   Approval(string action,string txId,string amount,string description,address to,uint256 amountWei,uint256 deadline)
  */
 
-const { ethers } = require("ethers");
+const path = require("path");
+let ethers;
+try {
+  ({ ethers } = require("ethers"));
+} catch {
+  // Support cross-package imports (e.g. contracts Hardhat CI job where only contracts/node_modules is installed)
+  ({ ethers } = require(require.resolve("ethers", {
+    paths: [process.cwd(), path.resolve(__dirname, "../../../contracts/node_modules")],
+  })));
+}
 
 const EIP712_DOMAIN_NAME = "ChainBudget";
 const EIP712_DOMAIN_VERSION = "1";

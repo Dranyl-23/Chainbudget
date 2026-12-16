@@ -45,6 +45,9 @@
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3"
   },
+  "overrides": {
+    "ws": "^8.23.2"
+  },
   "scripts": {
     "start": "expo start",
     "start:clear": "expo start -c",

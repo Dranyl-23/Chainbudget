@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 /// @title AdminMultisig
 /// @notice Minimal, audited-pattern M-of-N on-chain multisig wallet for owning ChainBudget contracts
@@ -120,6 +120,7 @@ contract AdminMultisig is ReentrancyGuard {
         require(address(this).balance >= q.value, "Multisig: insufficient balance");
 
         q.executed = true;
+        // solhint-disable-next-line avoid-low-level-calls
         (bool success, bytes memory returnData) = q.to.call{value: q.value}(q.data);
         require(success, "Multisig: call failed");
 

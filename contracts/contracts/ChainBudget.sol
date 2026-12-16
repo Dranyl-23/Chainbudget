@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import "@openzeppelin/contracts/access/Ownable2Step.sol";
-import "@openzeppelin/contracts/utils/Pausable.sol";
-import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
 /// @title ChainBudget Vault & Escrow
 /// @notice Multi-signature organizational vault with per-transaction threshold snapshots,
@@ -372,6 +373,7 @@ contract ChainBudget is Ownable2Step, Pausable, ReentrancyGuard {
             emit EscrowFunded(txId, txn.amount, deadline);
         } else {
             emit TransactionExecuted(txId, txn.to, txn.amount);
+            // solhint-disable-next-line avoid-low-level-calls
             (bool success, ) = txn.to.call{value: txn.amount}("");
             require(success, "ChainBudget: MATIC transfer failed");
         }
@@ -485,6 +487,7 @@ contract ChainBudget is Ownable2Step, Pausable, ReentrancyGuard {
             esc.isReleased = true;
             emit EscrowDisputeResolved(txId, true, reasonHash, msg.sender);
             emit EscrowReleased(txId, txn.to, txn.amount);
+            // solhint-disable-next-line avoid-low-level-calls
             (bool success, ) = txn.to.call{value: txn.amount}("");
             require(success, "ChainBudget: MATIC transfer failed");
         } else {
@@ -502,6 +505,7 @@ contract ChainBudget is Ownable2Step, Pausable, ReentrancyGuard {
             esc.isReleased = true;
             totalLockedEscrow -= txn.amount;
             emit EscrowReleased(txId, txn.to, txn.amount);
+            // solhint-disable-next-line avoid-low-level-calls
             (bool success, ) = txn.to.call{value: txn.amount}("");
             require(success, "ChainBudget: MATIC transfer failed");
         }

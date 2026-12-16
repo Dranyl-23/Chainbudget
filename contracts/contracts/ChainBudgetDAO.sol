@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import "@openzeppelin/contracts/access/Ownable2Step.sol";
-import "@openzeppelin/contracts/utils/Pausable.sol";
-import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 /// @title ChainBudgetDAO
 /// @notice 1-member-1-vote organizational DAO with per-proposal quorum snapshots,
@@ -349,6 +350,7 @@ contract ChainBudgetDAO is Ownable2Step, Pausable, ReentrancyGuard {
         emit ProposalExecuted(_proposalId, true, p.yesVotes, p.noVotes);
 
         if (p.target != address(0)) {
+            // solhint-disable-next-line avoid-low-level-calls
             (bool success, bytes memory returnData) = p.target.call{value: p.value}(p.callData);
             require(success, "DAO: execution call failed");
             emit ProposalActionExecuted(_proposalId, p.target, p.value, returnData);

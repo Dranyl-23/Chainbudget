@@ -7,7 +7,15 @@
     "not-rely-on-time": "off",
     "max-line-length": ["warn", 140],
     "reason-string": ["warn", { "maxLength": 96 }],
+    "no-empty-blocks": "warn",
+    "import-path-check": "off",
+    "use-natspec": "off",
     "gas-custom-errors": "off",
-    "no-empty-blocks": "warn"
+    "gas-indexed-events": "off",
+    "gas-small-strings": "off",
+    "gas-strict-inequalities": "off",
+    "gas-increment-by-one": "off",
+    "gas-calldata-parameters": "off",
+    "gas-struct-packing": "off"
   }
 }

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
-import "@openzeppelin/contracts/access/Ownable2Step.sol";
-import "@openzeppelin/contracts/utils/Base64.sol";
-import "@openzeppelin/contracts/utils/Strings.sol";
+import {ERC721} from "@openzeppelin/contracts/token/ERC721/ERC721.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
+import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 
 /// @title ChainBudget Membership SBT
 /// @notice A Soulbound Token (non-transferable NFT) issued to verified members of organizations.
@@ -71,7 +72,7 @@ contract MembershipSBT is ERC721, Ownable2Step {
         for (uint256 i = 0; i < orgBytes.length; i++) {
             bytes1 b = orgBytes[i];
             require(
-                b >= 0x20 && b <= 0x7E && b != "<" && b != ">" && b != "&" && b != '"' && b != "'",
+                b >= 0x20 && b <= 0x7E && b != "<" && b != ">" && b != "&" && b != 0x22 && b != 0x27,
                 "MembershipSBT: invalid orgId character"
             );
         }
@@ -132,9 +133,12 @@ contract MembershipSBT is ERC721, Ownable2Step {
         string memory orgId = tokenOrgIds[tokenId];
         string memory tokenIdStr = Strings.toString(tokenId);
 
+        /* solhint-disable quotes */
         string memory svg = string(
             abi.encodePacked(
-                '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400" style="background: linear-gradient(135deg, #4F46E5, #06B6D4); border-radius: 20px; font-family: sans-serif; color: white;">',
+                '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400" ',
+                'style="background: linear-gradient(135deg, #4F46E5, #06B6D4); ',
+                'border-radius: 20px; font-family: sans-serif; color: white;">',
                 '<rect width="100%" height="100%" rx="20" fill="none"/>',
                 '<text x="20" y="40" font-size="20" font-weight="bold" fill="white">ChainBudget</text>',
                 '<text x="20" y="70" font-size="14" fill="#E0E7FF">Verified Member SBT</text>',
@@ -162,6 +166,7 @@ contract MembershipSBT is ERC721, Ownable2Step {
                 '"}'
             )
         );
+        /* solhint-enable quotes */
 
         return string(abi.encodePacked("data:application/json;base64,", Base64.encode(bytes(json))));
     }
