@@ -1,7 +1,139 @@
+const crypto = require("crypto");
 const User = require("../models/User");
 const jwt = require("jsonwebtoken");
 const jwksClient = require("jwks-rsa");
 const { securityEvent } = require("./securityLogger");
+
+// ── Short-TTL Asgardeo UserInfo Cache (L1 in-memory + L2 Redis + single-flight) ─
+// Opaque Asgardeo tokens require a network call to /oauth2/userinfo. Caching verified
+// responses by SHA-256(token) for 60s and deduplicating parallel in-flight lookups
+// eliminates 400-800ms of repeated IdP latency on every API request without storing raw tokens.
+const DEFAULT_USERINFO_TTL_MS = 60 * 1000;
+const MAX_USERINFO_CACHE_ENTRIES = 1000;
+const userInfoL1Cache = new Map(); // tokenHash -> { data, expiresAt }
+const inFlightUserInfo = new Map(); // tokenHash -> Promise<object | null>
+
+function getUserInfoCacheTtlMs() {
+  const raw = Number(process.env.ASGARDEO_USERINFO_CACHE_TTL_MS);
+  if (Number.isFinite(raw) && raw >= 5000 && raw <= 300000) return raw;
+  return DEFAULT_USERINFO_TTL_MS;
+}
+
+function hashOpaqueToken(token) {
+  return crypto.createHash("sha256").update(String(token)).digest("hex");
+}
+
+function getRedisClientSafe() {
+  if (process.env.NODE_ENV === "test") return null;
+  try {
+    const redisService = require("../services/redis");
+    return typeof redisService.getClient === "function" ? redisService.getClient() : null;
+  } catch {
+    return null;
+  }
+}
+
+function setL1UserInfo(tokenHash, data, ttlMs) {
+  if (userInfoL1Cache.size >= MAX_USERINFO_CACHE_ENTRIES) {
+    const oldestKey = userInfoL1Cache.keys().next().value;
+    if (oldestKey !== undefined) userInfoL1Cache.delete(oldestKey);
+  }
+  userInfoL1Cache.set(tokenHash, { data, expiresAt: Date.now() + ttlMs });
+}
+
+function clearUserInfoCache() {
+  userInfoL1Cache.clear();
+  inFlightUserInfo.clear();
+}
+
+async function invalidateUserInfoToken(token) {
+  if (!token || typeof token !== "string") return;
+  const tokenHash = hashOpaqueToken(token);
+  userInfoL1Cache.delete(tokenHash);
+  const redis = getRedisClientSafe();
+  if (redis) {
+    await redis.del(`auth:userinfo:${tokenHash}`).catch(() => {});
+  }
+}
+
+async function fetchAsgardeoUserInfo(token, logPrefix = "[auth]") {
+  const tokenHash = hashOpaqueToken(token);
+  const now = Date.now();
+
+  // 1. L1 in-memory hit
+  const cached = userInfoL1Cache.get(tokenHash);
+  if (cached) {
+    if (cached.expiresAt > now) {
+      return cached.data;
+    }
+    userInfoL1Cache.delete(tokenHash);
+  }
+
+  // 2. Single-flight deduplication for parallel dashboard requests
+  if (inFlightUserInfo.has(tokenHash)) {
+    return inFlightUserInfo.get(tokenHash);
+  }
+
+  const lookupPromise = (async () => {
+    const ttlMs = getUserInfoCacheTtlMs();
+    const redis = getRedisClientSafe();
+
+    // 3. L2 Redis hit (shared across Fly.io machines)
+    if (redis) {
+      try {
+        const raw = await redis.get(`auth:userinfo:${tokenHash}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.sub) {
+            setL1UserInfo(tokenHash, parsed, ttlMs);
+            return parsed;
+          }
+        }
+      } catch {
+        // Fail open to live Asgardeo UserInfo lookup
+      }
+    }
+
+    // 4. Authoritative Asgardeo UserInfo lookup
+    const asgardeoBase =
+      process.env.ASGARDEO_BASE_URL || "https://api.asgardeo.io/t/orgs3xfu";
+    try {
+      const response = await fetch(`${asgardeoBase}/oauth2/userinfo`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout
+          ? AbortSignal.timeout(8000)
+          : undefined,
+      });
+      if (response.ok) {
+        const data = await response.json();
+        if (data && data.sub) {
+          setL1UserInfo(tokenHash, data, ttlMs);
+          if (redis) {
+            const ttlSec = Math.max(5, Math.floor(ttlMs / 1000));
+            redis
+              .set(`auth:userinfo:${tokenHash}`, JSON.stringify(data), "EX", ttlSec)
+              .catch(() => {});
+          }
+          return data;
+        }
+      } else {
+        console.warn(`${logPrefix} Asgardeo UserInfo rejected token, status:`, response.status);
+      }
+    } catch (fetchErr) {
+      console.warn(`${logPrefix} UserInfo endpoint unreachable:`, fetchErr.message);
+    }
+    return null;
+  })();
+
+  inFlightUserInfo.set(tokenHash, lookupPromise);
+  try {
+    return await lookupPromise;
+  } finally {
+    if (inFlightUserInfo.get(tokenHash) === lookupPromise) {
+      inFlightUserInfo.delete(tokenHash);
+    }
+  }
+}
 
 // ── JWKS Client (RS256 signature verification) ────────────────────────────────
 // Initialised lazily so the module can still be loaded even if ASGARDEO_BASE_URL
@@ -168,21 +300,11 @@ const checkJwt = async (req, res, next) => {
       }
     }
 
-    // ── Strategy 3: Asgardeo UserInfo endpoint (opaque tokens) ───────────────
-    const asgardeoBase =
-      process.env.ASGARDEO_BASE_URL || "https://api.asgardeo.io/t/orgs3xfu";
-    try {
-      const response = await fetch(`${asgardeoBase}/oauth2/userinfo`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (response.ok) {
-        const data = await response.json();
-        req.auth = { ...data, _source: "asgardeo" };
-        return next();
-      }
-      console.warn("[auth] Asgardeo UserInfo rejected token, status:", response.status);
-    } catch (fetchErr) {
-      console.warn("[auth] UserInfo endpoint unreachable:", fetchErr.message);
+    // ── Strategy 3: Asgardeo UserInfo endpoint (opaque tokens, 60s cached + deduplicated) ──
+    const userInfoData = await fetchAsgardeoUserInfo(token, "[auth]");
+    if (userInfoData) {
+      req.auth = { ...userInfoData, _source: "asgardeo" };
+      return next();
     }
 
     console.warn("[auth] All token strategies failed — rejecting");
@@ -377,25 +499,14 @@ const optionalAuthenticate = async (req, res, next) => {
       }
     }
 
-    // Strategy 3: Asgardeo UserInfo endpoint (opaque access tokens — parity with checkJwt)
-    const asgardeoBase =
-      process.env.ASGARDEO_BASE_URL || "https://api.asgardeo.io/t/orgs3xfu";
-    try {
-      const response = await fetch(`${asgardeoBase}/oauth2/userinfo`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.sub) {
-          const user = await User.findOne({ asgardeoId: data.sub });
-          if (user && user.isActive) {
-            req.auth = { ...data, _source: "asgardeo" };
-            req.user = user;
-          }
-        }
+    // Strategy 3: Asgardeo UserInfo endpoint (opaque access tokens — cached + deduplicated)
+    const userInfoData = await fetchAsgardeoUserInfo(token, "[auth] optionalAuthenticate");
+    if (userInfoData && userInfoData.sub) {
+      const user = await User.findOne({ asgardeoId: userInfoData.sub });
+      if (user && user.isActive) {
+        req.auth = { ...userInfoData, _source: "asgardeo" };
+        req.user = user;
       }
-    } catch (fetchErr) {
-      console.warn("[auth] optionalAuthenticate UserInfo unreachable:", fetchErr.message);
     }
   } catch (err) {
     console.warn("[auth] optionalAuthenticate ignored token error:", err.message);
@@ -449,4 +560,6 @@ module.exports = {
   verifyChainBudgetJWT: verifyInternalJWT,
   verifyInternalJWT,
   verifyAsgardeoJWT,
+  clearUserInfoCache,
+  invalidateUserInfoToken,
 };

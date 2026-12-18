@@ -108,7 +108,94 @@ describe("Phase 7: Platform, CI, and Hygiene Hardening", () => {
         assert.equal(req.user, fakeUser);
         assert.equal(req.auth._source, "asgardeo");
       } finally {
+        authMiddleware.clearUserInfoCache();
         User.findOne = origFindOne;
+        global.fetch = origFetch;
+      }
+    });
+
+    it("caches verified Asgardeo UserInfo responses, deduplicates parallel lookups, skips 401s, and supports invalidation", async () => {
+      const checkJwt = authMiddleware.authenticate[0];
+      const origFetch = global.fetch;
+      authMiddleware.clearUserInfoCache();
+
+      let validFetchCalls = 0;
+      let rejectedFetchCalls = 0;
+      const validToken = "opaque-asgardeo-cached-token-001";
+      const badToken = "opaque-asgardeo-rejected-token-401";
+
+      global.fetch = async (url, opts) => {
+        if (!String(url).includes("/oauth2/userinfo")) {
+          return { ok: false, status: 404, json: async () => ({}) };
+        }
+        const authz = opts?.headers?.Authorization || "";
+        if (authz === `Bearer ${validToken}`) {
+          validFetchCalls++;
+          // Simulate brief IdP latency so concurrent requests collide in-flight
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ sub: "asg-sub-cached-99", email: "cached@example.com" }),
+          };
+        }
+        rejectedFetchCalls++;
+        return { ok: false, status: 401, json: async () => ({ error: "invalid_token" }) };
+      };
+
+      const runCheckJwt = (token) =>
+        new Promise((resolve) => {
+          const req = { headers: { authorization: `Bearer ${token}` } };
+          let statusCode = 200;
+          let body = null;
+          let nextCalled = false;
+          const res = {
+            status(code) {
+              statusCode = code;
+              return this;
+            },
+            json(payload) {
+              body = payload;
+              resolve({ statusCode, body, nextCalled, req });
+              return this;
+            },
+          };
+          checkJwt(req, res, () => {
+            nextCalled = true;
+            resolve({ statusCode, body, nextCalled, req });
+          });
+        });
+
+      try {
+        // 1. Parallel calls must deduplicate into a single outbound UserInfo call
+        const [r1, r2] = await Promise.all([runCheckJwt(validToken), runCheckJwt(validToken)]);
+        assert.equal(r1.nextCalled, true);
+        assert.equal(r2.nextCalled, true);
+        assert.equal(r1.req.auth.sub, "asg-sub-cached-99");
+        assert.equal(r2.req.auth.sub, "asg-sub-cached-99");
+        assert.equal(r1.req.auth._source, "asgardeo");
+        assert.equal(validFetchCalls, 1, "Concurrent calls should share one in-flight UserInfo fetch");
+
+        // 2. Subsequent call within TTL must hit L1 cache (still 1 fetch)
+        const r3 = await runCheckJwt(validToken);
+        assert.equal(r3.nextCalled, true);
+        assert.equal(r3.req.auth.sub, "asg-sub-cached-99");
+        assert.equal(validFetchCalls, 1, "Cached UserInfo should avoid a second IdP call");
+
+        // 3. Explicit token invalidation forces a fresh lookup
+        await authMiddleware.invalidateUserInfoToken(validToken);
+        const r4 = await runCheckJwt(validToken);
+        assert.equal(r4.nextCalled, true);
+        assert.equal(validFetchCalls, 2, "Invalidated token must re-fetch from UserInfo");
+
+        // 4. Failed (401) lookups must never be cached
+        const bad1 = await runCheckJwt(badToken);
+        const bad2 = await runCheckJwt(badToken);
+        assert.equal(bad1.statusCode, 401);
+        assert.equal(bad2.statusCode, 401);
+        assert.equal(rejectedFetchCalls, 2, "401 UserInfo responses must not be cached");
+      } finally {
+        authMiddleware.clearUserInfoCache();
         global.fetch = origFetch;
       }
     });
