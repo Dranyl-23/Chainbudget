@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { BACKEND_API_URL } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "sin1";
 
 const COOKIE_NAME = "cb_session";
 

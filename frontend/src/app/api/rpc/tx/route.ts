@@ -3,6 +3,9 @@ import { ethers } from "ethers";
 import { RPC_ENDPOINTS, TARGET_CHAIN_ID } from "@/lib/config";
 import { isRpcNetworkOrTimeoutError } from "@/lib/rpcProvider";
 
+export const dynamic = "force-dynamic";
+export const preferredRegion = "sin1";
+
 /**
  * Server-side Polygon Amoy RPC proxy for transaction lookup.
  * 
