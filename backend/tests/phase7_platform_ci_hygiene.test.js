@@ -38,26 +38,32 @@ describe("Phase 7: Platform, CI, and Hygiene Hardening", () => {
   // ── L-02: optionalAuthenticate ──────────────────────────────────────────────
   describe("L-02: optionalAuthenticate proceeds as guest on bad token without 401", () => {
     it("calls next() once and does not send 401 when given an invalid JWT", async () => {
-      const req = {
-        headers: { authorization: "Bearer not.a.validjwt" },
-      };
-      let statusCalled = false;
-      let nextCalls = 0;
-      const res = {
-        status: () => {
-          statusCalled = true;
-          return res;
-        },
-        json: () => res,
-      };
+      const origFetch = global.fetch;
+      global.fetch = async () => ({ ok: false, status: 401, json: async () => ({}) });
+      try {
+        const req = {
+          headers: { authorization: "Bearer not.a.validjwt" },
+        };
+        let statusCalled = false;
+        let nextCalls = 0;
+        const res = {
+          status: () => {
+            statusCalled = true;
+            return res;
+          },
+          json: () => res,
+        };
 
-      await authMiddleware.optionalAuthenticate(req, res, () => {
-        nextCalls++;
-      });
+        await authMiddleware.optionalAuthenticate(req, res, () => {
+          nextCalls++;
+        });
 
-      assert.equal(statusCalled, false, "Must NOT send 401 response");
-      assert.equal(nextCalls, 1, "Must call next() exactly once");
-      assert.equal(req.user, undefined, "Must leave req.user unset for guest");
+        assert.equal(statusCalled, false, "Must NOT send 401 response");
+        assert.equal(nextCalls, 1, "Must call next() exactly once");
+        assert.equal(req.user, undefined, "Must leave req.user unset for guest");
+      } finally {
+        global.fetch = origFetch;
+      }
     });
 
     it("attaches active user when valid internal HS256 JWT is supplied", async () => {
@@ -561,8 +567,20 @@ describe("Phase 7: Platform, CI, and Hygiene Hardening", () => {
       let r2ShouldFail = true;
 
       const completed = new Promise((resolve, reject) => {
-        queue.once("job_completed", resolve);
-        queue.once("job_failed", (info) => reject(new Error(info.error)));
+        // NotificationQueue unrefs retry timers for graceful shutdown; hold a ref'd guard timer
+        // in this test so the Node event loop waits for the 10ms retry deterministically in CI.
+        const guardTimer = setTimeout(
+          () => reject(new Error("NotificationQueue retry timed out")),
+          5000
+        );
+        queue.once("job_completed", (info) => {
+          clearTimeout(guardTimer);
+          resolve(info);
+        });
+        queue.once("job_failed", (info) => {
+          clearTimeout(guardTimer);
+          reject(new Error(info.error));
+        });
       });
 
       queue.enqueueForRecipients(
