@@ -189,6 +189,16 @@ export default function LandingPage() {
     }
   }, [isConnected, user, router]);
 
+  // Warm the dashboard route (JS chunks + RSC payload) as soon as we know sign-in is in
+  // progress or complete, so navigation after the OAuth redirect doesn't start from zero.
+  useEffect(() => {
+    const hasAuthCode =
+      typeof window !== "undefined" && new URLSearchParams(window.location.search).has("code");
+    if (hasAuthCode || isAsgardeoAuthenticated || isConnected) {
+      router.prefetch("/dashboard");
+    }
+  }, [isAsgardeoAuthenticated, isConnected, router]);
+
   // Master GSAP Hero + ScrollTrigger choreography
   useEffect(() => {
     registerGsap();

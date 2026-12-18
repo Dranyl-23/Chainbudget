@@ -170,6 +170,61 @@ async function verifySessionWithBackend(
   }
 }
 
+// ── Short-lived per-instance cache of *successfully verified* sessions ───────────
+// Right after login the browser calls POST /api/auth/session (which validates the token
+// against the backend) and then immediately navigates to /dashboard, where this middleware
+// would otherwise repeat the exact same backend round-trip. We cache only positive results,
+// keyed by SHA-256(token) (the raw token is never stored), for a few seconds. Failures are
+// never cached, so revoked/expired tokens are still rejected within the TTL window.
+const VERIFIED_SESSION_TTL_MS = 20_000;
+const VERIFIED_SESSION_MAX_ENTRIES = 500;
+const verifiedSessionCache = new Map<
+  string,
+  { result: SessionVerificationResult; expiresAt: number }
+>();
+const inFlightVerifications = new Map<string, Promise<SessionVerificationResult>>();
+
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifySessionCached(sessionToken: string): Promise<SessionVerificationResult> {
+  const key = await sha256Hex(sessionToken);
+  const now = Date.now();
+
+  const hit = verifiedSessionCache.get(key);
+  if (hit) {
+    if (hit.expiresAt > now) return hit.result;
+    verifiedSessionCache.delete(key);
+  }
+
+  // Single-flight: parallel navigations/prefetches share one backend verification
+  const pending = inFlightVerifications.get(key);
+  if (pending) return pending;
+
+  const promise = verifySessionWithBackend(sessionToken)
+    .then((result) => {
+      if (result.valid) {
+        if (verifiedSessionCache.size >= VERIFIED_SESSION_MAX_ENTRIES) {
+          const oldest = verifiedSessionCache.keys().next().value;
+          if (oldest !== undefined) verifiedSessionCache.delete(oldest);
+        }
+        verifiedSessionCache.set(key, {
+          result,
+          expiresAt: Date.now() + VERIFIED_SESSION_TTL_MS,
+        });
+      }
+      return result;
+    })
+    .finally(() => {
+      inFlightVerifications.delete(key);
+    });
+
+  inFlightVerifications.set(key, promise);
+  return promise;
+}
+
 function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
@@ -194,7 +249,7 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(loginUrl);
     }
 
-    const verification = await verifySessionWithBackend(sessionToken);
+    const verification = await verifySessionCached(sessionToken);
     if (!verification.valid) {
       const loginUrl = new URL("/", request.url);
       loginUrl.searchParams.set("redirect", redirectTarget);

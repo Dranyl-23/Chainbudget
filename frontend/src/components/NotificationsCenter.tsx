@@ -78,12 +78,8 @@ export default function NotificationsCenter() {
   useEffect(() => {
     if (!isConnected || !activeOrgId) return;
 
-    const socket = createAuthenticatedSocket();
-    socketRef.current = socket;
-
-    socket.on("connect", () => {
-      socket.emit("join_org", activeOrgId);
-    });
+    let socket: Socket | null = null;
+    let handlerAttached = false;
 
     const handleNewNotification = (data: NewNotificationPayload) => {
       const targetOrg = data.orgId || data.organizationId;
@@ -101,11 +97,25 @@ export default function NotificationsCenter() {
       }
     };
 
-    socket.on("new_notification", handleNewNotification);
+    // Defer the real-time socket (ticket request + WebSocket handshake) until the dashboard has
+    // painted so it never competes with the critical post-login data requests.
+    const startTimer = setTimeout(() => {
+      socket = createAuthenticatedSocket();
+      socketRef.current = socket;
+
+      socket.on("connect", () => {
+        socket?.emit("join_org", activeOrgId);
+      });
+      socket.on("new_notification", handleNewNotification);
+      handlerAttached = true;
+    }, 1500);
 
     return () => {
-      socket.off("new_notification", handleNewNotification);
-      socket.disconnect();
+      clearTimeout(startTimer);
+      if (socket) {
+        if (handlerAttached) socket.off("new_notification", handleNewNotification);
+        socket.disconnect();
+      }
       socketRef.current = null;
     };
   }, [isConnected, activeOrgId]);

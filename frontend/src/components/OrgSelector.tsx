@@ -62,13 +62,37 @@ function OrgLogoIcon({
   );
 }
 
+/**
+ * The session payload (`/api/auth/session`) already contains populated memberships with each
+ * organization's id, name and logo. Seed the selector from it so it renders instantly instead
+ * of showing "Loading..." until `/organizations` responds.
+ */
+function seedOrgsFromMemberships(
+  memberships?: Array<{ organization?: unknown; isActive?: boolean }>
+): Organization[] {
+  if (!Array.isArray(memberships)) return [];
+  const seeded: Organization[] = [];
+  for (const m of memberships) {
+    if (m?.isActive === false) continue;
+    const org = m?.organization;
+    if (!org || typeof org !== "object") continue;
+    const ref = org as { _id?: string; id?: string; name?: string; type?: string; logoUrl?: string };
+    const id = ref._id || ref.id;
+    if (!id || !ref.name) continue;
+    seeded.push({ _id: id, name: ref.name, type: ref.type || "", logoUrl: ref.logoUrl });
+  }
+  return seeded;
+}
+
 export default function OrgSelector() {
-  const { activeOrgId, setActiveOrgId } = useAuth();
+  const { activeOrgId, setActiveOrgId, user } = useAuth();
   const router = useRouter();
-  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [orgs, setOrgs] = useState<Organization[]>(() =>
+    seedOrgsFromMemberships(user?.memberships)
+  );
   const [pendingAppsCount, setPendingAppsCount] = useState<number>(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => seedOrgsFromMemberships(user?.memberships).length === 0);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const activeOrgIdRef = useRef(activeOrgId);
 

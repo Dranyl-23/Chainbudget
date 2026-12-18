@@ -33,43 +33,58 @@ router.get("/summary", authenticate, requireRole(4), async (req, res) => {
     const applyDateFilter = Boolean(RANGE_MONTHS[normalizedRange]);
     const dateFilter = applyDateFilter ? { createdAt: { $gte: rangeStart } } : {};
 
-    const [income, expenses, pendingCount, txCount, onChainCount, monthlyRaw] = await Promise.all([
-      Transaction.aggregate([
-        { $match: { organization: orgObjectId, type: "income", status: "approved", ...dateFilter } },
-        { $group: { _id: null, total: { $sum: "$amount" } } },
-      ]),
-      Transaction.aggregate([
-        { $match: { organization: orgObjectId, type: "expense", status: "approved", ...dateFilter } },
-        { $group: { _id: null, total: { $sum: "$amount" } } },
-      ]),
-      Transaction.countDocuments({ organization: orgId, status: "pending_approval" }),
-      Transaction.countDocuments({ organization: orgId, status: "approved", ...dateFilter }),
-      Transaction.countDocuments({ organization: orgId, status: "approved", isRecordedOnChain: true, ...dateFilter }),
-      // Monthly grouped cash flow for the selected period (defaults to last 6 calendar months)
-      Transaction.aggregate([
-        {
-          $match: {
-            organization: orgObjectId,
-            status: "approved",
-            createdAt: { $gte: rangeStart },
-          },
+    // Single round-trip: one $facet aggregation replaces six separate MongoDB queries
+    // (income, expenses, pending count, approved count, on-chain count, monthly cash flow).
+    const [facets] = await Transaction.aggregate([
+      {
+        $match: {
+          organization: orgObjectId,
+          status: { $in: ["approved", "pending_approval"] },
         },
-        {
-          $group: {
-            _id: {
-              year: { $year: "$createdAt" },
-              month: { $month: "$createdAt" },
-              type: "$type",
+      },
+      {
+        $facet: {
+          approvedByType: [
+            { $match: { status: "approved", ...dateFilter } },
+            {
+              $group: {
+                _id: "$type",
+                total: { $sum: "$amount" },
+                count: { $sum: 1 },
+                onChain: { $sum: { $cond: [{ $eq: ["$isRecordedOnChain", true] }, 1, 0] } },
+              },
             },
-            total: { $sum: "$amount" },
-          },
+          ],
+          pending: [{ $match: { status: "pending_approval" } }, { $count: "n" }],
+          // Monthly grouped cash flow for the selected period (defaults to last 6 calendar months)
+          monthly: [
+            { $match: { status: "approved", createdAt: { $gte: rangeStart } } },
+            {
+              $group: {
+                _id: {
+                  year: { $year: "$createdAt" },
+                  month: { $month: "$createdAt" },
+                  type: "$type",
+                },
+                total: { $sum: "$amount" },
+              },
+            },
+            { $sort: { "_id.year": 1, "_id.month": 1 } },
+          ],
         },
-        { $sort: { "_id.year": 1, "_id.month": 1 } },
-      ]),
+      },
     ]);
 
-    const totalIncome = income[0]?.total || 0;
-    const totalExpenses = expenses[0]?.total || 0;
+    const approvedByType = facets?.approvedByType || [];
+    const monthlyRaw = facets?.monthly || [];
+    const pendingCount = facets?.pending?.[0]?.n || 0;
+    const incomeRow = approvedByType.find((r) => r._id === "income");
+    const expenseRow = approvedByType.find((r) => r._id === "expense");
+    const txCount = approvedByType.reduce((sum, r) => sum + (r.count || 0), 0);
+    const onChainCount = approvedByType.reduce((sum, r) => sum + (r.onChain || 0), 0);
+
+    const totalIncome = incomeRow?.total || 0;
+    const totalExpenses = expenseRow?.total || 0;
     const balance = totalIncome - totalExpenses;
 
     // ── Build cashFlow array ─────────────────────────────────────────────────

@@ -173,11 +173,23 @@ export default function DashboardPage() {
       setTransparencyScore(cachedScore ?? { approved: 0, onChain: 0, percentage: 0 });
       setLoading(!cachedStats);
 
+      // Fire all three independent requests concurrently instead of a serial waterfall.
+      // Each promise gets a noop catch so an early rejection never raises an unhandled-rejection
+      // warning while an earlier request is still being awaited.
+      const txPromise = api.get<TransactionsResponse>("/transactions", {
+        params: { orgId, limit: 5 },
+      });
+      const repPromise = api.get<ReportsSummaryResponse>("/reports/summary", {
+        params: { orgId },
+      });
+      const budgetPromise = api.get<BudgetItem[]>("/budget", { params: { orgId } });
+      txPromise.catch(() => undefined);
+      repPromise.catch(() => undefined);
+      budgetPromise.catch(() => undefined);
+
       try {
         try {
-          const txRes = await api.get<TransactionsResponse>("/transactions", {
-            params: { orgId, limit: 5 },
-          });
+          const txRes = await txPromise;
           const txs = txRes.data.transactions || [];
           if (!isCancelled) {
             setRecentTxs(txs);
@@ -188,9 +200,7 @@ export default function DashboardPage() {
         }
 
         try {
-          const repRes = await api.get<ReportsSummaryResponse>("/reports/summary", {
-            params: { orgId },
-          });
+          const repRes = await repPromise;
           const data = repRes.data;
 
           const inc = data?.totalIncome ?? 0;
@@ -235,8 +245,12 @@ export default function DashboardPage() {
           if (!isCancelled) setCashFlow([]);
         }
 
+        // Core stats + transactions are ready: reveal the dashboard now. Budget alerts are
+        // optional and stream in without keeping the skeleton on screen.
+        if (!isCancelled) setLoading(false);
+
         try {
-          const budgetRes = await api.get<BudgetItem[]>("/budget", { params: { orgId } });
+          const budgetRes = await budgetPromise;
           const budgetList = budgetRes.data || [];
           if (!isCancelled) {
             setBudgets(budgetList);
