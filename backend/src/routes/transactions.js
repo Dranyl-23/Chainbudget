@@ -576,7 +576,16 @@ router.get("/", authenticate, async (req, res) => {
       Transaction.countDocuments(filter),
     ]);
 
-    res.json({ transactions, total, page: Number(page), limit: safeLimit });
+    // Ensure legacy transactions without persisted amountWei expose the exact canonical
+    // amountWei used by POST /api/approvals/:txId (PHP_TO_WEI_RATE) so EIP-712 signatures match.
+    const normalizedTransactions = transactions.map((t) => {
+      if ((!t.amountWei || String(t.amountWei).trim() === "") && Number.isSafeInteger(t.amount) && t.amount > 0) {
+        return { ...t, amountWei: computeAmountWei(t.amount) };
+      }
+      return t;
+    });
+
+    res.json({ transactions: normalizedTransactions, total, page: Number(page), limit: safeLimit });
   } catch (err) {
     console.error("GET /transactions error:", err.message);
     res.status(500).json({ error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message });
@@ -1119,7 +1128,12 @@ router.patch("/:id/receipt", authenticate, async (req, res) => {
       details: { documentUrl, documentHash }
     });
 
-    res.json(txn);
+    const txnObj = typeof txn.toObject === "function" ? txn.toObject() : { ...txn };
+    if ((!txnObj.amountWei || String(txnObj.amountWei).trim() === "") && Number.isSafeInteger(txnObj.amount) && txnObj.amount > 0) {
+      txnObj.amountWei = computeAmountWei(txnObj.amount);
+    }
+
+    res.json(txnObj);
   } catch (err) {
     res.status(500).json({ error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message });
   }
@@ -1279,7 +1293,12 @@ router.get("/:id", authenticate, async (req, res) => {
       }
     }
 
-    res.json(txn);
+    const txnObj = typeof txn.toObject === "function" ? txn.toObject() : { ...txn };
+    if ((!txnObj.amountWei || String(txnObj.amountWei).trim() === "") && Number.isSafeInteger(txnObj.amount) && txnObj.amount > 0) {
+      txnObj.amountWei = computeAmountWei(txnObj.amount);
+    }
+
+    res.json(txnObj);
   } catch (err) {
     res.status(500).json({ error: process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message });
   }

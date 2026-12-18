@@ -24,10 +24,12 @@ export interface Eip1193RpcError extends Error {
 
 interface ApiErrorResponse {
   response?: {
-    data?: {
-      error?: string;
-      message?: string;
-    };
+    data?:
+      | string
+      | {
+          error?: string;
+          message?: string;
+        };
   };
   message?: string;
 }
@@ -97,6 +99,77 @@ export async function switchToAmoy(): Promise<void> {
   }
 }
 
+function isUnauthorizedAccountError(err: unknown): boolean {
+  const rpcErr = err as Eip1193RpcError | null | undefined;
+  const msg = String(rpcErr?.message || err || "").toLowerCase();
+  return (
+    rpcErr?.code === 4100 ||
+    msg.includes("has not been authorized") ||
+    msg.includes("not authorized")
+  );
+}
+
+async function requestAuthorizedAccount(
+  ethereumProvider: InjectedProvider,
+  forcePermissionsPrompt = false
+): Promise<string> {
+  try {
+    if (forcePermissionsPrompt) {
+      try {
+        await ethereumProvider.request({
+          method: "wallet_requestPermissions",
+          params: [{ eth_accounts: {} }],
+        });
+      } catch (permErr: unknown) {
+        const rpcPermErr = permErr as Eip1193RpcError;
+        if (rpcPermErr?.code === 4001) {
+          throw new Error("User rejected the request to authorize MetaMask");
+        }
+        // Fallback to eth_requestAccounts if wallet doesn't support wallet_requestPermissions
+      }
+    }
+
+    const accounts = (await ethereumProvider.request({
+      method: "eth_requestAccounts",
+    })) as string[];
+
+    if (!accounts || accounts.length === 0) {
+      throw new Error("No accounts found. Please unlock MetaMask.");
+    }
+    return accounts[0];
+  } catch (accountError: unknown) {
+    const rpcErr = accountError as Eip1193RpcError;
+    if (rpcErr?.code === 4001) {
+      throw new Error("User rejected the request to connect MetaMask");
+    }
+    if (accountError instanceof Error && accountError.message.startsWith("User rejected")) {
+      throw accountError;
+    }
+    throw new Error(
+      `Failed to request accounts: ${rpcErr?.message || String(accountError)}`
+    );
+  }
+}
+
+async function fetchAuthNonce(walletAddress: string): Promise<string> {
+  try {
+    const nonceRes = await api.get<{ nonce: string }>(
+      `/auth/nonce/${encodeURIComponent(walletAddress)}`
+    );
+    return nonceRes.data.nonce;
+  } catch (nonceError: unknown) {
+    const apiErr = nonceError as ApiErrorResponse;
+    const rawData = apiErr.response?.data;
+    const serverMsg =
+      typeof rawData === "string"
+        ? rawData
+        : rawData?.error || rawData?.message;
+    throw new Error(
+      `Failed to get nonce: ${serverMsg || apiErr.message || String(nonceError)}`
+    );
+  }
+}
+
 export async function linkWallet(): Promise<{ user: User }> {
   if (typeof window === "undefined") {
     throw new Error("MetaMask is not installed");
@@ -106,41 +179,10 @@ export async function linkWallet(): Promise<{ user: User }> {
     const ethereumProvider = getInjectedEthereumProvider();
     if (!ethereumProvider) throw new Error("MetaMask is not installed");
 
-    // ── Step 1: Request account access ──────────────────────────────────────
-    let accounts: string[];
-    try {
-      accounts = (await ethereumProvider.request({
-        method: "eth_requestAccounts",
-      })) as string[];
-    } catch (accountError: unknown) {
-      const rpcErr = accountError as Eip1193RpcError;
-      if (rpcErr?.code === 4001) {
-        throw new Error("User rejected the request to connect MetaMask");
-      }
-      throw new Error(
-        `Failed to request accounts: ${rpcErr?.message || String(accountError)}`
-      );
-    }
+    // ── Step 1: Request initial account access ──────────────────────────────
+    await requestAuthorizedAccount(ethereumProvider);
 
-    if (!accounts || accounts.length === 0) {
-      throw new Error("No accounts found. Please unlock MetaMask.");
-    }
-
-    // ✅ Wait for MetaMask to fully authorize the account
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    // ✅ Confirm account is actually accessible before signing
-    const confirmedAccounts = (await ethereumProvider.request({
-      method: "eth_accounts",
-    })) as string[];
-
-    if (!confirmedAccounts || confirmedAccounts.length === 0) {
-      throw new Error("MetaMask account not authorized. Please try again.");
-    }
-
-    const walletAddress = confirmedAccounts[0].toLowerCase();
-
-    // ── Step 2: Switch to Polygon Amoy ───────────────────────────────────────
+    // ── Step 2: Switch to Polygon Amoy BEFORE confirming account & signing ──
     try {
       await switchToAmoy();
     } catch (networkError: unknown) {
@@ -150,35 +192,74 @@ export async function linkWallet(): Promise<{ user: User }> {
       );
     }
 
-    // ── Step 3: Get nonce from backend ───────────────────────────────────────
-    let nonce: string;
-    try {
-      const nonceRes = await api.get<{ nonce: string }>(`/auth/nonce/${encodeURIComponent(walletAddress)}`);
-      nonce = nonceRes.data.nonce;
-    } catch (nonceError: unknown) {
-      const apiErr = nonceError as ApiErrorResponse;
-      throw new Error(
-        `Failed to get nonce: ${apiErr.response?.data?.error || apiErr.message || String(nonceError)}`
-      );
+    // Re-confirm authorized account on Polygon Amoy (newer MetaMask multi-chain
+    // permissions can drop/re-scope account authorization across network switches)
+    let confirmedAccounts = (await ethereumProvider.request({
+      method: "eth_accounts",
+    })) as string[];
+
+    if (!confirmedAccounts || confirmedAccounts.length === 0) {
+      const freshAccount = await requestAuthorizedAccount(ethereumProvider);
+      confirmedAccounts = [freshAccount];
     }
 
-    // ── Step 4: Sign with personal_sign (matches backend's verifyMessage) ───
+    let activeAccount = confirmedAccounts[0];
+    let walletAddress = activeAccount.toLowerCase();
+
+    // ── Step 3: Get nonce from backend ───────────────────────────────────────
+    let nonce = await fetchAuthNonce(walletAddress);
+
+    // ── Step 4: Sign with personal_sign (with automatic 4100 re-auth retry) ─
     let signature: string;
-    try {
-      // Encode nonce to hex for JSON-RPC 2.0 compliance
-      const messageHex = ethers.hexlify(ethers.toUtf8Bytes(nonce));
-      signature = (await ethereumProvider.request({
+    const signNonceWithAccount = async (nonceText: string, account: string) => {
+      const messageHex = ethers.hexlify(ethers.toUtf8Bytes(nonceText));
+      return (await ethereumProvider.request({
         method: "personal_sign",
-        params: [messageHex, walletAddress],
+        params: [messageHex, account],
       })) as string;
+    };
+
+    try {
+      signature = await signNonceWithAccount(nonce, activeAccount);
     } catch (signError: unknown) {
       const rpcErr = signError as Eip1193RpcError;
       if (rpcErr?.code === 4001) {
         throw new Error("User rejected the signature request");
       }
-      throw new Error(
-        `Failed to sign message: ${rpcErr?.message || String(signError)}`
-      );
+
+      if (isUnauthorizedAccountError(signError)) {
+        // Re-prompt explicit MetaMask account permission and retry once cleanly
+        const reauthorizedAccount = await requestAuthorizedAccount(ethereumProvider, true);
+        const reauthorizedLower = reauthorizedAccount.toLowerCase();
+        if (reauthorizedLower !== walletAddress) {
+          activeAccount = reauthorizedAccount;
+          walletAddress = reauthorizedLower;
+          nonce = await fetchAuthNonce(walletAddress);
+        } else {
+          activeAccount = reauthorizedAccount;
+        }
+
+        try {
+          signature = await signNonceWithAccount(nonce, activeAccount);
+        } catch (retryErr: unknown) {
+          const retryRpc = retryErr as Eip1193RpcError;
+          if (retryRpc?.code === 4001) {
+            throw new Error("User rejected the signature request");
+          }
+          if (isUnauthorizedAccountError(retryErr)) {
+            throw new Error(
+              "MetaMask did not authorize this account. Open MetaMask, connect your active account to this site on Polygon Amoy, and try again."
+            );
+          }
+          throw new Error(
+            `Failed to sign message: ${retryRpc?.message || String(retryErr)}`
+          );
+        }
+      } else {
+        throw new Error(
+          `Failed to sign message: ${rpcErr?.message || String(signError)}`
+        );
+      }
     }
 
     // ── Step 5: Verify and Link with backend ──────────────────────────────────
@@ -187,8 +268,13 @@ export async function linkWallet(): Promise<{ user: User }> {
       linkRes = await api.post<{ user: User }>("/auth/link-wallet", { walletAddress, signature });
     } catch (verifyError: unknown) {
       const apiErr = verifyError as ApiErrorResponse;
+      const rawData = apiErr.response?.data;
+      const serverMsg =
+        typeof rawData === "string"
+          ? rawData
+          : rawData?.error || rawData?.message;
       throw new Error(
-        `Linking failed: ${apiErr.response?.data?.error || apiErr.message || String(verifyError)}`
+        `Linking failed: ${serverMsg || apiErr.message || String(verifyError)}`
       );
     }
 

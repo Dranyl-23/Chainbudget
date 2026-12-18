@@ -8,20 +8,38 @@ const { securityEvent } = require("./securityLogger");
  * Prevent brute-force attacks and DOS attacks on critical endpoints
  */
 
-// Strict rate limit for auth nonce requests (5 requests per minute per IP)
+const ETH_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
+
+function authRateLimitKey(req) {
+  const userId = req.user?._id?.toString();
+  const rawWallet = req.params?.walletAddress || req.body?.walletAddress;
+  const wallet =
+    typeof rawWallet === "string" && ETH_ADDRESS_RE.test(rawWallet.trim())
+      ? rawWallet.trim().toLowerCase()
+      : null;
+
+  if (userId && wallet) return `u:${userId}:w:${wallet}`;
+  if (userId) return `u:${userId}`;
+  if (wallet) return `w:${wallet}`;
+  return req.ip;
+}
+
+// Per-wallet/user rate limit for auth nonce requests (safe for shared campus/office Wi-Fi NAT IPs)
 const nonceRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
-  max: 5,
-  message: "Too many nonce requests. Please try again later.",
+  max: 15,
+  keyGenerator: authRateLimitKey,
+  message: { error: "Too many nonce requests for this wallet. Please wait a minute and try again." },
   standardHeaders: true,
   legacyHeaders: false,
 });
 
-// Strict rate limit for signature verification (10 attempts per minute per IP)
+// Per-wallet/user rate limit for signature verification & wallet linking
 const verifyRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
-  max: 10,
-  message: "Too many verification attempts. Please try again later.",
+  max: 20,
+  keyGenerator: authRateLimitKey,
+  message: { error: "Too many verification attempts. Please wait a minute and try again." },
   standardHeaders: true,
   legacyHeaders: false,
 });
