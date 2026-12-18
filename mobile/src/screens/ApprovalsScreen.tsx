@@ -160,7 +160,28 @@ export default function ApprovalsScreen() {
     );
   };
 
+  const isApprovalExpired = (tx: any) =>
+    tx?.status !== 'requested' &&
+    typeof tx?.approvalDeadline === 'number' &&
+    Number.isSafeInteger(tx.approvalDeadline) &&
+    tx.approvalDeadline > 0 &&
+    Math.floor(Date.now() / 1000) > tx.approvalDeadline;
+
+  const formatDeadlineDate = (deadline?: number) =>
+    deadline
+      ? new Date(deadline * 1000).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })
+      : '';
+
   const promptConfirmation = async (tx: any, action: 'approved' | 'rejected') => {
+    if (action === 'approved' && isApprovalExpired(tx)) {
+      await triggerErrorHaptic();
+      showToast('Approval window has expired. Dismiss this item and submit a new request if still needed.', 'warning');
+      return;
+    }
     // Maker-Checker guard: submitter may never approve their own transaction (prevents HTTP 403)
     if (action === 'approved' && isSubmittedByMe(tx)) {
       await triggerErrorHaptic();
@@ -244,12 +265,15 @@ export default function ApprovalsScreen() {
 
     const tx = targetTx;
     const action = targetAction;
+    const expiredDismissal = action === 'rejected' && isApprovalExpired(tx);
 
     // 🔐 H-20 / D-6: Require biometrics (or device passcode / App PIN fallback) for EVERY signature
     const authResult = await authenticateWithBiometrics(
       action === 'approved'
         ? `Authorize Multi-Sig Payout of ₱${(tx.amount || 0).toLocaleString()}`
-        : `Authorize Rejection of ₱${(tx.amount || 0).toLocaleString()}`,
+        : expiredDismissal
+          ? `Dismiss Expired Request of ₱${(tx.amount || 0).toLocaleString()}`
+          : `Authorize Rejection of ₱${(tx.amount || 0).toLocaleString()}`,
       hasPinSet ? { pinFallback: requestAppPinFallback } : undefined
     );
     if (!authResult.success) {
@@ -375,7 +399,11 @@ export default function ApprovalsScreen() {
           action,
           signature,
           organizationId: activeOrgId,
-          comment: comment || `${action === 'approved' ? 'Approved' : 'Rejected'} via mobile`,
+          comment:
+            comment ||
+            (expiredDismissal
+              ? 'Dismissed expired transaction via mobile'
+              : `${action === 'approved' ? 'Approved' : 'Rejected'} via mobile`),
           to: toAddress,
           amountWei,
         },
@@ -386,8 +414,15 @@ export default function ApprovalsScreen() {
 
       setCelebration({
         visible: true,
-        title: action === 'approved' ? 'Approval Signed! 🎉' : 'Request Rejected',
-        subtitle: `Cryptographic EIP-712 signature anchored for ₱${(tx.amount || 0).toLocaleString()}`,
+        title:
+          action === 'approved'
+            ? 'Approval Signed! 🎉'
+            : expiredDismissal
+              ? 'Expired Request Dismissed'
+              : 'Request Rejected',
+        subtitle: expiredDismissal
+          ? `Cleared expired request of ₱${(tx.amount || 0).toLocaleString()} from your pending queue`
+          : `Cryptographic EIP-712 signature anchored for ₱${(tx.amount || 0).toLocaleString()}`,
       });
       await triggerSuccessHaptic();
 
@@ -425,12 +460,14 @@ export default function ApprovalsScreen() {
     const hasVoted = Boolean(tx.hasVoted) || Boolean(userApprovedInApprovedBy) || Boolean(userVoteInApprovals);
     const voteAction = userVoteInApprovals?.action || (userApprovedInApprovedBy ? 'approved' : tx.hasVoted ? 'approved' : null);
     const submittedByCurrentUser = isSubmittedByMe(tx);
+    const expired = isApprovalExpired(tx);
+    const deadlineLabel = formatDeadlineDate(tx.approvalDeadline);
 
     return (
       <SwipeableApprovalCard
         onSwipeApprove={() => promptConfirmation(tx, 'approved')}
         onSwipeReject={() => promptConfirmation(tx, 'rejected')}
-        disabled={hasVoted || submittedByCurrentUser || signingTxId === tx._id}
+        disabled={expired || hasVoted || submittedByCurrentUser || signingTxId === tx._id}
       >
         <View
           style={{
@@ -459,8 +496,22 @@ export default function ApprovalsScreen() {
             <Text style={{ color: colors.textPrimary }} className="font-black text-xl">₱{tx.amount?.toLocaleString()}</Text>
           </TouchableOpacity>
 
-          {/* Badges: Member Request, Category, Urgency */}
+          {/* Badges: Expired, Member Request, Category, Urgency */}
           <View className="flex-row items-center gap-2 mb-3 flex-wrap">
+            {expired && (
+              <View
+                style={{
+                  backgroundColor: colors.errorBg,
+                  borderColor: colors.errorBorder,
+                }}
+                className="px-2.5 py-0.5 rounded-full border flex-row items-center"
+              >
+                <Ionicons name="alert-circle" size={10} color={colors.error} style={{ marginRight: 3 }} />
+                <Text style={{ color: colors.error }} className="text-[10px] font-extrabold">
+                  Expired{deadlineLabel ? ` · ${deadlineLabel}` : ''}
+                </Text>
+              </View>
+            )}
             {tx.status === 'requested' && (
               <View
                 style={{
@@ -528,8 +579,44 @@ export default function ApprovalsScreen() {
             </View>
           )}
 
-          {/* Already voted banner, Maker-Checker notice, or Action Buttons */}
-          {hasVoted ? (
+          {/* Expired notice, Already voted banner, Maker-Checker notice, or Action Buttons */}
+          {expired ? (
+            <View className="gap-2.5">
+              <View
+                style={{
+                  backgroundColor: colors.errorBg,
+                  borderColor: colors.errorBorder,
+                }}
+                className="flex-row items-center px-3 py-2.5 rounded-2xl border"
+              >
+                <Ionicons name="time-outline" size={15} color={colors.error} style={{ marginRight: 6 }} />
+                <Text style={{ color: colors.error }} className="font-bold text-xs flex-1">
+                  7-day approval window expired{deadlineLabel ? ` on ${deadlineLabel}` : ''}. Submit a new request if still needed.
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={{
+                  backgroundColor: colors.errorBg,
+                  borderColor: colors.errorBorder,
+                  borderWidth: 1,
+                  paddingVertical: 11,
+                  borderRadius: 999,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexDirection: 'row',
+                }}
+                activeOpacity={0.75}
+                onPress={() => promptConfirmation(tx, 'rejected')}
+                disabled={signingTxId === tx._id}
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss expired transaction"
+              >
+                <Ionicons name="close-circle" size={16} color={colors.error} style={{ marginRight: 6 }} />
+                <Text style={{ color: colors.error }} className="font-bold text-xs">Dismiss Expired Request</Text>
+              </TouchableOpacity>
+            </View>
+          ) : hasVoted ? (
             <View
               style={{
                 backgroundColor: voteAction === 'rejected' ? colors.errorBg : colors.anchorDark,
@@ -674,14 +761,14 @@ export default function ApprovalsScreen() {
     return u === 'high' || u === 'critical' || u === 'urgent';
   };
 
-  const needsMySignCount = pendingTx.filter((tx) => !isWaitingForOtherOfficers(tx)).length;
-  const awaitingOthersCount = pendingTx.filter((tx) => isWaitingForOtherOfficers(tx)).length;
+  const needsMySignCount = pendingTx.filter((tx) => !isWaitingForOtherOfficers(tx) && !isApprovalExpired(tx)).length;
+  const awaitingOthersCount = pendingTx.filter((tx) => isWaitingForOtherOfficers(tx) && !isApprovalExpired(tx)).length;
   const urgentCount = pendingTx.filter((tx) => isUrgent(tx)).length;
   const allCount = pendingTx.length;
 
   const filteredTx = pendingTx.filter((tx) => {
-    if (filterTab === 'needs_my_sign' && isWaitingForOtherOfficers(tx)) return false;
-    if (filterTab === 'awaiting_others' && !isWaitingForOtherOfficers(tx)) return false;
+    if (filterTab === 'needs_my_sign' && (isWaitingForOtherOfficers(tx) || isApprovalExpired(tx))) return false;
+    if (filterTab === 'awaiting_others' && (!isWaitingForOtherOfficers(tx) || isApprovalExpired(tx))) return false;
     if (filterTab === 'urgent' && !isUrgent(tx)) return false;
 
     if (searchQuery.trim()) {

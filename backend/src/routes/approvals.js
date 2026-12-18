@@ -203,16 +203,6 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
       return res.status(403).json({ error: "You cannot approve a transaction you submitted. Another approver must sign it." });
     }
 
-    // Prevent duplicate votes (within transaction lock)
-    const existing = await Approval.findOne({
-      transaction: txn._id,
-      approver: req.user._id,
-    }).session(session);
-    if (existing) {
-      await session.abortTransaction();
-      return res.status(400).json({ error: "You have already voted on this transaction" });
-    }
-
     // H-02: Require a valid approvalDeadline and enforce expiration (never fabricate a different deadline at relay time)
     if (!Number.isSafeInteger(txn.approvalDeadline) || txn.approvalDeadline <= 0) {
       await session.abortTransaction();
@@ -220,9 +210,22 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
         error: "Transaction is missing a valid approvalDeadline and cannot be approved.",
       });
     }
-    if (Math.floor(Date.now() / 1000) > txn.approvalDeadline) {
+    const isExpired = Math.floor(Date.now() / 1000) > txn.approvalDeadline;
+    if (isExpired && action !== "rejected") {
       await session.abortTransaction();
       return res.status(400).json({ error: "Transaction approval window has expired." });
+    }
+    const isExpiredDismissal = isExpired && action === "rejected";
+
+    // Prevent duplicate votes (within transaction lock), except allowing an officer
+    // who already signed before expiry to dismiss an expired, un-approvable item.
+    const existing = await Approval.findOne({
+      transaction: txn._id,
+      approver: req.user._id,
+    }).session(session);
+    if (existing && !isExpiredDismissal) {
+      await session.abortTransaction();
+      return res.status(400).json({ error: "You have already voted on this transaction" });
     }
 
     // M-14: Require integer minor-unit / wei amounts
@@ -290,19 +293,23 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
       return res.status(400).json({ error: "Invalid digital signature format or domain configuration." });
     }
 
-    // Record approval within transaction
-    const approval = await Approval.create(
-      [{
-        transaction: txn._id,
-        organization: txn.organization._id,
-        approver: req.user._id,
-        action,
-        comment,
-        walletAddress: recoveredAddress.toLowerCase(),
-        digitalSignature: signature,
-      }],
-      { session }
-    );
+    // Record approval within transaction (preserve prior vote record if same officer dismisses an expired item)
+    let approvalRecord = existing || null;
+    if (!existing) {
+      const created = await Approval.create(
+        [{
+          transaction: txn._id,
+          organization: txn.organization._id,
+          approver: req.user._id,
+          action,
+          comment: comment || (isExpiredDismissal ? "Dismissed expired transaction" : undefined),
+          walletAddress: recoveredAddress.toLowerCase(),
+          digitalSignature: signature,
+        }],
+        { session }
+      );
+      approvalRecord = created && created[0] ? created[0] : null;
+    }
 
     // Count approvals for this transaction (within lock)
     const approvalCount = await Approval.countDocuments({
@@ -311,8 +318,8 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
     }).session(session);
 
     txn.approvalCount = approvalCount;
-    if (approval && approval[0] && !txn.approvals.includes(approval[0]._id)) {
-      txn.approvals.push(approval[0]._id);
+    if (approvalRecord && !txn.approvals.includes(approvalRecord._id)) {
+      txn.approvals.push(approvalRecord._id);
     }
     await txn.save({ session });
 
@@ -365,14 +372,21 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
         }
       }
     } else if (action === "rejected") {
-      // BUG-3 FIX: Rejection also requires threshold (symmetric with approval)
-      const rejectionCount = await Approval.countDocuments({
-        transaction: txn._id,
-        action: "rejected",
-      }).session(session);
-      if (rejectionCount >= org.requiredApprovals) {
+      if (isExpiredDismissal) {
+        // Expired items can no longer be approved/relayed on-chain; a single officer's
+        // signed dismissal cleanly clears the expired request from the pending queue.
         txn.status = "rejected";
         await txn.save({ session });
+      } else {
+        // BUG-3 FIX: Rejection also requires threshold (symmetric with approval)
+        const rejectionCount = await Approval.countDocuments({
+          transaction: txn._id,
+          action: "rejected",
+        }).session(session);
+        if (rejectionCount >= org.requiredApprovals) {
+          txn.status = "rejected";
+          await txn.save({ session });
+        }
       }
     }
 
@@ -385,7 +399,12 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
         action: `transaction.${action}`,
         targetType: "Transaction",
         targetId: txn._id,
-        details: { action, approvalCount, comment },
+        details: {
+          action,
+          approvalCount,
+          comment: comment || (isExpiredDismissal ? "Dismissed expired transaction" : undefined),
+          ...(isExpiredDismissal ? { expiredDismissal: true, approvalDeadline: txn.approvalDeadline } : {}),
+        },
         blockchainTxHash: blockchainTxHash || txn.blockchainTxHash,
         onChainTxId: txn.onChainTxId,
       }],
@@ -456,8 +475,16 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
     // ── In-App Notifications (Persisted to MongoDB) ───────────────────────────
     try {
       const Notification = require("../models/Notification");
-      const notifTitle = txn.status === "approved" ? "Transaction Approved" : txn.status === "rejected" ? "Transaction Rejected" : "Approval Granted";
-      const notifMessage = `${req.user.displayName || "An Executive"} ${action}d request "${txn.description.slice(0, 40)}" for ₱${txn.amount.toLocaleString()}.`;
+      const notifTitle = isExpiredDismissal
+        ? "Expired Request Dismissed"
+        : txn.status === "approved"
+          ? "Transaction Approved"
+          : txn.status === "rejected"
+            ? "Transaction Rejected"
+            : "Approval Granted";
+      const notifMessage = isExpiredDismissal
+        ? `${req.user.displayName || "An Executive"} dismissed expired request "${txn.description.slice(0, 40)}" for ₱${txn.amount.toLocaleString()}.`
+        : `${req.user.displayName || "An Executive"} ${action} request "${txn.description.slice(0, 40)}" for ₱${txn.amount.toLocaleString()}.`;
       const newNotif = await Notification.create({
         organization: org._id,
         title: notifTitle,
@@ -500,15 +527,16 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
         error: `Approval saved, but on-chain treasury execution failed: ${relayerError}`,
         relayerError,
         relayerStatus,
-        approval: approval[0],
+        approval: approvalRecord,
         transaction: txn,
       });
     }
 
     res.json({
-      approval: approval[0],
+      approval: approvalRecord,
       transaction: txn,
       relayerStatus,
+      ...(isExpiredDismissal ? { expiredDismissal: true } : {}),
       ...(txn.blockchainTxHash ? { blockchainTxHash: txn.blockchainTxHash } : {}),
     });
   } catch (err) {

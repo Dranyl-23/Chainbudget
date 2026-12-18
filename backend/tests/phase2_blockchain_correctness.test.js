@@ -927,5 +927,70 @@ describe("Phase 2: Blockchain Correctness Suite", () => {
         "Pending tx hash must be persisted via onBroadcast before final confirmation"
       );
     });
+
+    it("H-02: blocks expired 'approved' votes with 400 while allowing signed 'rejected' dismissal of expired items", async () => {
+      resetTxn();
+      activeTxn.approvalDeadline = Math.floor(Date.now() / 1000) - 3600; // expired 1 hour ago
+
+      const expiredApproveTyped = buildApprovalTypedData({
+        chainId: signerService.getChainId(),
+        verifyingContract: treasuryAddr,
+        action: "approved",
+        txId: txId.toString(),
+        amount: activeTxn.amount,
+        amountWei: activeTxn.amountWei,
+        description: activeTxn.description,
+        to: submitterWallet.address,
+        deadline: activeTxn.approvalDeadline,
+      });
+      const approveSig = await approverWallet.signTypedData(
+        expiredApproveTyped.domain,
+        expiredApproveTyped.types,
+        expiredApproveTyped.message
+      );
+
+      const resApprove = await reqHttp("POST", `/api/approvals/${txId}`, {
+        token: tokenFor(approverUser),
+        csrf: generateCSRFToken(),
+        body: {
+          action: "approved",
+          organizationId: orgId.toString(),
+          signature: approveSig,
+        },
+      });
+      assert.equal(resApprove.status, 400);
+      assert.match(resApprove.json.error, /expired/i);
+
+      const expiredRejectTyped = buildApprovalTypedData({
+        chainId: signerService.getChainId(),
+        verifyingContract: treasuryAddr,
+        action: "rejected",
+        txId: txId.toString(),
+        amount: activeTxn.amount,
+        amountWei: activeTxn.amountWei,
+        description: activeTxn.description,
+        to: submitterWallet.address,
+        deadline: activeTxn.approvalDeadline,
+      });
+      const rejectSig = await approverWallet.signTypedData(
+        expiredRejectTyped.domain,
+        expiredRejectTyped.types,
+        expiredRejectTyped.message
+      );
+
+      const resReject = await reqHttp("POST", `/api/approvals/${txId}`, {
+        token: tokenFor(approverUser),
+        csrf: generateCSRFToken(),
+        body: {
+          action: "rejected",
+          organizationId: orgId.toString(),
+          signature: rejectSig,
+        },
+      });
+      assert.equal(resReject.status, 200);
+      assert.equal(resReject.json.expiredDismissal, true);
+      assert.equal(resReject.json.transaction.status, "rejected");
+      assert.equal(resReject.json.relayerStatus, "not_applicable");
+    });
   });
 });

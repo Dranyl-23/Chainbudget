@@ -153,6 +153,14 @@ export default function ApprovalsPage() {
   const [budgetData, setBudgetData] = useState<BudgetItem[]>([]);
   const [verifiedReceipts, setVerifiedReceipts] = useState<Record<string, boolean>>({});
   const [activeFilter, setActiveFilter] = useState<"all" | "multi_sig" | "requested">("all");
+  const [nowSeconds, setNowSeconds] = useState<number>(() => Math.floor(Date.now() / 1000));
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowSeconds(Math.floor(Date.now() / 1000));
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const [mismatchGuide, setMismatchGuide] = useState<{
     isOpen: boolean;
@@ -457,8 +465,30 @@ export default function ApprovalsPage() {
     );
   };
 
+  const isApprovalExpired = (req: Approval, referenceSeconds = nowSeconds) =>
+    req.status !== "requested" &&
+    typeof req.approvalDeadline === "number" &&
+    Number.isSafeInteger(req.approvalDeadline) &&
+    req.approvalDeadline > 0 &&
+    referenceSeconds > req.approvalDeadline;
+
+  const formatDeadlineDate = (deadline?: number) =>
+    deadline
+      ? new Date(deadline * 1000).toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        })
+      : "";
+
   const handleApprove = async (req: Approval) => {
     if (!activeOrgId) return;
+    if (isApprovalExpired(req, Math.floor(Date.now() / 1000))) {
+      toast.error(
+        "Transaction approval window has expired. Dismiss this item and submit a new request if still needed."
+      );
+      return;
+    }
     if (req.status !== "requested" && isSubmittedByCurrentUser(req)) {
       toast.error(
         "Maker-checker policy: you cannot approve a transaction you submitted. Another officer must sign it."
@@ -629,6 +659,7 @@ export default function ApprovalsPage() {
         }
       }
 
+      const expired = isApprovalExpired(req, Math.floor(Date.now() / 1000));
       const signature = await requestSignature("rejected", req);
 
       const canonicalTo = normalizeChecksumAddress(
@@ -637,20 +668,24 @@ export default function ApprovalsPage() {
       );
       const rejectionPayload = {
         action: "rejected" as const,
-        comment: "Rejected via dashboard",
+        comment: expired ? "Dismissed expired transaction via dashboard" : "Rejected via dashboard",
         organizationId: activeOrgId,
         signature,
         to: canonicalTo,
         amountWei: req.amountWei ?? req.amount.toString(),
       };
 
-      toast.loading("Recording rejection...", { id: "txToast" });
+      toast.loading(expired ? "Dismissing expired request..." : "Recording rejection...", {
+        id: "txToast",
+      });
       const voteResult = await postApprovalVoteWithRetry(req._id, rejectionPayload);
       if (!voteResult.ok) return;
 
       await refreshApprovals();
       window.dispatchEvent(new CustomEvent("cb_approvals_updated"));
-      toast.success("Rejection vote recorded", { id: "txToast" });
+      toast.success(expired ? "Expired request dismissed" : "Rejection vote recorded", {
+        id: "txToast",
+      });
     } catch (err: unknown) {
       console.error("Rejection failed:", err);
       toast.error(getErrorMessage(err, "Failed to reject transaction"), { id: "txToast" });
@@ -740,7 +775,10 @@ export default function ApprovalsPage() {
       ) : (
         <div className="space-y-4">
           {displayedApprovals.length > 0 ? (
-            displayedApprovals.map((req) => (
+            displayedApprovals.map((req) => {
+              const expired = isApprovalExpired(req);
+              const deadlineLabel = formatDeadlineDate(req.approvalDeadline);
+              return (
               <article
                 key={req._id}
                 className="ot-card p-5 sm:p-6 flex flex-col lg:flex-row gap-6 items-start lg:items-center justify-between"
@@ -748,7 +786,12 @@ export default function ApprovalsPage() {
                 <div className="flex-1 min-w-0 space-y-3 w-full">
                   {/* Status Pills & Meta */}
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    {req.status === "requested" ? (
+                    {expired ? (
+                      <span className="ot-badge bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                        <AlertTriangle className="w-3 h-3" aria-hidden="true" /> Expired
+                        {deadlineLabel ? ` · ${deadlineLabel}` : ""}
+                      </span>
+                    ) : req.status === "requested" ? (
                       <span className="ot-badge ot-badge-pending">
                         <Clock className="w-3 h-3" aria-hidden="true" /> Member request (Level 3)
                       </span>
@@ -800,9 +843,11 @@ export default function ApprovalsPage() {
                       {req.description}
                     </h2>
                     <p className="text-xs sm:text-sm text-[var(--color-text-muted)] mt-0.5 leading-relaxed">
-                      {req.status === "requested"
-                        ? "Awaiting officer review to authorize entry into financial ledger."
-                        : "High-value disbursement requiring 2-of-N cryptographic signatures under EIP-712 protocol."}
+                      {expired
+                        ? `The 7-day EIP-712 approval window expired${deadlineLabel ? ` on ${deadlineLabel}` : ""}. Submit a new expense request if still needed.`
+                        : req.status === "requested"
+                          ? "Awaiting officer review to authorize entry into financial ledger."
+                          : "High-value disbursement requiring 2-of-N cryptographic signatures under EIP-712 protocol."}
                     </p>
                   </div>
 
@@ -883,22 +928,29 @@ export default function ApprovalsPage() {
 
                   {/* Receipt Verification Checkbox */}
                   <div className="pt-3 border-t border-[var(--color-border)] flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <label className="flex items-center gap-2.5 cursor-pointer text-[var(--color-text)] select-none">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(verifiedReceipts[req._id])}
-                        onChange={(e) =>
-                          setVerifiedReceipts({
-                            ...verifiedReceipts,
-                            [req._id]: e.target.checked,
-                          })
-                        }
-                        className="w-4 h-4 rounded accent-[#122020] dark:accent-[#9efc65] cursor-pointer"
-                      />
-                      <span className="font-medium">
-                        I have verified the receipt and vendor legitimacy
+                    {expired ? (
+                      <span className="inline-flex items-center gap-1.5 text-rose-700 dark:text-rose-300 font-medium">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Signing disabled — EIP-712 deadline passed</span>
                       </span>
-                    </label>
+                    ) : (
+                      <label className="flex items-center gap-2.5 cursor-pointer text-[var(--color-text)] select-none">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(verifiedReceipts[req._id])}
+                          onChange={(e) =>
+                            setVerifiedReceipts({
+                              ...verifiedReceipts,
+                              [req._id]: e.target.checked,
+                            })
+                          }
+                          className="w-4 h-4 rounded accent-[#122020] dark:accent-[#9efc65] cursor-pointer"
+                        />
+                        <span className="font-medium">
+                          I have verified the receipt and vendor legitimacy
+                        </span>
+                      </label>
+                    )}
 
                     {(() => {
                       const safeDocHref = getSafeHref(req.documentUrl);
@@ -932,6 +984,31 @@ export default function ApprovalsPage() {
                   {!canVoteApprovals ? (
                     <div className="px-3.5 py-2 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-muted)] font-display font-semibold text-xs">
                       View-only · Officer signature required
+                    </div>
+                  ) : expired ? (
+                    <div className="flex flex-col items-start lg:items-end gap-2 w-full sm:w-auto">
+                      <div className="px-3.5 py-2 rounded-full bg-rose-500/12 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-display font-semibold text-xs inline-flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Approval window expired</span>
+                      </div>
+                      <span className="text-[11px] text-[var(--color-text-muted)] text-left lg:text-right max-w-[240px]">
+                        Cannot be signed on-chain. Dismiss to clear from queue.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleReject(req)}
+                        disabled={actionLoading === req._id}
+                        className="ot-btn-secondary hover:text-rose-600 dark:hover:text-rose-400"
+                      >
+                        {actionLoading === req._id ? (
+                          "Dismissing..."
+                        ) : (
+                          <>
+                            <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Dismiss expired</span>
+                          </>
+                        )}
+                      </button>
                     </div>
                   ) : req.status !== "requested" && req.hasVoted ? (
                     <div className="flex flex-col items-start lg:items-end gap-1">
@@ -1019,7 +1096,8 @@ export default function ApprovalsPage() {
                   )}
                 </div>
               </article>
-            ))
+              );
+            })
           ) : (
             <div className="ot-card text-center py-20 px-6 flex flex-col items-center justify-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-[#9efc65] text-[#0b0b0c] flex items-center justify-center">
