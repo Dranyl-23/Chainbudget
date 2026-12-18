@@ -31,7 +31,6 @@ import OrgBottomSheet from '../components/OrgBottomSheet';
 import AnimatedCounter from '../components/AnimatedCounter';
 import ScaleButton from '../components/ScaleButton';
 import { getCachedDashboard, setCachedDashboard } from '../lib/cache';
-import { registerForPushNotifications } from '../lib/notifications';
 
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
@@ -63,30 +62,36 @@ export default function DashboardScreen() {
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
-  // Load cached snapshot instantly on mount (cold-start optimization)
-  useEffect(() => {
-    async function loadCache() {
-      const cached = await getCachedDashboard();
-      if (cached) {
-        if (cached.personalBalance) setPersonalBalance(cached.personalBalance);
-        if (cached.budgets) setBudgets(cached.budgets);
-        if (cached.recentTransactions) setRecentTransactions(cached.recentTransactions);
-        setLoadingInitial(false);
-        Animated.timing(fadeAnim, { toValue: 1, duration: 350, useNativeDriver: true }).start();
-      }
-    }
-    loadCache();
-    fetchPersonalBalance();
+  const revealDashboard = () => {
+    setLoadingInitial(false);
+    Animated.timing(fadeAnim, { toValue: 1, duration: 220, useNativeDriver: true }).start();
+  };
 
-    // Register push token on first dashboard load (after successful login)
-    registerForPushNotifications().catch(() => {
-      // Silently ignore — push is optional, not critical
-    });
+  // Load cached snapshot instantly on mount & fetch personal POL balance in background
+  // without blocking initial Treasury card render (Polygon Amoy RPC can be 500-2000ms).
+  useEffect(() => {
+    let cancelled = false;
+    getCachedDashboard()
+      .then((cached) => {
+        if (cancelled || !cached) return;
+        if (!cached.activeOrgId || !activeOrgIdRef.current || cached.activeOrgId === activeOrgIdRef.current) {
+          if (cached.budgets) setBudgets(cached.budgets);
+          if (cached.recentTransactions) setRecentTransactions(cached.recentTransactions);
+          revealDashboard();
+        }
+      })
+      .catch(() => {});
+
+    fetchPersonalBalance();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Fetch content whenever activeOrgId changes
+  // Reveal dashboard immediately once organizations are ready, and fetch org content in parallel
   useEffect(() => {
     if (activeOrgId) {
+      revealDashboard();
       fetchOrgContent(activeOrgId);
     }
   }, [activeOrgId]);
@@ -123,48 +128,60 @@ export default function DashboardScreen() {
       const res = await api.get('/users/me/balance');
       const bal = res.data.balance || '0.0';
       setPersonalBalance(bal);
-      setCachedDashboard({ personalBalance: bal });
     } catch {
       // Balance is non-critical; fail silently
     } finally {
-      setLoadingInitial(false);
-      Animated.timing(fadeAnim, { toValue: 1, duration: 350, useNativeDriver: true }).start();
+      if (!activeOrgIdRef.current) {
+        revealDashboard();
+      }
     }
   };
 
   const fetchOrgContent = async (orgId: string) => {
     setLoadingContent(true);
     try {
-      const budgetRes = await api.get(`/budget?orgId=${orgId}`);
-      const budgetData = budgetRes.data || [];
-      setBudgets(budgetData);
+      // Run all three org queries in parallel instead of sequentially (~3x faster)
+      const [budgetRes, txRes, notifRes] = await Promise.allSettled([
+        api.get(`/budget?orgId=${orgId}`),
+        api.get(`/transactions?orgId=${orgId}&limit=5`),
+        api.get(`/notifications?orgId=${orgId}`),
+      ]);
 
-      const txRes = await api.get(`/transactions?orgId=${orgId}&limit=5`);
-      const txData =
-        txRes.data.transactions ||
-        txRes.data.data ||
-        (Array.isArray(txRes.data) ? txRes.data : []);
-      setRecentTransactions(txData);
+      // Ignore stale responses if the user switched orgs mid-flight
+      if (activeOrgIdRef.current && activeOrgIdRef.current !== orgId) return;
 
-      setCachedDashboard({
-        budgets: budgetData,
-        recentTransactions: txData,
-      });
+      let budgetData: any[] | undefined;
+      if (budgetRes.status === 'fulfilled') {
+        const list = budgetRes.value.data || [];
+        budgetData = list;
+        setBudgets(list);
+      }
 
-      api
-        .get(`/notifications?orgId=${orgId}`)
-        .then((res) => {
-          if (res.data && res.data.notifications) {
-            const unread = res.data.notifications.filter((n: any) => !n.isRead).length;
-            setUnreadNotifCount(unread);
-          }
-        })
-        .catch(() => {});
+      let txData: any[] | undefined;
+      if (txRes.status === 'fulfilled') {
+        const raw = txRes.value.data;
+        const list: any[] = raw.transactions || raw.data || (Array.isArray(raw) ? raw : []);
+        txData = list;
+        setRecentTransactions(list);
+      }
+
+      if (budgetData !== undefined || txData !== undefined) {
+        setCachedDashboard({
+          activeOrgId: orgId,
+          ...(budgetData !== undefined ? { budgets: budgetData } : {}),
+          ...(txData !== undefined ? { recentTransactions: txData } : {}),
+        });
+      }
+
+      if (notifRes.status === 'fulfilled' && notifRes.value.data?.notifications) {
+        const unread = notifRes.value.data.notifications.filter((n: any) => !n.isRead).length;
+        setUnreadNotifCount(unread);
+      }
     } catch (err: any) {
       console.warn('Failed to fetch org content:', err?.message || err);
     } finally {
       setLoadingContent(false);
-      Animated.timing(fadeAnim, { toValue: 1, duration: 350, useNativeDriver: true }).start();
+      revealDashboard();
     }
   };
 

@@ -28,6 +28,9 @@ const PURGEABLE_CACHE_PREFIXES = [
 // Default Cache TTLs (in milliseconds)
 export const CACHE_TTL = {
   DASHBOARD: 5 * 60 * 1000,      // 5 minutes
+  ORGANIZATIONS: 10 * 60 * 1000, // 10 minutes
+  BUDGETS: 5 * 60 * 1000,        // 5 minutes
+  TRANSACTIONS: 3 * 60 * 1000,   // 3 minutes
   APPROVALS: 3 * 60 * 1000,      // 3 minutes
   PROPOSALS: 5 * 60 * 1000,      // 5 minutes
   MEMBERS: 10 * 60 * 1000,       // 10 minutes
@@ -109,6 +112,37 @@ export async function getCachedDashboard(
   if (!cached) return null;
   const { personalBalance: _dropped, ...safe } = cached;
   return safe;
+}
+
+export async function setCachedOrganizations(data: any[]) {
+  await setCachedItem(CACHE_KEYS.ORGANIZATIONS, data);
+}
+
+export async function getCachedOrganizations(enforceTtl = true): Promise<any[] | null> {
+  const ttl = enforceTtl ? CACHE_TTL.ORGANIZATIONS : undefined;
+  return getCachedItem<any[]>(CACHE_KEYS.ORGANIZATIONS, ttl);
+}
+
+export async function setCachedBudgets(orgId: string, data: any[]) {
+  if (!orgId) return;
+  await setCachedItem(`${CACHE_KEYS.BUDGETS_PREFIX}${orgId}`, data);
+}
+
+export async function getCachedBudgets(orgId: string, enforceTtl = true): Promise<any[] | null> {
+  if (!orgId) return null;
+  const ttl = enforceTtl ? CACHE_TTL.BUDGETS : undefined;
+  return getCachedItem<any[]>(`${CACHE_KEYS.BUDGETS_PREFIX}${orgId}`, ttl);
+}
+
+export async function setCachedTransactions(orgId: string, data: any[]) {
+  if (!orgId) return;
+  await setCachedItem(`${CACHE_KEYS.TRANSACTIONS_PREFIX}${orgId}`, data);
+}
+
+export async function getCachedTransactions(orgId: string, enforceTtl = true): Promise<any[] | null> {
+  if (!orgId) return null;
+  const ttl = enforceTtl ? CACHE_TTL.TRANSACTIONS : undefined;
+  return getCachedItem<any[]>(`${CACHE_KEYS.TRANSACTIONS_PREFIX}${orgId}`, ttl);
 }
 
 // ── Extended Caches: Approvals, Proposals, Members, Notifications ─────────────

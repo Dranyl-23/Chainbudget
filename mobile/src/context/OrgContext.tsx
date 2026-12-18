@@ -22,10 +22,12 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useRef,
 } from 'react';
 import api from '../lib/api';
+import { getCachedOrganizations, setCachedOrganizations } from '../lib/cache';
 import { useAuth } from './AuthContext';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -84,8 +86,27 @@ export function useOrg(): OrgContextType {
 
 // ── Provider ───────────────────────────────────────────────────────────────────
 
+function extractOrgsFromMemberships(memberships?: any[]): OrgSummary[] {
+  if (!Array.isArray(memberships) || memberships.length === 0) return [];
+  return memberships
+    .filter((m: any) => m?.isActive !== false && m?.organization)
+    .map((m: any) => {
+      const orgObj = typeof m.organization === 'object' ? m.organization : null;
+      const id = orgObj?._id || orgObj?.id || (typeof m.organization === 'string' ? m.organization : null);
+      if (!id) return null;
+      return {
+        ...(orgObj || {}),
+        _id: String(id),
+        name: orgObj?.name || m.organizationName || 'Organization',
+        subsidyAmount: orgObj?.subsidyAmount ?? 0,
+      } as OrgSummary;
+    })
+    .filter((o): o is OrgSummary => Boolean(o && o._id));
+}
+
 export function OrgProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
+  const userId = user?.id ?? (user as any)?._id ?? null;
 
   const [organizations, setOrganizations] = useState<OrgSummary[]>([]);
   const [activeOrgId, setActiveOrgIdState] = useState<string | null>(null);
@@ -94,19 +115,17 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
   const userRef = useRef(user);
   useEffect(() => { userRef.current = user; }, [user]);
 
-  // ── Fetch orgs whenever the user changes (login / logout) ─────────────────
-  useEffect(() => {
-    if (user) {
-      fetchOrgs();
-    } else {
-      // Logged out — clear org state
-      setOrganizations([]);
-      setActiveOrgIdState(null);
+  const applyOrgList = useCallback((orgs: OrgSummary[]) => {
+    setOrganizations(orgs);
+    if (orgs.length > 0) {
+      setActiveOrgIdState((prev) =>
+        prev && orgs.some((o) => o._id === prev) ? prev : orgs[0]._id
+      );
     }
-  }, [user]);
+  }, []);
 
-  const fetchOrgs = useCallback(async () => {
-    setIsLoadingOrgs(true);
+  const fetchOrgs = useCallback(async (silent = false) => {
+    if (!silent) setIsLoadingOrgs(true);
     try {
       const res = await api.get('/organizations');
       const orgs: OrgSummary[] = res.data || [];
@@ -114,60 +133,87 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
       // Fallback: seed from user.memberships if API returns empty
       const currentUser = userRef.current;
       if (orgs.length === 0 && currentUser?.memberships?.length) {
-        const fromMemberships = currentUser.memberships
-          .filter((m: any) => m.isActive)
-          .map((m: any) => ({
-            _id: m.organization?._id || m.organization,
-            name: m.organization?.name || m.organizationName || 'Organization',
-            subsidyAmount: m.organization?.subsidyAmount || 0,
-            ...m.organization,
-          }));
-        setOrganizations(fromMemberships);
+        const fromMemberships = extractOrgsFromMemberships(currentUser.memberships);
+        applyOrgList(fromMemberships);
         if (fromMemberships.length > 0) {
-          setActiveOrgIdState((prev) =>
-            prev && fromMemberships.some((o: any) => o._id === prev) ? prev : fromMemberships[0]._id
-          );
+          setCachedOrganizations(fromMemberships).catch(() => {});
         }
         return;
       }
 
-      setOrganizations(orgs);
-
-      // Set initial activeOrgId to first org, but don't overwrite an existing
-      // valid selection (e.g. the user already switched orgs in this session).
+      applyOrgList(orgs);
       if (orgs.length > 0) {
-        setActiveOrgIdState((prev) =>
-          prev && orgs.some((o) => o._id === prev) ? prev : orgs[0]._id
-        );
+        setCachedOrganizations(orgs).catch(() => {});
       }
     } catch (err: any) {
       console.warn('[OrgContext] Failed to fetch organizations:', err?.message || err);
     } finally {
       setIsLoadingOrgs(false);
     }
-  }, []);
+  }, [applyOrgList]);
+
+  // ── Hydrate instantly & revalidate whenever the authenticated user ID changes ──
+  useEffect(() => {
+    let cancelled = false;
+    let networkResolved = false;
+    if (userId) {
+      // 1. Instant synchronous seed from user.memberships (already loaded by /auth/me)
+      const seeded = extractOrgsFromMemberships(userRef.current?.memberships);
+      if (seeded.length > 0) {
+        applyOrgList(seeded);
+      }
+
+      // 2. Instant cache hydrate (only if network hasn't already returned fresher data)
+      getCachedOrganizations()
+        .then((cached) => {
+          if (!cancelled && !networkResolved && cached && cached.length > 0) {
+            applyOrgList(cached);
+          }
+        })
+        .catch(() => {});
+
+      // 3. Authoritative background refresh from /organizations
+      fetchOrgs(seeded.length > 0).finally(() => {
+        networkResolved = true;
+      });
+    } else {
+      // Logged out — clear org state
+      setOrganizations([]);
+      setActiveOrgIdState(null);
+      setIsLoadingOrgs(false);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, applyOrgList, fetchOrgs]);
 
   const setActiveOrgId = useCallback((orgId: string) => {
     setActiveOrgIdState(orgId);
   }, []);
 
   const refreshOrgs = useCallback(async () => {
-    await fetchOrgs();
+    await fetchOrgs(false);
   }, [fetchOrgs]);
 
-  const activeOrg = organizations.find((o) => o._id === activeOrgId) ?? null;
+  const activeOrg = useMemo(
+    () => organizations.find((o) => o._id === activeOrgId) ?? null,
+    [organizations, activeOrgId]
+  );
+
+  const contextValue = useMemo<OrgContextType>(
+    () => ({
+      organizations,
+      activeOrgId,
+      activeOrg,
+      isLoadingOrgs,
+      setActiveOrgId,
+      refreshOrgs,
+    }),
+    [organizations, activeOrgId, activeOrg, isLoadingOrgs, setActiveOrgId, refreshOrgs]
+  );
 
   return (
-    <OrgContext.Provider
-      value={{
-        organizations,
-        activeOrgId,
-        activeOrg,
-        isLoadingOrgs,
-        setActiveOrgId,
-        refreshOrgs,
-      }}
-    >
+    <OrgContext.Provider value={contextValue}>
       {children}
     </OrgContext.Provider>
   );

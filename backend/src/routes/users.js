@@ -797,6 +797,12 @@ router.post("/push-token", authenticate, async (req, res) => {
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ error: "User not found" });
 
+    // Transfer device token cleanly when switching accounts on the same physical phone
+    await User.updateMany(
+      { _id: { $ne: user._id }, "pushTokens.token": token },
+      { $pull: { pushTokens: { token } } }
+    );
+
     // Deduplicate & bound array (L-26): update existing token or push new, evicting oldest beyond cap
     const maxTokens = User.MAX_PUSH_TOKENS || 20;
     const existingIdx = user.pushTokens?.findIndex((t) => t.token === token);
@@ -817,6 +823,24 @@ router.post("/push-token", authenticate, async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     console.error("[push-token]", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── DELETE /api/users/push-token — Detach device token on mobile logout ──────
+router.delete("/push-token", authenticate, async (req, res) => {
+  try {
+    const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+    if (!token) {
+      return res.status(400).json({ error: "token is required" });
+    }
+    await User.updateOne(
+      { _id: req.user.id },
+      { $pull: { pushTokens: { token } } }
+    );
+    res.json({ success: true });
+  } catch (err) {
+    console.error("[push-token:delete]", err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -889,6 +913,7 @@ async function sendPushNotifications(userIds, title, body, data = {}) {
   return NotificationService.sendPush(userIds, {
     title,
     body,
+    category: data.category,
     channelId: data.channelId || "chainbudget-default",
     data,
   });

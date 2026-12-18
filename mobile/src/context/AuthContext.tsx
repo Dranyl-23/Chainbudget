@@ -16,8 +16,14 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState, AppStateStatus } from 'react-native';
 import { fetchCurrentUser, loginWithWallet, logout as authLogout, AuthUser } from '../lib/auth';
 import { hasWallet, getWalletAddress, clearAll } from '../lib/secureStorage';
-import api, { setSessionExpiredHandler } from '../lib/api';
-import { registerForPushNotifications } from '../lib/notifications';
+import api, { clearCsrfToken, prefetchCsrfToken, setSessionExpiredHandler } from '../lib/api';
+import {
+  hasRegisteredPushToken,
+  registerForPushNotifications,
+  unregisterPushToken,
+} from '../lib/notifications';
+
+const FOREGROUND_REVALIDATE_COOLDOWN_MS = 60 * 1000;
 
 // ── Context types ──────────────────────────────────────────────────────────────
 
@@ -64,11 +70,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Track whether the user is actively logged in so AppState handler skips
   // unnecessary revalidation during initial load or when already logged out.
   const isLoggedInRef = useRef(false);
+  const lastValidatedAtRef = useRef(0);
 
   const performLogout = useCallback(async () => {
+    await unregisterPushToken().catch(() => {});
+    clearCsrfToken();
     await authLogout();
     setUser(null);
     isLoggedInRef.current = false;
+    lastValidatedAtRef.current = 0;
   }, []);
 
   const initSession = useCallback(async () => {
@@ -89,6 +99,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (currentUser) {
         setUser(currentUser);
         isLoggedInRef.current = true;
+        lastValidatedAtRef.current = Date.now();
+        prefetchCsrfToken();
         registerForPushNotifications().catch(() => {});
       } else {
         // JWT expired or missing — user needs to re-authenticate
@@ -110,13 +122,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [initSession]);
 
   // ── AppState: Revalidate JWT when app returns to foreground ────────────────
-  // If the JWT expired while the app was backgrounded (e.g. left open overnight),
-  // the next API call would fail silently with 401. We proactively check on resume
-  // and log the user out ONLY when fetchCurrentUser() confirms 401/missing token.
+  // Throttled (60s) so transient focus transitions (BiometricPrompt, Camera, Gallery,
+  // Share sheet, notification shade) never trigger redundant /auth/me waterfalls.
   useEffect(() => {
     let cancelled = false;
     const subscription = AppState.addEventListener('change', async (nextState: AppStateStatus) => {
       if (nextState === 'active' && isLoggedInRef.current) {
+        // Retry push token registration silently if permission was enabled in OS Settings
+        // or the initial registration failed while offline.
+        if (!hasRegisteredPushToken()) {
+          registerForPushNotifications({ silentIfUndetermined: true }).catch(() => {});
+        }
+        if (Date.now() - lastValidatedAtRef.current < FOREGROUND_REVALIDATE_COOLDOWN_MS) {
+          return;
+        }
         try {
           const currentUser = await fetchCurrentUser();
           if (cancelled) return;
@@ -125,6 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             console.log('[AuthContext] JWT expired in background — logging out');
             await performLogout();
           } else {
+            lastValidatedAtRef.current = Date.now();
             // Refresh user data in case org memberships or profile changed
             setUser(currentUser);
           }
@@ -156,6 +176,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const loggedInUser = await loginWithWallet(walletAddress);
     setUser(loggedInUser);
     isLoggedInRef.current = true;
+    lastValidatedAtRef.current = Date.now();
+    prefetchCsrfToken();
     registerForPushNotifications().catch(() => {});
   }, []);
 
@@ -167,6 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const updatedUser = await fetchCurrentUser();
       if (updatedUser) {
+        lastValidatedAtRef.current = Date.now();
         setUser(updatedUser);
       } else {
         await performLogout();

@@ -177,9 +177,10 @@ const RootNavigator = ({ navigationRef }: { navigationRef: React.MutableRefObjec
   }, []);
 
   const fontsSettled = fontsLoaded || !!fontError;
+  const appReady = !isLoading && fontsSettled;
 
-  if (!isSplashComplete || isLoading || !fontsSettled) {
-    return <SplashScreen onFinish={() => setIsSplashComplete(true)} />;
+  if (!isSplashComplete || !appReady) {
+    return <SplashScreen isReady={appReady} onFinish={() => setIsSplashComplete(true)} />;
   }
 
 

@@ -7,7 +7,7 @@
  * unread badges, and live search.
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -90,20 +90,22 @@ export default function ChatInboxScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const hasLoadedOnceRef = useRef(false);
 
   const currentUserId = user?.id || (user as any)?._id;
 
-  // Load all conversations from server
+  // Load all conversations from server (silent background refresh when already populated)
   const loadConversations = useCallback(async (isPullRefresh = false) => {
     try {
       if (isPullRefresh) {
         setRefreshing(true);
-      } else {
+      } else if (!hasLoadedOnceRef.current) {
         setLoading(true);
       }
       const res = await api.get('/chat/conversations');
       if (res.data?.conversations) {
         setConversations(res.data.conversations);
+        hasLoadedOnceRef.current = true;
       }
     } catch (err) {
       console.warn('[ChatInbox] Failed to load conversations:', err);

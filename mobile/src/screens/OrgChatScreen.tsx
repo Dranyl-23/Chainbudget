@@ -35,6 +35,7 @@ import { useOrg } from '../context/OrgContext';
 import { useSocket } from '../context/SocketContext';
 import { useTheme } from '../context/ThemeContext';
 import { triggerLightHaptic, triggerSuccessHaptic } from '../lib/biometrics';
+import { setActiveChatOrgId } from '../lib/notifications';
 
 const REACTION_EMOJIS = ['👍', '❤️', '🥰', '😆', '👎', '😡'];
 const CHAT_CACHE_KEY_PREFIX = 'cb_chat_cache_';
@@ -700,10 +701,13 @@ export default function OrgChatScreen() {
     };
   }, [loadChatHistory, targetOrgId]);
 
-  // Refresh organization logo whenever screen is focused (e.g. returning from Chat Info)
+  // Track active chat screen (suppresses duplicate foreground push banner only for this org)
+  // and refresh organization logo & presence whenever screen is focused.
   useFocusEffect(
     useCallback(() => {
       if (!targetOrgId) return;
+      setActiveChatOrgId(targetOrgId);
+
       api
         .get(`/organizations/${targetOrgId}`)
         .then((res) => {
@@ -723,6 +727,10 @@ export default function OrgChatScreen() {
         .catch(() => {});
 
       void flushMobileOutbox();
+
+      return () => {
+        setActiveChatOrgId(null);
+      };
     }, [targetOrgId, flushMobileOutbox])
   );
 

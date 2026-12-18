@@ -67,7 +67,8 @@
         "expo-notifications",
         {
           "icon": "./assets/android-icon-monochrome.png",
-          "color": "#122020"
+          "color": "#122020",
+          "defaultChannel": "chainbudget-default"
         }
       ],
       "expo-status-bar",

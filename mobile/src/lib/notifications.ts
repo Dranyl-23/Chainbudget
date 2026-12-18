@@ -19,11 +19,10 @@
 
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { isRunningInExpoGo } from 'expo';
 import api from './api';
-import { API_URL } from './api';
 
 // ── Expo Go guard ─────────────────────────────────────────────────────────────
 // Remote push notifications and notification channels were removed from Expo Go in SDK 53+.
@@ -36,70 +35,120 @@ export const IS_EXPO_GO =
   (Constants as any).appOwnership === 'expo' ||
   Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
+// ── Active Chat Room Suppression & Token Registration State ───────────────────
+let activeChatOrgId: string | null = null;
+let lastRegisteredToken: string | null = null;
+let registerInFlight: Promise<string | null> | null = null;
+
+/** Track which organization's chat screen is actively open in the foreground. */
+export function setActiveChatOrgId(orgId: string | null) {
+  activeChatOrgId = orgId ? String(orgId) : null;
+}
+
+/** True if this app session has already registered an Expo push token with the backend. */
+export function hasRegisteredPushToken(): boolean {
+  return Boolean(lastRegisteredToken);
+}
+
 // ── Foreground notification behavior ──────────────────────────────────────────
-// Show notifications even when the app is in the foreground.
-// Guarded: setNotificationHandler is what triggers warnOfExpoGoPushUsage in Expo Go.
+// Show heads-up banner, sound, and status bar entry even in the foreground,
+// suppressing ONLY chat popups for the exact organization chat currently open on screen.
 if (!IS_EXPO_GO) {
   try {
     Notifications.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowAlert: true,
-        shouldPlaySound: true,
-        shouldSetBadge: true,
-        shouldShowBanner: true,
-        shouldShowList: true,
-      }),
+      handleNotification: async (notification) => {
+        const data = (notification.request.content.data || {}) as Record<string, unknown>;
+        const isViewingSameChat =
+          AppState.currentState === 'active' &&
+          data.screen === 'OrgChat' &&
+          Boolean(activeChatOrgId) &&
+          String(data.orgId || '') === activeChatOrgId;
+
+        if (isViewingSameChat) {
+          return {
+            shouldShowAlert: false,
+            shouldPlaySound: false,
+            shouldSetBadge: false,
+            shouldShowBanner: false,
+            shouldShowList: false,
+          };
+        }
+
+        return {
+          shouldShowAlert: true,
+          shouldPlaySound: true,
+          shouldSetBadge: true,
+          shouldShowBanner: true,
+          shouldShowList: true,
+        };
+      },
     });
   } catch (err) {
     console.warn('[Notifications] setNotificationHandler skipped:', err);
   }
 }
 
-// ── Android notification channel ──────────────────────────────────────────────
-// Required on Android 8+ (API 26+). Without a channel, no notifications appear.
+// ── Android notification channels ─────────────────────────────────────────────
+// Required on Android 8+ (API 26+). Every channelId dispatched by the backend MUST
+// exist here with MAX importance + sound + vibration so heads-up pop-ups appear.
 export async function setupAndroidNotificationChannel() {
   // No-op in Expo Go — channel setup is only supported in dev/production builds
   if (IS_EXPO_GO) return;
 
   if (Platform.OS === 'android') {
+    const baseChannelConfig = {
+      importance: Notifications.AndroidImportance.MAX,
+      sound: 'default' as const,
+      enableVibrate: true,
+      enableLights: true,
+      showBadge: true,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    };
+
     try {
-      await Notifications.setNotificationChannelAsync('default', {
-        name: 'General Alerts',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#9efc65',
-      });
-
-      await Notifications.setNotificationChannelAsync('chainbudget-default', {
-        name: 'ChainBudget Alerts',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#9efc65', // Overtake electric lime accent
-      });
-
-      await Notifications.setNotificationChannelAsync('chainbudget-approvals', {
-        name: 'Approval Requests',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 500, 200, 500],
-        lightColor: '#9efc65',
-        description: 'High-priority notifications for pending transaction approvals',
-      });
-
-      await Notifications.setNotificationChannelAsync('chainbudget-dao', {
-        name: 'DAO Governance & Voting',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 400, 200, 400],
-        lightColor: '#ffbcfc', // Overtake candy pink accent
-        description: 'Alerts for new DAO proposals and voting rounds',
-      });
-
-      await Notifications.setNotificationChannelAsync('chainbudget-chat', {
-        name: 'Organization Chat Messages',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 150, 250],
-        lightColor: '#fde589', // Overtake butter yellow accent
-        description: 'Real-time organization chat messages and mentions',
-      });
+      await Promise.all([
+        Notifications.setNotificationChannelAsync('default', {
+          ...baseChannelConfig,
+          name: 'General Alerts',
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: '#9efc65',
+        }),
+        Notifications.setNotificationChannelAsync('chainbudget-default', {
+          ...baseChannelConfig,
+          name: 'ChainBudget Alerts',
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: '#9efc65',
+          description: 'General organization transactions and workspace updates',
+        }),
+        Notifications.setNotificationChannelAsync('chainbudget-approvals', {
+          ...baseChannelConfig,
+          name: 'Approval Requests',
+          vibrationPattern: [0, 500, 200, 500],
+          lightColor: '#9efc65',
+          description: 'High-priority notifications for pending transaction approvals and fund requests',
+        }),
+        Notifications.setNotificationChannelAsync('chainbudget-dao', {
+          ...baseChannelConfig,
+          name: 'DAO Governance & Voting',
+          vibrationPattern: [0, 400, 200, 400],
+          lightColor: '#ffbcfc',
+          description: 'Alerts for new DAO proposals, voting rounds, and executions',
+        }),
+        Notifications.setNotificationChannelAsync('chainbudget-chat', {
+          ...baseChannelConfig,
+          name: 'Organization Chat Messages',
+          vibrationPattern: [0, 250, 150, 250],
+          lightColor: '#fde589',
+          description: 'Real-time organization chat messages and mentions',
+        }),
+        Notifications.setNotificationChannelAsync('chainbudget-system', {
+          ...baseChannelConfig,
+          name: 'Organization Verification & Security',
+          vibrationPattern: [0, 300, 200, 300],
+          lightColor: '#9efc65',
+          description: 'Organization verification decisions and security notices',
+        }),
+      ]);
     } catch (err) {
       console.warn('[Notifications] setupAndroidNotificationChannel skipped or not supported:', err);
     }
@@ -110,67 +159,96 @@ export async function setupAndroidNotificationChannel() {
  * registerForPushNotifications
  *
  * Requests notification permission, fetches the Expo push token, and registers
- * it with the ChainBudget backend. Safe to call on every login — the backend
- * deduplicates tokens.
- *
- * Returns the Expo push token string, or null if:
- *   - Running in Expo Go (push removed in SDK 53)
- *   - Running on a simulator/emulator
- *   - User denied permission
+ * it with the ChainBudget backend. Safe to call on login, session restore,
+ * Settings permission enable, and foreground resume — deduplicated in flight.
  */
-export async function registerForPushNotifications(): Promise<string | null> {
-  // Remote push is not supported in Expo Go since SDK 53 — skip silently.
-  // Build a dev client (npx expo run:android / run:ios) to test push notifications.
+export async function registerForPushNotifications(options?: {
+  /** When true, avoids showing the OS permission dialog (used on silent foreground retries). */
+  silentIfUndetermined?: boolean;
+}): Promise<string | null> {
   if (IS_EXPO_GO) {
-    console.log('[Notifications] Skipping push registration in Expo Go — use a dev build.');
+    console.log('[Notifications] Skipping push registration in Expo Go — use a dev/production build.');
     return null;
   }
 
-  // Push notifications require a physical device
   if (!Device.isDevice) {
     console.log('[Notifications] Push tokens are not available on simulator/emulator.');
     return null;
   }
 
-  await setupAndroidNotificationChannel();
-
-  // Request permission (iOS shows a system dialog; Android 13+ also requires it)
-  const existingSettings = (await Notifications.getPermissionsAsync()) as any;
-  let existingStatus = existingSettings.status || (existingSettings.granted ? 'granted' : 'denied');
-  let finalStatus = existingStatus;
-
-  if (existingStatus !== 'granted') {
-    const requestedSettings = (await Notifications.requestPermissionsAsync()) as any;
-    finalStatus = requestedSettings.status || (requestedSettings.granted ? 'granted' : 'denied');
+  if (registerInFlight) {
+    return registerInFlight;
   }
 
-  if (finalStatus !== 'granted') {
-    console.log('[Notifications] Push notification permission denied.');
-    return null;
-  }
+  registerInFlight = (async () => {
+    await setupAndroidNotificationChannel();
 
-  // Get the Expo push token with the official EAS Project ID
-  try {
+    // Check / request permission (iOS and Android 13+ require runtime permission)
+    const existingSettings = (await Notifications.getPermissionsAsync()) as any;
+    const existingStatus = existingSettings.status || (existingSettings.granted ? 'granted' : 'denied');
+    let finalStatus = existingStatus;
+
+    if (existingStatus !== 'granted') {
+      if (options?.silentIfUndetermined) {
+        return null;
+      }
+      const requestedSettings = (await Notifications.requestPermissionsAsync()) as any;
+      finalStatus = requestedSettings.status || (requestedSettings.granted ? 'granted' : 'denied');
+    }
+
+    if (finalStatus !== 'granted') {
+      console.log('[Notifications] Push notification permission not granted:', finalStatus);
+      return null;
+    }
+
     const projectId =
       Constants.expoConfig?.extra?.eas?.projectId ||
       Constants.easConfig?.projectId ||
       '85dd7732-5fd7-438e-8e34-6d2246d7426a';
 
-    const tokenData = await Notifications.getExpoPushTokenAsync({
-      projectId,
-    });
-    const expoPushToken = tokenData.data;
+    // Retry once on transient network / FCM init hiccup
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
+        const expoPushToken = tokenData.data;
 
-    // Register the token with our backend
-    await api.post('/users/push-token', {
-      token: expoPushToken,
-      platform: Platform.OS,
-    });
+        await api.post('/users/push-token', {
+          token: expoPushToken,
+          platform: Platform.OS,
+        });
 
-    console.log('[Notifications] Push token registered:', expoPushToken);
-    return expoPushToken;
-  } catch (err: any) {
-    console.warn('[Notifications] Failed to register push token:', err?.message || err);
+        lastRegisteredToken = expoPushToken;
+        console.log('[Notifications] Push token registered:', expoPushToken);
+        return expoPushToken;
+      } catch (err: any) {
+        console.warn(
+          `[Notifications] Push token registration attempt ${attempt} failed:`,
+          err?.response?.data?.error || err?.message || err
+        );
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+        }
+      }
+    }
     return null;
+  })().finally(() => {
+    registerInFlight = null;
+  });
+
+  return registerInFlight;
+}
+
+/**
+ * Detach this device's push token from the current user on logout so another user
+ * or logged-out device does not continue receiving alerts.
+ */
+export async function unregisterPushToken(): Promise<void> {
+  const tokenToRemove = lastRegisteredToken;
+  lastRegisteredToken = null;
+  if (!tokenToRemove || IS_EXPO_GO) return;
+  try {
+    await api.delete('/users/push-token', { data: { token: tokenToRemove } });
+  } catch (err: any) {
+    console.warn('[Notifications] Failed to unregister push token:', err?.message || err);
   }
 }

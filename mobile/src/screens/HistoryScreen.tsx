@@ -7,6 +7,7 @@ import { useOrg } from '../context/OrgContext';
 import { useTheme } from '../context/ThemeContext';
 import { SkeletonTransactionList } from '../components/SkeletonLoader';
 import { triggerLightHaptic } from '../lib/biometrics';
+import { getCachedTransactions, setCachedTransactions } from '../lib/cache';
 
 type FilterType = 'all' | 'expense' | 'income' | 'pending' | 'approved' | 'escrow';
 type RangeType = 'all' | '24h' | '7d' | '30d' | '90d' | '1year';
@@ -44,11 +45,25 @@ export default function HistoryScreen() {
   const [rangeFilter, setRangeFilter] = useState<RangeType>('all');
 
   useEffect(() => {
+    let cancelled = false;
     if (orgId) {
+      if (rangeFilter === 'all') {
+        getCachedTransactions(orgId)
+          .then((cached) => {
+            if (!cancelled && cached && cached.length > 0) {
+              setTransactions(cached);
+              setLoading(false);
+            }
+          })
+          .catch(() => {});
+      }
       fetchHistory();
     } else {
       setLoading(false);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [orgId, rangeFilter]);
 
   const fetchHistory = async () => {
@@ -60,6 +75,9 @@ export default function HistoryScreen() {
         res.data.data ||
         (Array.isArray(res.data) ? res.data : []);
       setTransactions(list);
+      if (orgId && rangeFilter === 'all') {
+        setCachedTransactions(orgId, list).catch(() => {});
+      }
     } catch (err) {
       console.error(err);
     } finally {

@@ -5,7 +5,7 @@
  * Automatically synchronizes with the user's login state.
  */
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { Socket } from 'socket.io-client';
 import { getSocket, disconnectSocket } from '../lib/socket';
 import { useAuth } from './AuthContext';
@@ -122,15 +122,18 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     }
   }, [socketInstance]);
 
+  const contextValue = useMemo<SocketContextType>(
+    () => ({
+      socket: socketInstance,
+      isConnected,
+      on,
+      emit,
+    }),
+    [socketInstance, isConnected, on, emit]
+  );
+
   return (
-    <SocketContext.Provider
-      value={{
-        socket: socketInstance,
-        isConnected,
-        on,
-        emit,
-      }}
-    >
+    <SocketContext.Provider value={contextValue}>
       {children}
     </SocketContext.Provider>
   );

@@ -83,32 +83,70 @@ class NotificationService {
         _displayInForeground: true,
       }));
 
+      const headers = {
+        Accept: "application/json",
+        "Accept-Encoding": "gzip, deflate",
+        "Content-Type": "application/json",
+      };
+      if (process.env.EXPO_ACCESS_TOKEN) {
+        headers.Authorization = `Bearer ${process.env.EXPO_ACCESS_TOKEN}`;
+      }
+
       // Send in chunks of 100
       for (let i = 0; i < messages.length; i += EXPO_CHUNK_SIZE) {
         const chunk = messages.slice(i, i + EXPO_CHUNK_SIZE);
         try {
           const response = await fetch(EXPO_PUSH_URL, {
             method: "POST",
-            headers: {
-              Accept: "application/json",
-              "Accept-Encoding": "gzip, deflate",
-              "Content-Type": "application/json",
-            },
+            headers,
             body: JSON.stringify(chunk),
           });
 
-          const result = await response.json();
+          const rawText = await response.text();
+          let result = {};
+          try {
+            result = rawText ? JSON.parse(rawText) : {};
+          } catch {
+            result = { raw: rawText };
+          }
 
-          // Handle dead tokens / tickets
+          if (!response.ok) {
+            console.error(
+              `[NotificationService] Expo Push HTTP ${response.status}:`,
+              rawText.slice(0, 300)
+            );
+            continue;
+          }
+
+          if (Array.isArray(result.errors) && result.errors.length > 0) {
+            console.error(
+              "[NotificationService] Expo Push top-level errors:",
+              JSON.stringify(result.errors)
+            );
+          }
+
+          // Handle dead tokens & log any non-ok ticket errors (e.g. InvalidCredentials, MessageRateExceeded)
           if (result.data && Array.isArray(result.data)) {
+            let okCount = 0;
             result.data.forEach((ticket, idx) => {
-              if (ticket.status === "error" && ticket.details?.error === "DeviceNotRegistered") {
-                const deadToken = chunk[idx]?.to;
-                if (deadToken) {
-                  NotificationService.removeInvalidPushToken(deadToken);
-                }
+              if (ticket.status === "ok") {
+                okCount++;
+                return;
+              }
+              const targetToken = chunk[idx]?.to;
+              console.warn(
+                `[NotificationService] Expo ticket error (${ticket.details?.error || "unknown"}):`,
+                ticket.message || JSON.stringify(ticket)
+              );
+              if (ticket.details?.error === "DeviceNotRegistered" && targetToken) {
+                NotificationService.removeInvalidPushToken(targetToken);
               }
             });
+            if (okCount > 0) {
+              console.log(
+                `[NotificationService] Dispatched ${okCount}/${chunk.length} push notification(s) [channel=${channelId || "chainbudget-default"}]`
+              );
+            }
           }
         } catch (chunkErr) {
           console.error(`[NotificationService] Chunk dispatch error:`, chunkErr.message);
@@ -310,12 +348,18 @@ class NotificationService {
   /**
    * Event: Chat Message Sent (Real-time Status Bar & Lock Screen Notification)
    */
-  static notifyChatMessage({ orgId, orgName, sender, content, recipientUserIds = [] }) {
+  static notifyChatMessage({ orgId, orgName, sender, content, messageType = "text", recipientUserIds = [] }) {
     if (!recipientUserIds || recipientUserIds.length === 0) return;
 
     return notificationQueue.enqueue("chat_message", async (ctx) => {
       const senderName = sender?.displayName || "A member";
-      const preview = content.length > 80 ? `${content.substring(0, 77)}...` : content;
+      const safeContent = typeof content === "string" ? content.trim() : "";
+      const preview =
+        messageType === "image"
+          ? "Sent a photo"
+          : safeContent.length > 80
+            ? `${safeContent.substring(0, 77)}...`
+            : safeContent || "Sent a new message";
 
       for (const recipientId of recipientUserIds) {
         await ctx.runOnce(`push:${recipientId}`, () =>

@@ -38,6 +38,7 @@ import { useOrg } from '../context/OrgContext';
 import { useTheme } from '../context/ThemeContext';
 import { useAppLock, LockTimeoutOption } from '../context/AppLockContext';
 import { triggerLightHaptic, triggerSuccessHaptic, triggerErrorHaptic } from '../lib/biometrics';
+import { hasRegisteredPushToken, registerForPushNotifications } from '../lib/notifications';
 import SetPinModal from '../components/SetPinModal';
 import ThemeSelectorModal from '../components/ThemeSelectorModal';
 import AnimatedToggleSwitch from '../components/AnimatedToggleSwitch';
@@ -147,7 +148,12 @@ export default function SettingsScreen() {
   const checkAllPermissions = async () => {
     try {
       const notif = await Notifications.getPermissionsAsync().catch(() => null);
-      if (notif) setNotifStatus(notif.status);
+      if (notif) {
+        setNotifStatus(notif.status);
+        if (notif.status === 'granted' && !hasRegisteredPushToken()) {
+          registerForPushNotifications({ silentIfUndetermined: true }).catch(() => {});
+        }
+      }
 
       const photos = await ImagePicker.getMediaLibraryPermissionsAsync().catch(() => null);
       if (photos) setPhotosStatus(photos.status);
@@ -202,6 +208,7 @@ export default function SettingsScreen() {
       );
     } else {
       await triggerSuccessHaptic();
+      registerForPushNotifications().catch(() => {});
     }
   };
 

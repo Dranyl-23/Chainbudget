@@ -784,4 +784,113 @@ describe("Phase 7: Platform, CI, and Hygiene Hardening", () => {
       assert.ok(updateOp.$set.ipRedactedAt instanceof Date);
     });
   });
+
+  // ── Push Notification Reliability (Chat, Org Activities, Android Channels) ──
+  describe("Push notification end-to-end delivery reliability", () => {
+    it("dispatches chat pushes without stale global onlineSet exclusion and covers requested/approved transactions", () => {
+      const chatSrc = fs.readFileSync(path.resolve(__dirname, "../src/routes/chat.js"), "utf8");
+      assert.ok(
+        !chatSrc.includes("!onlineSet.has(id)"),
+        "chat.js must not drop push notifications based on global 24h chat:presence onlineSet"
+      );
+      assert.ok(
+        chatSrc.includes("NotificationService.notifyChatMessage"),
+        "chat.js must dispatch chat push notifications via NotificationService"
+      );
+
+      const txSrc = fs.readFileSync(path.resolve(__dirname, "../src/routes/transactions.js"), "utf8");
+      assert.ok(
+        txSrc.includes('txn.status === "pending_approval" || txn.status === "requested"'),
+        "transactions.js must send push notifications for both pending_approval and Level 3 requested fund requests"
+      );
+      assert.ok(
+        txSrc.includes('else if (txn.status === "approved")'),
+        "transactions.js must notify org members on auto-approved transactions"
+      );
+
+      const mobileNotifSrc = fs.readFileSync(
+        path.resolve(__dirname, "../../mobile/src/lib/notifications.ts"),
+        "utf8"
+      );
+      for (const ch of [
+        "default",
+        "chainbudget-default",
+        "chainbudget-approvals",
+        "chainbudget-dao",
+        "chainbudget-chat",
+        "chainbudget-system",
+      ]) {
+        assert.ok(
+          mobileNotifSrc.includes(`'${ch}'`),
+          `mobile notifications.ts must register Android channel '${ch}'`
+        );
+      }
+      assert.ok(mobileNotifSrc.includes("setActiveChatOrgId"));
+    });
+
+    it("NotificationService.sendPush dispatches high-priority payloads, prunes DeviceNotRegistered, and handles non-ok tickets", async () => {
+      const NotificationService = require("../src/services/notificationService");
+      const origFind = User.find;
+      const origUpdateMany = User.updateMany;
+      const origFetch = global.fetch;
+
+      const pruned = [];
+      let sentBody = null;
+
+      User.find = () => ({
+        select: () => ({
+          lean: async () => [
+            {
+              _id: "u-push-1",
+              notificationPreferences: { push: true, chatMentions: true },
+              pushTokens: [
+                { token: "ExponentPushToken[valid-token-1]", platform: "android" },
+                { token: "ExponentPushToken[dead-token-2]", platform: "android" },
+              ],
+            },
+          ],
+        }),
+      });
+      User.updateMany = async (filter) => {
+        pruned.push(filter?.["pushTokens.token"]);
+        return { modifiedCount: 1 };
+      };
+      global.fetch = async (url, opts) => {
+        if (String(url).includes("exp.host")) {
+          sentBody = JSON.parse(opts.body);
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                data: [
+                  { status: "ok", id: "ticket-1" },
+                  { status: "error", message: "not registered", details: { error: "DeviceNotRegistered" } },
+                ],
+              }),
+          };
+        }
+        return { ok: false, status: 404, text: async () => "{}" };
+      };
+
+      try {
+        await NotificationService.sendPush(["u-push-1"], {
+          title: "CCIS",
+          body: "Alex: Hello team",
+          category: "chatMentions",
+          channelId: "chainbudget-chat",
+          data: { orgId: "org-1", screen: "OrgChat" },
+        });
+        assert.equal(Array.isArray(sentBody), true);
+        assert.equal(sentBody.length, 2);
+        assert.equal(sentBody[0].priority, "high");
+        assert.equal(sentBody[0].channelId, "chainbudget-chat");
+        assert.deepEqual(pruned, ["ExponentPushToken[dead-token-2]"]);
+      } finally {
+        User.find = origFind;
+        User.updateMany = origUpdateMany;
+        global.fetch = origFetch;
+      }
+    });
+  });
 });

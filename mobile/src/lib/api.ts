@@ -128,19 +128,42 @@ const api = axios.create({
   timeout: 20000, // Global default 20s
 });
 
-// ── Module-level CSRF token ───────────────────────────────────────────────────
+// ── Module-level CSRF token (single-flight deduplicated + warmable) ───────────
 let csrfToken: string | null = null;
+let csrfInFlight: Promise<string | null> | null = null;
 
 /** Fetch a fresh CSRF token through the single security-validated `api` instance (M-24). */
 async function fetchCsrfToken(): Promise<string | null> {
-  try {
-    const res = await api.get('/auth/csrf-token');
-    csrfToken = res.data?.csrfToken || null;
-    return csrfToken;
-  } catch (err: any) {
-    console.warn('[api] Failed to fetch CSRF token:', err.message);
-    return null;
+  if (csrfInFlight) {
+    return csrfInFlight;
   }
+  csrfInFlight = api
+    .get('/auth/csrf-token')
+    .then((res) => {
+      csrfToken = res.data?.csrfToken || null;
+      return csrfToken;
+    })
+    .catch((err: any) => {
+      console.warn('[api] Failed to fetch CSRF token:', err.message);
+      return null;
+    })
+    .finally(() => {
+      csrfInFlight = null;
+    });
+  return csrfInFlight;
+}
+
+/** Warm the CSRF token in the background after auth so the first mutation needs no extra round-trip. */
+export function prefetchCsrfToken(): void {
+  if (!csrfToken && !csrfInFlight) {
+    fetchCsrfToken().catch(() => {});
+  }
+}
+
+/** Clear cached CSRF token on logout. */
+export function clearCsrfToken(): void {
+  csrfToken = null;
+  csrfInFlight = null;
 }
 
 // ── Request Interceptor ───────────────────────────────────────────────────────

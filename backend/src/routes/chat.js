@@ -512,7 +512,10 @@ router.post("/:orgId/messages", authenticate, requireOrgMembership, async (req, 
       });
     }
 
-    // 3. Presence-Gated Push Notifications: only alert offline/background members
+    // 3. Push Notifications: notify all active organization members except the sender.
+    // Do NOT exclude users based on global org socket presence (chat:presence:* has a 24h TTL
+    // and includes web tabs / mobile Dashboard / recently backgrounded sockets). The mobile client
+    // cleanly suppresses the foreground heads-up banner only while viewing this exact OrgChatScreen.
     try {
       const org = await Organization.findById(orgId).select("name").lean();
       const orgName = org ? org.name : "Organization Chat";
@@ -523,21 +526,10 @@ router.post("/:orgId/messages", authenticate, requireOrgMembership, async (req, 
         },
       }).select("_id").lean();
 
-      // Retrieve members currently connected to the org chat room
-      const getOrgOnlineUsersAsync = req.app.get("getOrgOnlineUsersAsync");
-      const getOrgOnlineUsersSync = req.app.get("getOrgOnlineUsers");
-      let onlineUserIds = [];
-      if (getOrgOnlineUsersAsync) {
-        onlineUserIds = await getOrgOnlineUsersAsync(orgId);
-      } else if (getOrgOnlineUsersSync) {
-        onlineUserIds = getOrgOnlineUsersSync(orgId);
-      }
-      const onlineSet = new Set((onlineUserIds || []).map((id) => id.toString()));
-
-      // Exclude sender and exclude members actively online in room
+      const senderId = (req.user._id || req.user.id).toString();
       const recipientIds = orgUsers
         .map((u) => u._id.toString())
-        .filter((id) => id !== req.user.id.toString() && !onlineSet.has(id));
+        .filter((id) => id !== senderId);
 
       if (recipientIds.length > 0) {
         const NotificationService = require("../services/notificationService");
@@ -546,6 +538,7 @@ router.post("/:orgId/messages", authenticate, requireOrgMembership, async (req, 
           orgName,
           sender: req.user,
           content,
+          messageType: messageType || "text",
           recipientUserIds: recipientIds,
         });
       }

@@ -456,6 +456,37 @@ router.post("/proposals/:id/execute", authenticate, async (req, res) => {
       });
     }
 
+    // Notify organization members that the DAO proposal was executed
+    try {
+      const orgUsers = await User.find({
+        memberships: {
+          $elemMatch: { organization: updatedProposal.organization, isActive: true },
+        },
+      }).select("_id").lean();
+      const actorId = (req.user._id || req.user.id).toString();
+      const memberIds = orgUsers
+        .map((u) => u._id.toString())
+        .filter((id) => id !== actorId);
+
+      if (memberIds.length > 0) {
+        const { sendPushNotifications } = require("./users");
+        sendPushNotifications(
+          memberIds,
+          "DAO Proposal Executed",
+          `"${(updatedProposal.title || "Proposal").slice(0, 45)}" passed and was executed by ${req.user.displayName || "an officer"}.`,
+          {
+            proposalId: updatedProposal._id.toString(),
+            orgId: updatedProposal.organization.toString(),
+            screen: "DAO",
+            channelId: "chainbudget-dao",
+            category: "daoProposals",
+          }
+        );
+      }
+    } catch (pushErr) {
+      console.warn("[dao:execute] Push notification warning:", pushErr.message);
+    }
+
     res.json({ message: "Proposal executed successfully", proposal: updatedProposal });
   } catch (err) {
     console.error("Execute proposal error:", err);

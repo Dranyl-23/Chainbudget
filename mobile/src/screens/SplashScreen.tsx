@@ -14,6 +14,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 interface SplashScreenProps {
   onFinish: () => void;
+  /** True once fonts and initial auth restore have settled so splash can dismiss without artificial wait. */
+  isReady?: boolean;
 }
 
 const STATUS_MESSAGES = [
@@ -23,12 +25,20 @@ const STATUS_MESSAGES = [
   'Workspace ready',
 ];
 
-export default function SplashScreen({ onFinish }: SplashScreenProps) {
+const MIN_BRAND_REVEAL_MS = 750;
+
+export default function SplashScreen({ onFinish, isReady = false }: SplashScreenProps) {
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
 
   // Dynamic cycling micro-status
   const [statusIndex, setStatusIndex] = useState(0);
+  const [minRevealDone, setMinRevealDone] = useState(false);
+  const exitingRef = useRef(false);
+  const onFinishRef = useRef(onFinish);
+  useEffect(() => {
+    onFinishRef.current = onFinish;
+  }, [onFinish]);
 
   // ── Animation Controllers ──
   const logoOpacity = useRef(new Animated.Value(0)).current;
@@ -38,19 +48,48 @@ export default function SplashScreen({ onFinish }: SplashScreenProps) {
   const contentFade = useRef(new Animated.Value(0)).current;
   const contentTranslateY = useRef(new Animated.Value(16)).current;
 
-  const progressAnim = useRef(new Animated.Value(0.08)).current;
+  const progressAnim = useRef(new Animated.Value(0.15)).current;
   const statusFade = useRef(new Animated.Value(1)).current;
   const containerFade = useRef(new Animated.Value(1)).current;
   const exitScale = useRef(new Animated.Value(1)).current;
+
+  const triggerExit = useRef(() => {
+    if (exitingRef.current) return;
+    exitingRef.current = true;
+    setStatusIndex(3);
+    Animated.timing(progressAnim, {
+      toValue: 1.0,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start(() => {
+      Animated.parallel([
+        Animated.timing(exitScale, {
+          toValue: 1.05,
+          duration: 240,
+          easing: Easing.inOut(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(containerFade, {
+          toValue: 0,
+          duration: 240,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        onFinishRef.current();
+      });
+    });
+  }).current;
 
   useEffect(() => {
     // 1. Periodic Specular Shimmer Ray across 3D metallic wallet
     const shimmerLoop = Animated.loop(
       Animated.sequence([
-        Animated.delay(1000),
+        Animated.delay(400),
         Animated.timing(shimmerAnim, {
           toValue: 1,
-          duration: 1400,
+          duration: 1100,
           easing: Easing.inOut(Easing.cubic),
           useNativeDriver: true,
         }),
@@ -59,123 +98,94 @@ export default function SplashScreen({ onFinish }: SplashScreenProps) {
           duration: 0,
           useNativeDriver: true,
         }),
-        Animated.delay(1600),
+        Animated.delay(1000),
       ])
     );
     shimmerLoop.start();
 
-    // ── STAGE 1: Smooth Entrance ──
+    // ── STAGE 1: Crisp Entrance ──
     Animated.parallel([
       Animated.timing(logoOpacity, {
         toValue: 1,
-        duration: 800,
+        duration: 420,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.spring(logoScale, {
         toValue: 1,
         friction: 7,
-        tension: 45,
+        tension: 65,
         useNativeDriver: true,
       }),
       Animated.timing(contentFade, {
         toValue: 1,
-        duration: 900,
-        delay: 250,
+        duration: 450,
+        delay: 120,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(contentTranslateY, {
         toValue: 0,
-        duration: 900,
-        delay: 250,
+        duration: 450,
+        delay: 120,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(progressAnim, {
-        toValue: 0.32,
-        duration: 1100,
+        toValue: 0.65,
+        duration: 650,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: false,
       }),
     ]).start();
 
-    // ── STAGE 2: Micro-Status Message 2 ──
+    const tMin = setTimeout(() => {
+      setMinRevealDone(true);
+    }, MIN_BRAND_REVEAL_MS);
+
+    // Slow-network micro-status updates (only seen if auth/fonts take longer than 1s)
     const t1 = setTimeout(() => {
-      Animated.sequence([
-        Animated.timing(statusFade, { toValue: 0, duration: 200, useNativeDriver: true }),
-        Animated.timing(statusFade, { toValue: 1, duration: 250, useNativeDriver: true }),
-      ]).start();
+      if (exitingRef.current) return;
       setStatusIndex(1);
-
       Animated.timing(progressAnim, {
-        toValue: 0.62,
-        duration: 900,
+        toValue: 0.82,
+        duration: 500,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: false,
       }).start();
-    }, 1200);
+    }, 1100);
 
-    // ── STAGE 3: Micro-Status Message 3 ──
     const t2 = setTimeout(() => {
-      Animated.sequence([
-        Animated.timing(statusFade, { toValue: 0, duration: 200, useNativeDriver: true }),
-        Animated.timing(statusFade, { toValue: 1, duration: 250, useNativeDriver: true }),
-      ]).start();
+      if (exitingRef.current) return;
       setStatusIndex(2);
-
       Animated.timing(progressAnim, {
-        toValue: 0.88,
-        duration: 900,
+        toValue: 0.92,
+        duration: 500,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: false,
       }).start();
-    }, 2200);
+    }, 2000);
 
-    // ── STAGE 4: Micro-Status Message 4 (Workspace Ready) ──
-    const t3 = setTimeout(() => {
-      Animated.sequence([
-        Animated.timing(statusFade, { toValue: 0, duration: 200, useNativeDriver: true }),
-        Animated.timing(statusFade, { toValue: 1, duration: 250, useNativeDriver: true }),
-      ]).start();
-      setStatusIndex(3);
-
-      Animated.timing(progressAnim, {
-        toValue: 1.0,
-        duration: 600,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }).start();
-    }, 3100);
-
-    // ── STAGE 5: Cinematic Smooth Dissolve Exit ──
-    const t4 = setTimeout(() => {
-      Animated.parallel([
-        Animated.timing(exitScale, {
-          toValue: 1.08,
-          duration: 500,
-          easing: Easing.inOut(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(containerFade, {
-          toValue: 0,
-          duration: 500,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
-        onFinish();
-      });
-    }, 3800);
+    // Safety cap in case isReady is omitted
+    const tFallback = setTimeout(() => {
+      triggerExit();
+    }, 3500);
 
     return () => {
       shimmerLoop.stop();
+      clearTimeout(tMin);
       clearTimeout(t1);
       clearTimeout(t2);
-      clearTimeout(t3);
-      clearTimeout(t4);
+      clearTimeout(tFallback);
     };
-  }, []);
+  }, [triggerExit]);
+
+  // Dismiss smoothly as soon as both minimum brand reveal and app readiness complete
+  useEffect(() => {
+    if (isReady && minRevealDone) {
+      triggerExit();
+    }
+  }, [isReady, minRevealDone, triggerExit]);
 
   return (
     <Animated.View 

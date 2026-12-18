@@ -510,15 +510,67 @@ router.post("/:txId", authenticate, requireRole(2), requireIdempotency, async (r
     }
 
     // ── Push Notifications ────────────────────────────────────────────────────
-    if (txn.submittedBy && (txn.status === "approved" || txn.status === "rejected")) {
-      const notifTitle = txn.status === "approved" ? "Transaction Approved" : "Transaction Rejected";
-      const notifBody = `Your ₱${txn.amount} request for "${txn.description.slice(0, 40)}" was ${txn.status}.`;
-      sendPushNotifications(
-        [txn.submittedBy.toString()],
-        notifTitle,
-        notifBody,
-        { txId: txn._id.toString(), screen: "TransactionDetail", channelId: "chainbudget-approvals" }
-      );
+    try {
+      const actorId = (req.user._id || req.user.id).toString();
+      if (txn.submittedBy && (txn.status === "approved" || txn.status === "rejected")) {
+        const submitterId = txn.submittedBy.toString();
+        if (submitterId !== actorId) {
+          const notifTitle = isExpiredDismissal
+            ? "Expired Request Dismissed"
+            : txn.status === "approved"
+              ? "Transaction Approved"
+              : "Transaction Rejected";
+          const notifBody = isExpiredDismissal
+            ? `Your expired ₱${Number(txn.amount).toLocaleString()} request for "${txn.description.slice(0, 40)}" was dismissed.`
+            : `Your ₱${Number(txn.amount).toLocaleString()} request for "${txn.description.slice(0, 40)}" was ${txn.status}.`;
+          sendPushNotifications(
+            [submitterId],
+            notifTitle,
+            notifBody,
+            {
+              txId: txn._id.toString(),
+              orgId: org._id.toString(),
+              screen: "TransactionDetail",
+              channelId: "chainbudget-approvals",
+              category: "transactions",
+            }
+          );
+        }
+      } else if (txn.status === "pending_approval" && action === "approved") {
+        // Multi-sig partial approval (e.g. 1 of 2): alert remaining co-approvers who haven't signed yet
+        const [approvers, existingApprovals] = await Promise.all([
+          User.find({
+            memberships: {
+              $elemMatch: { organization: org._id, roleLevel: { $lte: 2 }, isActive: true },
+            },
+          }).select("_id").lean(),
+          Approval.find({ transaction: txn._id, action: "approved" }).select("approver").lean(),
+        ]);
+        const signedSet = new Set(existingApprovals.map((a) => String(a.approver)));
+        signedSet.add(actorId);
+        if (txn.submittedBy) signedSet.add(txn.submittedBy.toString());
+
+        const remainingApproverIds = approvers
+          .map((u) => u._id.toString())
+          .filter((id) => !signedSet.has(id));
+
+        if (remainingApproverIds.length > 0) {
+          sendPushNotifications(
+            remainingApproverIds,
+            "Co-Signature Needed",
+            `${req.user.displayName || "An officer"} signed "${txn.description.slice(0, 35)}" (₱${Number(txn.amount).toLocaleString()}). Your approval is needed to finalize.`,
+            {
+              txId: txn._id.toString(),
+              orgId: org._id.toString(),
+              screen: "Approvals",
+              channelId: "chainbudget-approvals",
+              category: "approvals",
+            }
+          );
+        }
+      }
+    } catch (pushErr) {
+      console.warn("[approvals] Push notification warning:", pushErr.message);
     }
 
     // H-01: Surface relayer failure explicitly to the caller instead of returning silent 200

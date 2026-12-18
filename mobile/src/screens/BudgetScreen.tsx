@@ -26,6 +26,7 @@ import { useOrg } from '../context/OrgContext';
 import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
 import { triggerSuccessHaptic, triggerErrorHaptic, triggerLightHaptic } from '../lib/biometrics';
+import { getCachedBudgets, setCachedBudgets } from '../lib/cache';
 
 const PRESET_COLORS = [
   '#9efc65', '#122020', '#ffbcfc', '#fde589',
@@ -76,14 +77,31 @@ export default function BudgetScreen() {
   }, [modalVisible]);
 
   useEffect(() => {
-    if (orgId) fetchBudgets();
-    else setLoading(false);
+    let cancelled = false;
+    if (orgId) {
+      getCachedBudgets(orgId)
+        .then((cached) => {
+          if (!cancelled && cached && cached.length > 0) {
+            setBudgets(cached);
+            setLoading(false);
+          }
+        })
+        .catch(() => {});
+      fetchBudgets();
+    } else {
+      setLoading(false);
+    }
+    return () => {
+      cancelled = true;
+    };
   }, [orgId]);
 
   const fetchBudgets = async () => {
     try {
       const res = await api.get(`/budget?orgId=${orgId}`);
-      setBudgets(res.data || []);
+      const data = res.data || [];
+      setBudgets(data);
+      if (orgId) setCachedBudgets(orgId, data).catch(() => {});
     } catch (err) {
       console.error(err);
     } finally {

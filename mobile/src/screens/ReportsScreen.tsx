@@ -5,7 +5,7 @@
  * with 2-column iPad/tablet responsive layout and Dynamic Type support.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -117,9 +117,10 @@ export default function ReportsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
+  // rangeIdx filters the fetched 200-tx dataset client-side; only re-fetch when orgId changes
   useEffect(() => {
     if (orgId) fetchData();
-  }, [orgId, rangeIdx]);
+  }, [orgId]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -198,16 +199,41 @@ export default function ReportsScreen() {
   }, [orgId]);
 
 
-  // Filter transactions by selected time range
+  // Filter transactions by selected time range (memoized for instant 1M/3M/6M/1Y tab switches)
   const monthsAgo = TIME_RANGES[rangeIdx].months;
-  const cutoff = new Date();
-  cutoff.setMonth(cutoff.getMonth() - monthsAgo);
-  const filtered = transactions.filter(tx => new Date(tx.createdAt) >= cutoff);
-  const totalIncome = filtered.filter((t: any) => t.type === 'income').reduce((s, t) => s + (t.amount || 0), 0);
-  const totalExpense = filtered.filter((t: any) => t.type === 'expense').reduce((s, t) => s + (t.amount || 0), 0);
-  const netBalance = totalIncome - totalExpense;
+  const {
+    filtered,
+    totalIncome,
+    totalExpense,
+    netBalance,
+    monthlyBurnRate,
+    expenseTxs,
+    verifiedReceipts,
+    receiptPct,
+  } = useMemo(() => {
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - monthsAgo);
+    const filteredList = transactions.filter((tx) => new Date(tx.createdAt) >= cutoff);
+    const income = filteredList.filter((t: any) => t.type === 'income').reduce((s, t) => s + (t.amount || 0), 0);
+    const expense = filteredList.filter((t: any) => t.type === 'expense').reduce((s, t) => s + (t.amount || 0), 0);
+    const burn = monthsAgo > 0 ? Math.round(expense / monthsAgo) : expense;
+    const expensesAll = transactions.filter((t: any) => t.type === 'expense');
+    const verified = expensesAll.filter((t: any) =>
+      Boolean(t.receiptUrl || t.proofUrl || t.receiptIpfsHash || t.documentUrl)
+    );
+    const pct = expensesAll.length > 0 ? Math.round((verified.length / expensesAll.length) * 100) : 100;
+    return {
+      filtered: filteredList,
+      totalIncome: income,
+      totalExpense: expense,
+      netBalance: income - expense,
+      monthlyBurnRate: burn,
+      expenseTxs: expensesAll,
+      verifiedReceipts: verified,
+      receiptPct: pct,
+    };
+  }, [transactions, monthsAgo]);
 
-  const monthlyBurnRate = monthsAgo > 0 ? Math.round(totalExpense / monthsAgo) : totalExpense;
   const treasuryBalance = summary?.treasuryBalance || 0;
   const runwayMonths = monthlyBurnRate > 0 ? (treasuryBalance / monthlyBurnRate).toFixed(1) : '∞';
 
@@ -218,13 +244,6 @@ export default function ReportsScreen() {
     : colors.textMuted;
 
   const config = getLiquidationConfig(orgType);
-  const expenseTxs = transactions.filter((t: any) => t.type === 'expense');
-  const verifiedReceipts = expenseTxs.filter((t: any) =>
-    Boolean(t.receiptUrl || t.proofUrl || t.receiptIpfsHash || t.documentUrl)
-  );
-  const receiptPct = expenseTxs.length > 0
-    ? Math.round((verifiedReceipts.length / expenseTxs.length) * 100)
-    : 100;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>

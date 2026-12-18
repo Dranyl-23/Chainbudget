@@ -319,34 +319,73 @@ router.post("/", authenticate, requireRole(3), requireIdempotency, requireVerifi
       });
     }
 
-    // ── Push Notification to Approvers ────────────────────────────────────────
-    // Find all active Level 1 & 2 members in this org who can approve, then
-    // push a notification so they act immediately without opening the app.
+    // ── Push Notifications for Organization Activity ──────────────────────────
     // Fire-and-forget — never delays the HTTP response.
-    if (txn.status === "pending_approval") {
-      try {
-        // HIGH-2 FIX: Organization schema has no `members` field — memberships live
-        // in User.memberships[]. The previous code always resolved to an empty array
-        // so approvers never received push notifications for new transactions.
-        // Query Users directly using $elemMatch, same pattern as the email block above.
+    // 1. Both "pending_approval" (multi-sig) AND "requested" (Level 3 member fund requests)
+    //    alert Level 1 & 2 approvers so they can review immediately.
+    // 2. Auto-approved transactions alert other active organization members.
+    try {
+      const actorId = (req.user._id || req.user.id).toString();
+      if (txn.status === "pending_approval" || txn.status === "requested") {
         const approvers = await User.find({
           memberships: {
             $elemMatch: { organization: organizationId, roleLevel: { $lte: 2 }, isActive: true },
           },
         }).select("_id").lean();
-        const approverIds = approvers.map((u) => u._id.toString());
+        const approverIds = approvers
+          .map((u) => u._id.toString())
+          .filter((id) => id !== actorId);
 
         if (approverIds.length > 0) {
+          const pushTitle =
+            txn.status === "requested"
+              ? urgency === "urgent"
+                ? "Urgent Fund Request"
+                : "New Fund Request"
+              : urgency === "urgent"
+                ? "Urgent Approval Needed"
+                : "New Approval Request";
           sendPushNotifications(
             approverIds,
-            "New Approval Request",
-            `${req.user.displayName || "A member"} submitted a ₱${txn.amount} request: "${txn.description.slice(0, 40)}"`,
-            { txId: txn._id.toString(), screen: "Approvals", channelId: "chainbudget-approvals" }
+            pushTitle,
+            `${req.user.displayName || "A member"} submitted a ₱${Number(txn.amount).toLocaleString()} request: "${txn.description.slice(0, 40)}"`,
+            {
+              txId: txn._id.toString(),
+              orgId: organizationId.toString(),
+              screen: "Approvals",
+              channelId: "chainbudget-approvals",
+              category: "approvals",
+            }
           );
         }
-      } catch (pushErr) {
-        console.warn("[Push] Could not notify approvers:", pushErr.message);
+      } else if (txn.status === "approved") {
+        const members = await User.find({
+          memberships: {
+            $elemMatch: { organization: organizationId, isActive: true },
+          },
+        }).select("_id").lean();
+        const memberIds = members
+          .map((u) => u._id.toString())
+          .filter((id) => id !== actorId);
+
+        if (memberIds.length > 0) {
+          const verb = txn.type === "income" ? "recorded income of" : "recorded an expense of";
+          sendPushNotifications(
+            memberIds,
+            txn.type === "income" ? "New Organization Income" : "New Expense Recorded",
+            `${req.user.displayName || "An officer"} ${verb} ₱${Number(txn.amount).toLocaleString()}: "${txn.description.slice(0, 40)}"`,
+            {
+              txId: txn._id.toString(),
+              orgId: organizationId.toString(),
+              screen: "TransactionDetail",
+              channelId: "chainbudget-default",
+              category: "transactions",
+            }
+          );
+        }
       }
+    } catch (pushErr) {
+      console.warn("[Push] Could not notify organization members:", pushErr.message);
     }
 
     res.status(201).json({ transaction: txn, blockchain: blockchainResult });

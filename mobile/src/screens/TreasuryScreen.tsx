@@ -106,19 +106,42 @@ export default function TreasuryScreen() {
     if (!contractAddr || !contractAddr.startsWith('0x')) return;
     setLoadingBalance(true);
     try {
-      for (const rpcUrl of AMOY_RPC_FALLBACKS) {
-        try {
+      // Race all Amoy RPC endpoints in parallel with a 6s cap instead of hanging sequentially
+      const uniqueRpcs = Array.from(new Set(AMOY_RPC_FALLBACKS.filter(Boolean)));
+      const balance = await new Promise<string | null>((resolve) => {
+        let settled = false;
+        let failures = 0;
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            resolve(null);
+          }
+        }, 6000);
+
+        uniqueRpcs.forEach((rpcUrl) => {
           const provider = new ethers.JsonRpcProvider(rpcUrl, PROTOCOL_CONFIG.network.chainId, {
             staticNetwork: true,
           });
-          const bal = await provider.getBalance(contractAddr);
-          setChainBalance(ethers.formatEther(bal));
-          return;
-        } catch {
-          // Try next healthy Amoy RPC
-        }
-      }
-      setChainBalance(null);
+          provider
+            .getBalance(contractAddr)
+            .then((bal) => {
+              if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                resolve(ethers.formatEther(bal));
+              }
+            })
+            .catch(() => {
+              failures++;
+              if (!settled && failures >= uniqueRpcs.length) {
+                settled = true;
+                clearTimeout(timer);
+                resolve(null);
+              }
+            });
+        });
+      });
+      setChainBalance(balance);
     } finally {
       setLoadingBalance(false);
     }

@@ -63,6 +63,14 @@ export default function ApprovalsScreen() {
   });
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  // Prefetched budget/summary snapshot so tapping Approve opens the confirm modal instantly (0ms)
+  const budgetSnapshotRef = useRef<{
+    orgId: string;
+    budgets: any[];
+    totalIncome: number;
+    totalExpenses: number;
+    fetchedAt: number;
+  } | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -95,8 +103,32 @@ export default function ApprovalsScreen() {
     return () => unsub();
   }, [activeOrgId, on]);
 
+  const prefetchBudgetSnapshot = async (orgId: string) => {
+    try {
+      const [budgetsRes, summaryRes] = await Promise.all([
+        api.get(`/budget?orgId=${orgId}`),
+        api.get(`/reports/summary?orgId=${orgId}`),
+      ]);
+      const budgets: any[] = budgetsRes.data?.budgets || budgetsRes.data || [];
+      const totalIncome: number = summaryRes.data?.totalIncome ?? 0;
+      const totalExpenses: number = summaryRes.data?.totalExpenses ?? 0;
+      budgetSnapshotRef.current = {
+        orgId,
+        budgets,
+        totalIncome,
+        totalExpenses,
+        fetchedAt: Date.now(),
+      };
+      return budgetSnapshotRef.current;
+    } catch {
+      return null;
+    }
+  };
+
   const fetchPending = async (orgId: string) => {
     if (pendingTx.length === 0) setLoading(true);
+    // Warm budget overspend snapshot in parallel (non-blocking)
+    prefetchBudgetSnapshot(orgId).catch(() => {});
     try {
       const [pendingRes, requestedRes] = await Promise.all([
         api.get(`/transactions?orgId=${orgId}&status=pending_approval&limit=100`),
@@ -189,15 +221,17 @@ export default function ApprovalsScreen() {
       return;
     }
     // Budget Overspend Check: Warn before approving expenses that exceed budget
+    // Uses prefetched snapshot (<60s old) for instant modal response, falling back to live fetch if stale.
     if (action === 'approved' && tx.type === 'expense' && activeOrgId) {
       try {
-        const [budgetsRes, txRes] = await Promise.all([
-          api.get(`/budget?orgId=${activeOrgId}`),
-          api.get(`/reports/summary?orgId=${activeOrgId}`),
-        ]);
-        const budgets: any[] = budgetsRes.data?.budgets || budgetsRes.data || [];
-        const totalIncome: number = txRes.data?.totalIncome ?? 0;
-        const totalExpenses: number = txRes.data?.totalExpenses ?? 0;
+        const cachedSnap = budgetSnapshotRef.current;
+        const isFresh =
+          cachedSnap &&
+          cachedSnap.orgId === activeOrgId &&
+          Date.now() - cachedSnap.fetchedAt < 60 * 1000;
+        const snap = isFresh ? cachedSnap : await prefetchBudgetSnapshot(activeOrgId);
+        if (!snap) throw new Error('No budget snapshot');
+        const { budgets, totalIncome, totalExpenses } = snap;
         const remainingBudget = totalIncome - totalExpenses;
 
         // Check category-specific budget if one matches

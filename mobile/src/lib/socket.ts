@@ -43,7 +43,8 @@ export async function getSocket(): Promise<Socket | null> {
 
   socket = io(SOCKET_URL, {
     auth: { token },
-    transports: ['polling', 'websocket'],
+    // WebSocket-first skips 2-3 HTTP long-polling upgrade round-trips; falls back to polling if blocked
+    transports: ['websocket', 'polling'],
     autoConnect: true,
     reconnection: true,
     reconnectionAttempts: 15,

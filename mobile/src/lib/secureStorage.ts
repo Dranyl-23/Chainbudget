@@ -164,33 +164,97 @@ export async function migrateUngatedWalletItems(): Promise<void> {
   }
 }
 
+// ── In-memory cache for NON-sensitive, non-auth-gated keys only ───────────────
+// Avoids hitting Android Keystore / iOS Keychain across the RN bridge on every HTTP request.
+// M-22: PRIVATE_KEY and MNEMONIC are NEVER cached in memory and always enforce hardware auth.
+let cachedSessionToken: string | null | undefined = undefined;
+let sessionTokenInFlight: Promise<string | null> | null = null;
+let sessionTokenVersion = 0;
+let cachedWalletAddress: string | null | undefined = undefined;
+let walletAddressInFlight: Promise<string | null> | null = null;
+let walletAddressVersion = 0;
+
 /** Store the public wallet address (no biometric gate needed — it is public info). */
 export async function storeWalletAddress(address: string): Promise<void> {
-  await SecureStore.setItemAsync(STORAGE_KEYS.WALLET_ADDRESS, address.toLowerCase(), STANDARD_OPTIONS);
+  const normalized = address.toLowerCase();
+  walletAddressVersion++;
+  cachedWalletAddress = normalized;
+  walletAddressInFlight = null;
+  await SecureStore.setItemAsync(STORAGE_KEYS.WALLET_ADDRESS, normalized, STANDARD_OPTIONS);
 }
 
-/** Retrieve the wallet address quickly (no biometric prompt). */
+/** Retrieve the wallet address quickly (in-memory cached, no biometric prompt). */
 export async function getWalletAddress(): Promise<string | null> {
-  return SecureStore.getItemAsync(STORAGE_KEYS.WALLET_ADDRESS, STANDARD_OPTIONS);
+  if (cachedWalletAddress !== undefined) {
+    return cachedWalletAddress;
+  }
+  if (!walletAddressInFlight) {
+    const readVersion = walletAddressVersion;
+    walletAddressInFlight = SecureStore.getItemAsync(STORAGE_KEYS.WALLET_ADDRESS, STANDARD_OPTIONS)
+      .then((val) => {
+        if (readVersion === walletAddressVersion) {
+          cachedWalletAddress = val ?? null;
+          return cachedWalletAddress;
+        }
+        return cachedWalletAddress ?? null;
+      })
+      .finally(() => {
+        if (readVersion === walletAddressVersion) {
+          walletAddressInFlight = null;
+        }
+      });
+  }
+  return walletAddressInFlight;
 }
 
 /** Persist the backend session JWT (excluded from device backup). */
 export async function storeSessionToken(token: string): Promise<void> {
+  sessionTokenVersion++;
+  cachedSessionToken = token;
+  sessionTokenInFlight = null;
   await SecureStore.setItemAsync(STORAGE_KEYS.SESSION_TOKEN, token, STANDARD_OPTIONS);
 }
 
-/** Retrieve the backend session JWT. */
+/** Retrieve the backend session JWT (in-memory cached to avoid per-request Keystore hops). */
 export async function getSessionToken(): Promise<string | null> {
-  return SecureStore.getItemAsync(STORAGE_KEYS.SESSION_TOKEN, STANDARD_OPTIONS);
+  if (cachedSessionToken !== undefined) {
+    return cachedSessionToken;
+  }
+  if (!sessionTokenInFlight) {
+    const readVersion = sessionTokenVersion;
+    sessionTokenInFlight = SecureStore.getItemAsync(STORAGE_KEYS.SESSION_TOKEN, STANDARD_OPTIONS)
+      .then((val) => {
+        if (readVersion === sessionTokenVersion) {
+          cachedSessionToken = val ?? null;
+          return cachedSessionToken;
+        }
+        return cachedSessionToken ?? null;
+      })
+      .finally(() => {
+        if (readVersion === sessionTokenVersion) {
+          sessionTokenInFlight = null;
+        }
+      });
+  }
+  return sessionTokenInFlight;
 }
 
 /** Clear ONLY the session JWT on logout/expiry while preserving non-custodial wallet keys. */
 export async function clearSessionToken(): Promise<void> {
+  sessionTokenVersion++;
+  cachedSessionToken = null;
+  sessionTokenInFlight = null;
   await SecureStore.deleteItemAsync(STORAGE_KEYS.SESSION_TOKEN, STANDARD_OPTIONS);
 }
 
 /** Clear ALL wallet data from secure storage (explicit wallet reset only). */
 export async function clearAll(): Promise<void> {
+  sessionTokenVersion++;
+  walletAddressVersion++;
+  cachedSessionToken = null;
+  sessionTokenInFlight = null;
+  cachedWalletAddress = null;
+  walletAddressInFlight = null;
   await Promise.all([
     SecureStore.deleteItemAsync(STORAGE_KEYS.PRIVATE_KEY).catch(() => {}),
     SecureStore.deleteItemAsync(STORAGE_KEYS.MNEMONIC).catch(() => {}),
